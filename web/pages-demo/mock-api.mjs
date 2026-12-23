@@ -9,6 +9,11 @@ const workspaces=[
 const sites=workspaces.flatMap((w,i)=>[{id:'site-'+i,name:'Demo site '+(i+1),site_code:'LAB-0'+(i+1),tenant_id:w.id,workspace_id:w.id,team:w.responsible_team}]);
 const deviceTypes=[['fortinet','fortios','FortiGate 60F','7.4.9'],['fortinet','fortimanager','FortiManager VM','7.6.1'],['cisco','asa','FPR1010','9.16(4)57'],['cisco','ios_xe','C9200-24P','17.9.4']];
 const assets=sites.flatMap((site,i)=>deviceTypes.map(([vendor,product,model,version],j)=>({id:`demo-device-${i}-${j}`,hostname:`lab-${i+1}-${['edge','manager','vpn','switch'][j]}.example`,tenant_id:site.tenant_id,site_id:site.id,vendor,product,model,model_display:model,version:i===2?({fortios:'7.4.13',fortimanager:'7.6.8',asa:'9.16(4)103',ios_xe:'17.9.5'}[product]??version):version,responsible_team:site.team,retired_at:null})));
+// Fictional legacy deployment examples. Dates/builds are illustrative, not vendor evidence.
+assets.push(
+ {id:'demo-legacy-gate',hostname:'lab-legacy-edge.example',tenant_id:sites[0].tenant_id,site_id:sites[0].id,vendor:'fortinet',product:'fortios',model:'FortiGate 60D',model_display:'FortiGate 60D',version:'v6.0.17-build9003',responsible_team:sites[0].team,retired_at:null},
+ {id:'demo-legacy-manager',hostname:'lab-legacy-manager.example',tenant_id:sites[1].tenant_id,site_id:sites[1].id,vendor:'fortinet',product:'fortimanager',model:'FortiManager 200D',model_display:'FortiManager 200D',version:'v6.2.3-build9004',responsible_team:sites[1].team,retired_at:null},
+);
 const specs=[
  ['fortinet','FG-IR-99-001','Synthetic FortiOS remote code execution','FortiOS','fortios','CRITICAL',9.8,true,'7.4.13'],
  ['cisco','cisco-sa-demo-asa-01','Synthetic Cisco ASA authentication bypass','Cisco ASA','asa','HIGH',8.8,true,'9.16(4)103'],
@@ -24,8 +29,13 @@ for(const f of rows){const a=advisories.find(item=>item.advisory_id===f.vendor_a
 const modelFamilies={fortios:'FortiGate',fortimanager:'FortiManager',asa:'Cisco ASA',ios_xe:'Catalyst'};
 const lifecycles={
  'FortiGate 60F':{state:'supported',end_of_support:'2099-12-31',verified_release:'7.4.13',verified_release_source:'https://example.invalid/synthetic-support'},
+ 'FortiGate 60D':{state:'end_of_support',end_of_support:'2024-12-31',support_source:'https://example.invalid/synthetic-support',vendor_final_release:'6.0.17',vendor_final_release_source:'https://example.invalid/synthetic-support'},
+ 'FortiManager 200D':{state:'end_of_support',end_of_support:'2025-12-31',support_source:'https://example.invalid/synthetic-support',verified_release:'6.2.3',verified_product:'FortiManager',verified_release_source:'https://example.invalid/synthetic-support'},
  'FPR1010':{state:'supported',end_of_support:'2099-12-31',last_train:'9.16',compatibility_source:'https://example.invalid/synthetic-support'},
 };
+for(const f of rows){
+ if(f.model==='FortiGate 60D'||f.model==='FortiManager 200D')f.model_lifecycle=lifecycles[f.model];
+}
 const models=[...new Map(assets.map(a=>[a.vendor+':'+a.model,{id:a.model,vendor:a.vendor,product:a.product,family:modelFamilies[a.product],name:a.model,devices:assets.filter(b=>b.vendor===a.vendor&&b.model===a.model).length,lifecycle:lifecycles[a.model]??null}])).values()];
 const localAccounts=[
  {id:people[0].id,username:'demo-operator',status:'Active',roles:['operator'],comment:'Alex Morgan (fictional)',is_self:true},
@@ -39,6 +49,8 @@ const memberships=[
 const teamCounts=Object.fromEntries(teams.map(team=>[team,{customers:workspaces.filter(w=>w.responsible_team===team).length,devices:assets.filter(a=>a.responsible_team===team).length,retained_customers:0,retained_devices:0}]));
 // Synthetic catalog records, with the same shape as Beacon's real endpoints.
 const releases=[
+ {product:'FortiOS',version:'6.0.17',build:'9003',models:['FG-60D'],kind:'standard'},
+ {product:'FortiManager',version:'6.2.3',build:'9004',models:['FMG-200D'],kind:'standard'},
  {product:'FortiOS',version:'7.4.13',build:'9001',models:['FG-60F'],kind:'standard'},
  {product:'FortiManager',version:'7.6.8',build:'9002',models:['FMG-VM'],kind:'standard'},
  {product:'Cisco ASA',version:'9.16.4.103',build:null,models:['FPR1010'],kind:'standard'},
@@ -109,6 +121,7 @@ function mock(url,method,body){
   const model=models.find(m=>m.id===decodeURIComponent(path.split('/')[3]));
   return model?list(assets.filter(a=>a.vendor===model.vendor&&a.model===model.name),{model}):{error:{code:'MODEL_NOT_FOUND'},status:404};
  }
+ if(path==='/api/fortinet-lifecycle')return {FortiOS:{'6.0':'2024-12-31','7.4':'2099-12-31'},FortiManager:{'6.2':'2025-12-31','7.6':'2099-12-31'}};
  if(path==='/api/fortios-releases')return list(releases.filter(r=>r.product==='FortiOS'));
  if(path==='/api/product-releases')return list(releases.filter(r=>r.product!=='FortiOS'));
  if(path.startsWith('/api/advisories/')&&path.includes('/revisions/')){const a=advisories.find(a=>path.includes('/'+a.advisory_id+'/'));return a?{...a,advisory_facts:{impacts:[a.product==='fortios'?'Fictional example: an unauthenticated attacker could execute code in the demo scenario.':'Fictional example: an authenticated user could gain additional privileges.']},source_format:a.vendor==='fortinet'?'csaf':'cisco',entries:[],vendor_summary:a.vendor_summary,advisory_description:{text:a.vendor_summary}}:{};}
