@@ -1,11 +1,12 @@
 # Beacon versions and releases
 
-Beacon is in pilot. Version numbers describe a build; environment names
-describe where that build runs. A pilot deployment is separate from a release.
+Beacon first shipped publicly as `v0.0.1`. Version numbers describe a build;
+environment names describe where that build runs. A pilot deployment is separate
+from a public release or production approval.
 
 | Stage | Example | When to use it |
 | --- | --- | --- |
-| Numbered pilot build | `v0.1.0` | Start here for the first numbered pilot build. Use `v0.x.y` while the first stable release is still in development. |
+| Early public release | `v0.0.1` | Use `v0.x.y` while the project matures; document limitations and verification for each release. |
 | Release candidate (RC) | `v1.0.0-rc.1` | The agreed V1 scope is in place and the build could be deployed to production if final verification passes. Fix release blockers and cut `rc.2` if needed. Leave new features for a later version. |
 | First stable release | `v1.0.0` | Final verification has passed and the production release is approved. |
 
@@ -53,69 +54,22 @@ Unstamped builds display **Not recorded** rather than guessing from the reposito
 A passing publish workflow does not certify production SSO, cold-pull
 network rules or restore on the intended host.
 
-## First public release
+## Publishing a public release
 
-Do not change repository or package visibility as part of routine CI. Public
-release is an explicit operator decision. A public repository and a public
-GHCR package are separate settings. Standard hosted GitHub Actions runners
-are free for public repositories; keep private runs limited.
-
-1. Review the current source, all reachable Git history, existing GitHub
-   issues, pull requests, Actions logs/artifacts and GHCR versions for secrets,
-   customer or employer information, and vendor data not licensed for redistribution.
-   Do not expose old private packages or unreviewed content. If cleanup is
-   required, stop and resolve it before publication.
-2. Record the locally verified revision and accepted release limitations. Keep
-   the release isolated from production and preserve the rollback image and backups.
-3. With the owner's approval, make the repository public and explicitly set
-   `BEACON_PUBLISH_VISIBILITY=private` (private staging) if the package remains
-   private. Keep `BEACON_PUBLISH_REPOSITORY=Nilleftw/beacon`; the workflow targets
-   only the new `beacon-app` package. Integrate the
-   reviewed changes and require green push CI and the published candidate digest.
-   Alternatively complete this first in the private repository before changing visibility.
-4. Review the exact published image and package history, then independently
-   approve public package visibility. Set `BEACON_PUBLISH_VISIBILITY=public`
-   only after GHCR permits anonymous reads. CI never changes visibility itself.
-   Verify the exact `stable` digest by pulling without registry credentials,
-   then perform a clean install from the public README with synthetic inventory.
-5. Create the approved version tag and GitHub release on that exact revision.
-   Include known limitations and the tested installation steps. Do not claim
-   production approval until the separate deployment security and restore checks pass.
-
-## First private repository transfer
-
-1. Wait for the reviewed Beacon migration to merge. Check the final main
-   revision against the tested candidate and repeat offline verification if
-   the tree changed. Record the approved SHA before transferring anything.
-2. Use a complete, trusted clone. Check `git rev-parse --is-shallow-repository`
-   returns false, `git fsck --full` reports no missing objects, and review
-   reachable history for secrets and private data. Stop on any gap or exposure.
-   Preserve merge parents and history. The historical quickstart check reads
-   the preserved application-owned fixtures under `tests/fixtures/legacy-compose/`.
-3. After separate approval, create an empty **private** `Nilleftw/beacon`
-   without a starter commit. Keep Actions disabled during import. Transfer only
-   `refs/heads/main:refs/heads/main` with automatic tag following disabled.
-   Never mirror or push all refs. Compare the destination SHA with the approved
-   tip, verify only main and no tags, and set main as default. Issues and PRs
-   stay in the original repository. Historical issue links refer there.
-4. Recreate required checks, branch protection, review rules, collaborator
-   access and Actions policy. Audit repository and organization secrets,
-   environments, runners, webhooks and deploy keys separately. Do not copy
-   pilot credentials, registry tokens, certificates or installation files.
-   CI uses read-only contents. Publishing uses the ephemeral `GITHUB_TOKEN`
-   with contents/actions read and packages write. Verify private GHCR visibility,
-   repository write access and operator read access. Never reuse the old package
-   as a destination. Retain `ghcr.io/nilleftw/fortiwatch-next-unraid` and its
-   known-good digests for existing installations and rollback.
-5. The publish job defaults to disabled. Only after approval set the repository
-   variable `BEACON_PUBLISH_REPOSITORY` to `Nilleftw/beacon`. The image path
-   comes from the lowercased repository context with the `-app` suffix,
-   deliberately choosing the new release package. A successful current main push
-   CI is required even for manual publication. An import with Actions off will
-   need a subsequent reviewed push with Actions enabled. **A qualifying run
-   also promotes stable.** Leave the variable unset until that is authorized.
-   Verify the exact digest, revision, authenticated pull and anonymous denial
-   before advertising the image. No registry operation deploys a stack.
+1. Review the intended revision, newly introduced history and release artifacts
+   for secrets, customer or employer information, and vendor material that is
+   not licensed for redistribution. Do not expose private archives or older packages.
+2. Record the verified revision, known limitations and migration or rollback steps.
+   Verify the exact image and a fresh installation with synthetic inventory.
+3. Require green CI for the application revision and the published candidate digest.
+   Verify the public package can be pulled anonymously. CI never changes package
+   visibility itself. Keep public publishing deliberately enabled for `beacon-app`.
+4. Create a new version tag and GitHub release for the exact tested revision.
+   Attach `beacon-compose.zip` with matching Compose files and `.env.example`;
+   never include generated credentials, inventory or local configuration.
+   Record the immutable image digest and known limitations in the release notes.
+   Do not move an existing release tag or claim production approval without
+   deployment-specific validation.
 
 ## Existing installations
 

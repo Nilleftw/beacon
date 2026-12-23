@@ -41,18 +41,17 @@ cannot add activity tracking; verify the running image supports this setting.
 
 ## Prebuilt Docker install
 
-Use the `deploy/compose` directory with Docker Engine and Compose v2 on an
-amd64 host. No host Python, Node.js or build is needed. Match the directory
+Download and extract `beacon-compose.zip` from the [latest release](https://github.com/Nilleftw/beacon/releases/latest),
+or use `deploy/compose` from the corresponding source tag. Run commands in the
+directory containing `compose.yaml` with Docker Engine and Compose v2 on an
+amd64 Linux host. No host Python, Node.js or build is needed. Match the directory
 to the image revision when evaluating a particular release. A newer checkout
 can contain controls or services not supported by an older `:stable` image.
 A local pilot can also have its own overrides; those are not shipped here.
 
-1. Public release images can be pulled anonymously; no GitHub account is needed.
-   For private pre-release evaluation only, run `docker login ghcr.io -u YOUR_GITHUB_USERNAME`
-   with a classic personal access token that has `read:packages` and package access.
-   Do not put it in `.env`. Repo visibility and package visibility are separate;
-   the public instructions apply once both have been published.
-2. From `deploy/compose`, run `umask 077; cp -n .env.example .env; chmod 600 .env`.
+1. The public image `ghcr.io/nilleftw/beacon-app:stable` can be pulled anonymously.
+   No GitHub account, registry login or personal access token is required.
+2. In your installation directory, run `umask 077; cp -n .env.example .env; chmod 600 .env`.
    Keep an existing `.env`; do not recreate it on upgrade.
    Set a private LAN address in `BEACON_BIND_ADDRESS` if another device must
    reach the app. Leave `BEACON_INITIAL_OPERATOR_PASSWORD` blank or omit it.

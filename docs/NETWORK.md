@@ -72,7 +72,7 @@ validate the managed trust chain in the actual image for every enabled source.
 | Client | Destination FQDN | Protocol | Use |
 | --- | --- | --- | --- |
 | Git client, if cloning the repository | `github.com` | HTTPS TCP 443 or SSH TCP 22, according to the selected method | Retrieve install files; not required by running containers |
-| Docker engine | `ghcr.io` | HTTPS TCP 443 | Application registry and token endpoint (private pre-release builds require authentication) |
+| Docker engine | `ghcr.io` | HTTPS TCP 443 | Application registry and anonymous token endpoint |
 | Docker engine | `pkg-containers.githubusercontent.com` | HTTPS TCP 443 | GitHub Packages layer delivery; verify on a cold pull |
 | Docker engine | `registry-1.docker.io`, `auth.docker.io` | HTTPS TCP 443 | PostgreSQL image and registry authentication |
 | Docker engine | `production.cloudfront.docker.com` | HTTPS TCP 443 | Observed redirect for a pinned PostgreSQL layer; confirm against the pinned image on release day |

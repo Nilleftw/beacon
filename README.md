@@ -9,8 +9,9 @@ Beacon is a self-hosted vulnerability management workspace for network and
 security teams. Match vendor advisories against recorded devices, prioritize
 findings, assign work and track remediation across customers and teams.
 
-**Pre-release:** Suitable for evaluation; not a production release or a claim
-of complete vendor coverage. Beacon does not scan or patch managed devices.
+**Early release:** Beacon is publicly available. Validate it in your own
+environment before production use. Beacon does not scan or patch managed devices,
+and vendor coverage is not exhaustive.
 
 [Try the interactive demo](https://nilleftw.github.io/beacon/) (synthetic data, no account required),
 or [run the demo locally](web/pages-demo/README.md).
@@ -23,19 +24,21 @@ before switching. Keep the existing project name and volumes.
 Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL
 is included and stays on a private network.
 
-For the public release, no GitHub account or registry credentials are required.
-Use the Compose files from the matching release (see [Releases](https://github.com/Nilleftw/beacon/releases)), or clone the repository:
+No GitHub account, personal access token or registry login is required.
+Download `beacon-compose.zip` from the [latest release](https://github.com/Nilleftw/beacon/releases/latest)
+and extract it into a new installation directory. On Linux, with `curl` and `unzip` installed:
 
 ```sh
-git clone https://github.com/Nilleftw/beacon.git
-cd beacon/deploy/compose
+mkdir beacon
+cd beacon
+curl -fLO https://github.com/Nilleftw/beacon/releases/latest/download/beacon-compose.zip
+unzip beacon-compose.zip
 umask 077
 cp -n .env.example .env
 chmod 600 .env
 ```
 
-During private pre-release testing only, follow the registry authentication
-instructions in the [installation guide](docs/COMPOSE.md#prebuilt-docker-install).
+Use the matching release files instead of an arbitrary checkout of `main`.
 
 Leave `BEACON_INITIAL_OPERATOR_PASSWORD` blank for automatic generation.
 Choose the address and port in `.env` **before the first start**.
