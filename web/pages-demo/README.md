@@ -1,6 +1,6 @@
 # Beacon interactive demo
 
-This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. Assignment and finding status changes are simulated and reset on reload. Administrative integrations and other unsupported writes are disabled. The demo does not represent actual vulnerability assessments.
+This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic session uses the demo-operator account with the Operator role, including Models, Teams, Users & roles and Single sign-on navigation. Assignment and finding status changes are simulated and reset on reload. Administrative integrations and other unsupported writes are disabled. The demo does not represent actual vulnerability assessments.
 
 From `web`, install the locked dependencies with `pnpm install --frozen-lockfile`, then run:
 
