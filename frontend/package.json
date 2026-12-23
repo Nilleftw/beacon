@@ -1,0 +1,35 @@
+{
+  "name": "beacon-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src e2e vite.config.ts playwright.config.ts",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@carbon/ibm-products": "2.104.0",
+    "@carbon/react": "1.122.1",
+    "@carbon/styles": "1.121.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.10.1",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "sass": "1.108.2",
+    "typescript": "6.0.2",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.3.8"
+  }
+}

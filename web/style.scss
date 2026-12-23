@@ -1,0 +1,1391 @@
+@use 'sass:map';
+@use '@carbon/react' with ($css--font-face: false);
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as s;
+@use '@carbon/react/scss/breakpoint' as b;
+@use '@carbon/react/scss/border-radius' as radius;
+@use '@carbon/styles/scss/utilities/z-index' as layers;
+@use '@carbon/styles/scss/utilities/box-shadow' as shadow;
+@use '../frontend/src/severity-tokens.css';
+@font-face { font-family: 'IBM Plex Sans'; src: url('../frontend/src/fonts/IBMPlexSans-Regular.woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('../frontend/src/fonts/IBMPlexSans-SemiBold.woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('../frontend/src/fonts/IBMPlexSans-Medium.woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans'; src: url('../frontend/src/fonts/IBMPlexSans-Bold.woff2'); font-weight: 700; font-display: swap; }
+// Paint the viewport as well as the React shell so overscroll cannot expose the default canvas.
+html, body {background:var(--cds-background);}
+html.cds--g100 {color-scheme:dark;}
+html.cds--white {color-scheme:light;}
+// Browsers paint autofill backgrounds above the author background. Match Carbon's
+// field surface without altering autofill, focus outlines, or forced colors.
+@media (forced-colors: none) {
+ .sign-in-form .cds--text-input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax var(--cds-field);
+  -webkit-text-fill-color: var(--cds-text-primary);
+  caret-color: var(--cds-text-primary);
+ }
+}
+.app { min-height:100vh; background:var(--cds-background); color:var(--cds-text-primary); }
+.workspace {padding-block-start: s.$spacing-09;}
+.page {padding-block: s.$spacing-07 s.$spacing-10;}
+.page-head,.section-head,.context,.actions,.active-filters {display:flex; align-items:center; gap:s.$spacing-05;}
+.page-head,.section-head,.context {justify-content:space-between;}
+.page-head {margin-block-end:s.$spacing-05;align-items:flex-start;min-block-size:s.$spacing-09;}
+.page-title-status {display:flex;align-items:center;flex-wrap:wrap;gap:s.$spacing-03 s.$spacing-05;}
+.page-description {margin-block-start:s.$spacing-03;color:var(--cds-text-secondary);}
+.advisory-versions-stack {grid-template-columns:minmax(0,1fr);}
+.firmware-catalog-empty {
+ padding:s.$spacing-05;
+ p {color:var(--cds-text-secondary);@include type.type-style('body-compact-01');}
+}
+.inventory-tab-panel.cds--tab-content,
+.cds--data-table-container:has(.catalog-table-tools) {background:var(--cds-layer-01);}
+.inventory-tab-panel.cds--tab-content {
+ min-inline-size:0;
+ padding:0;
+}
+[data-fortiwatch-table="model-catalogue"] td[data-table-column="action"] {padding-inline-start:0;}
+:is([data-fortiwatch-table="model-catalogue"],[data-fortiwatch-table="firmware-catalog"]) td[data-table-column="lifecycle"] {padding-block:s.$spacing-03;}
+.model-lifecycle-fact,.model-firmware-fact {grid-column:1 / -1;}
+.app .model-firmware-evidence small {display:inline;margin-block-start:0;}
+.inventory-device-actions {display:flex;flex:none;gap:s.$spacing-03;}
+[data-fortiwatch-table="inventory"] {
+ .fw-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="open"],.fw-column-open {
+  padding-inline:0;text-align:center;vertical-align:middle;
+ }
+ .fw-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
+ @include b.breakpoint(lg) {
+  // The approved matrix combines the earlier Customer and Site widths.
+  &:has(thead th.fw-column-open:nth-child(6):last-child):not(:has(thead .cds--table-column-checkbox)) {
+   table-layout:fixed;
+   .fw-column-host {inline-size:15%;}
+   .fw-column-customer {inline-size:28%;}
+   .fw-column-vendor {inline-size:12%;}
+   .fw-column-model {inline-size:16%;}
+   .fw-column-firmware {inline-size:20%;}
+   .fw-column-open {inline-size:9%;}
+  }
+ }
+}
+@media (width < 42rem) {
+ .inventory-tab-panel .cds--data-table-container:has([data-fortiwatch-table="inventory"])
+ .cds--toolbar-content:not(:has(.cds--toolbar-search-container-active)) .table-search-actions {flex:1 1 auto;}
+}
+
+.inventory-record {
+ display:grid;
+ gap:s.$spacing-03;
+ padding-block:s.$spacing-03;
+}
+.inventory-tab-panel .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+ tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
+}
+@media (width < 42rem) {
+ .inventory-tab-panel .cds--table-toolbar {block-size:auto;min-block-size:s.$spacing-09;}
+ .inventory-tab-panel .cds--toolbar-content {block-size:auto;flex-wrap:wrap;}
+ .inventory-tab-panel .table-search-actions {display:flex;justify-content:flex-end;flex:1 0 100%;min-inline-size:0;}
+ .inventory-tab-panel .cds--toolbar-search-container-persistent,
+ .inventory-device-actions {flex:1 0 100%;}
+ .inventory-device-actions {flex-wrap:wrap;}
+}
+
+.directory-page .page-head h1,.directory-page .crumb {overflow-wrap:anywhere;}
+.directory-page .page-head .actions {flex-wrap:wrap;gap:s.$spacing-03;}
+.directory-page .site-decommission-trigger.cds--btn--ghost:not(:disabled) {color:var(--cds-text-secondary);}
+.directory-summary {
+ display:flex;
+ align-items:start;
+ justify-content:space-between;
+ flex-wrap:wrap;
+ gap:s.$spacing-03 s.$spacing-06;
+ padding-block:s.$spacing-04;
+ border-block:1px solid var(--cds-border-subtle-00);
+}
+.directory-summary .record-facts {
+ display:flex;
+ flex-wrap:wrap;
+ gap:s.$spacing-03 s.$spacing-06;
+}
+.directory-workspace {margin-block-start:s.$spacing-05;}
+.directory-workspace-heading {
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:s.$spacing-03;
+ flex-wrap:wrap;
+}
+.directory-workspace-heading h2 {margin:0;}
+.directory-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
+// The Sites overflow controls belong to the trailing edge below the table filters.
+.cds--data-table:is([data-fortiwatch-table="customer-sites"],[data-fortiwatch-table="megatable-devices"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) {
+ th.fw-column-action .cds--table-header-label {text-align:end;}
+ td[data-table-column="action"] > .cds--overflow-menu__wrapper {
+  display:block;
+  inline-size:max-content;
+  margin-inline-start:auto;
+ }
+ .directory-record > .cds--overflow-menu__wrapper {justify-self:end;}
+}
+.directory-page .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+ tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
+}
+// Site inventory has more context columns than the main inventory. At laptop
+// widths, use the same compact Carbon cell gutters and wrapped sort labels as
+// the dense advisory table, so all site actions fit without a second scroll.
+@include b.breakpoint(lg) {
+ @include b.breakpoint-down(xlg) {
+  .cds--data-table[data-fortiwatch-table="customer-site-devices"] {
+   // Leave enough room for common vendor/product words before wrapping.
+   thead th:is(.fw-column-vendor,.fw-column-product,.fw-column-model,.fw-column-lifecycle) {min-inline-size:s.$spacing-10 + s.$spacing-05;}
+   thead th:has(> .cds--table-sort) {
+    padding-inline:0;
+    > .cds--table-sort {padding-inline:s.$spacing-03 s.$spacing-02;}
+    .cds--table-sort__flex {
+     display:grid;
+     grid-template-columns:minmax(0,1fr) auto;
+     gap:s.$spacing-02;
+     min-inline-size:0;
+    }
+    .cds--table-header-label {min-inline-size:0;padding-inline:0;white-space:normal;overflow-wrap:normal;}
+    :is(.cds--table-sort__icon,.cds--table-sort__icon-unsorted) {margin-inline:0;inline-size:auto;min-inline-size:0;}
+   }
+   tbody tr:not([data-child-row]) > td:not(.cds--table-column-checkbox) {padding-inline:s.$spacing-03;}
+  }
+ }
+}
+@media (width < 42rem) {
+ .directory-page .page-head {flex-direction:column;align-items:stretch;gap:s.$spacing-03;}
+ .directory-page .page-head .actions {justify-content:flex-start;}
+ .directory-summary .record-facts {display:grid;}
+}
+
+.section-head {margin-block: s.$spacing-06 s.$spacing-04;}
+.section-head>.cds--list-box__wrapper,.context>.cds--list-box__wrapper {inline-size:20rem;}
+.context {margin-block-end:s.$spacing-05;}
+.app h1 {@include type.type-style('heading-04');}
+.app h2 {@include type.type-style('heading-03');margin-block-end:s.$spacing-03;}
+.app h3 {@include type.type-style('heading-01');margin-block-end:s.$spacing-03;}
+.app p,.app li {@include type.type-style('body-01');}
+.app small {display:block; color:var(--cds-text-secondary); @include type.type-style('label-01'); margin-block-start:s.$spacing-02;}
+.app .table-results-count {
+ @include type.type-style('body-compact-01');
+ margin-block:s.$spacing-03;
+ padding-inline:s.$spacing-05;
+ font-variant-numeric:tabular-nums;
+}
+.app .table-empty-state {
+ align-items:flex-start;
+ padding-block-start:s.$spacing-05;
+ color:var(--cds-text-secondary);
+}
+.app .table-empty-state p {margin:0;padding-inline:s.$spacing-05;}
+// Text links need separation from their icon; Carbon centers icon-only action links itself.
+.app a:not(.cds--side-nav__link,.cds--btn--icon-only) svg {vertical-align:middle;margin-inline-start:s.$spacing-02;}
+.crumb {margin-block-end:s.$spacing-04;}
+.back-label {display:inline-flex;align-items:center;gap:s.$spacing-02;}
+.app :is(a,button) .back-label svg {margin-inline-start:0;flex:none;position:static;}
+.record-heading {margin-block-end:s.$spacing-06;}
+.record-heading p {color:var(--cds-text-secondary);margin-block-end:s.$spacing-03;}
+.summary {border-block:1px solid var(--cds-border-subtle-00);padding-block:s.$spacing-05;}
+.summary p+p {margin-block-start:s.$spacing-02;}
+.summary .lead {@include type.type-style('heading-01');}
+.record-summary {row-gap:s.$spacing-05;}
+.record-facts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:s.$spacing-04 s.$spacing-05;margin:0;}
+.record-facts dt {@include type.type-style('label-01');color:var(--cds-text-secondary);}
+.record-facts dd {@include type.type-style('body-01');margin:s.$spacing-02 0 0;overflow-wrap:anywhere;}
+.record-footer {margin-block-start:s.$spacing-04;}
+.finding-device-meta {display:flex;flex-wrap:wrap;align-items:center;gap:s.$spacing-03;margin-block-end:s.$spacing-04;}
+.decision-history {margin-block-start:s.$spacing-06;}
+.status-warning {color:var(--cds-support-warning);}
+.status-error {color:var(--cds-support-error);}
+.status-caution-major {color:var(--cds-support-caution-major);}
+.status-info {color:var(--cds-support-info);}
+.queue-tab {padding-inline:0;padding-block-start:s.$spacing-04;}
+.active-filters {padding-block:s.$spacing-04;flex-wrap:wrap;}
+.cds--table-toolbar-content {gap:s.$spacing-03;}
+.delivery-filter {min-inline-size:12rem;}
+.secondary,.system-summary {margin-block:s.$spacing-06;}
+.hint,.empty {color:var(--cds-text-secondary);margin-block-end:s.$spacing-04;}
+.fields {align-items:end;row-gap:s.$spacing-05;margin-block-start:s.$spacing-06;}
+.field-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-04;margin-block-start:s.$spacing-05;}
+.diagnostics {padding-block:s.$spacing-04;}
+.diagnostics .cds--grid {padding-inline:0;}
+.cds--modal-content ul {padding-block:s.$spacing-04;}
+.cds--modal-content .cds--form-item {margin-block-start:s.$spacing-04;}
+.cds--inline-notification {margin-block:s.$spacing-04;}
+.save-toast {
+ position:fixed;
+ inset-block-start:s.$spacing-09;
+ inset-inline-end:s.$spacing-05;
+ max-inline-size:calc(100% - 2 * #{s.$spacing-05});
+ z-index:layers.z('floating');
+}
+.narrow {max-inline-size:24rem;}
+@media (max-width: 1055px) {.context,.page-head,.section-head {flex-wrap:wrap;}}
+
+.cds--data-table td strong {color:var(--cds-text-primary);font-weight:600;}
+.cds--data-table a small {display:block;}
+
+.case-summary {border-block:1px solid var(--cds-border-subtle-00);padding-block:s.$spacing-06;margin-block:s.$spacing-05 s.$spacing-06;}
+.advisory-meta {color:var(--cds-text-secondary);}
+.case-summary p+p {margin-block-start:s.$spacing-03;}
+.evidence-form {display:grid;gap:s.$spacing-04;}
+.case-scope {margin-block-start:s.$spacing-05;}
+.table-filters {margin-block-end:s.$spacing-05;}
+.table-filter-fields {row-gap:s.$spacing-04;}
+.table-filters .active-filters {margin-block-start:s.$spacing-03;}
+.signal-filters {display:flex;flex-wrap:wrap;column-gap:s.$spacing-04;}
+.owner-picker {display:flex;align-items:end;gap:s.$spacing-05;}
+.owner-picker .cds--list-box__wrapper {flex:1;}
+.asset-form {max-inline-size:48rem;}
+.asset-form-pair,.directory-scope,.picker-with-action {display:flex;gap:s.$spacing-04;}
+.asset-form-pair>* {flex:1;min-inline-size:0;}
+.directory-scope {align-items:end;flex-wrap:wrap;margin-block-end:s.$spacing-05;}
+.directory-scope>.cds--list-box__wrapper {inline-size:15rem;}
+.picker-with-action {align-items:end;}
+.picker-with-action>.cds--list-box__wrapper {flex:1;min-inline-size:0;}
+@media (max-width:671px) {.asset-form-pair {flex-direction:column;}}
+.navigable-row {cursor:pointer;}
+.row-destination {display:inline-flex;align-items:center;gap:s.$spacing-02;}
+
+.scenario-entry { padding-block: s.$spacing-05 0; padding-inline: s.$spacing-05; }
+.scenario-intro { margin-block-end: s.$spacing-05; color: var(--cds-text-secondary); }
+.scenario-signs,.scenario-filters { display:flex; align-items:center; gap:s.$spacing-03; }
+.advisory-severity { @include type.type-style('body-02'); }
+.cds--data-table .advisory-severity {font:inherit;letter-spacing:inherit;}
+.advisory-severity-cell {display:inline-flex;align-items:center;max-inline-size:100%;}
+.advisory-severity-cell .advisory-severity {white-space:nowrap;overflow-wrap:normal;}
+.scenario-filters { flex-wrap:wrap; margin-block-end:s.$spacing-05; }
+.scenario-filters > .cds--list-box__wrapper { inline-size:min(100%,16rem); }
+.scenario-filters > .advisory-view-select { flex:0 1 auto; }
+.scenario-table-space { margin-block-start:s.$spacing-06; }
+.scenario-table-scroll { max-inline-size:100%; overflow-x:auto; }
+// Keep positioned table controls inside Carbon's own horizontal scroll region.
+// The surrounding page must reflow without taking the wide data table with it.
+.scenario-table-scroll > .cds--data-table-content {position:relative;}
+// A single vertical page scroll. When the table fits the available width,
+// the native table head sticks below the fixed Carbon UI shell header.
+.scenario-table-sticky-columns {scroll-margin-block-start:s.$spacing-09;}
+.scenario-table-sticky-columns > .cds--data-table-content {overflow:visible;}
+.scenario-table-sticky-columns[data-page-sticky="true"] {overflow:visible;}
+.scenario-table-sticky-columns[data-page-sticky="true"] thead {
+ position:sticky;
+ inset-block-start:s.$spacing-09;
+ z-index:1;
+}
+// Carbon tooltip popovers must paint above the sticky table head, not behind it.
+.cds--table-toolbar:has(.cds--popover--open) {z-index:layers.z('floating');}
+
+.scenario-table-sticky-columns[data-scroll-context="modal"] {scroll-margin-block-start:0;}
+.scenario-table-sticky-columns[data-page-sticky="true"][data-scroll-context="modal"] thead {inset-block-start:0;}
+
+.fortiwatch-table-loading .cds--data-table.cds--skeleton {table-layout:fixed;inline-size:100%;}
+.fortiwatch-table-loading .cds--data-table.cds--skeleton :is(th,td) span {max-inline-size:100%;}
+.scenario-table-scroll th { white-space:nowrap; }
+.scenario-table-scroll td { overflow-wrap:normal; }
+.cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > :is(td, th) { white-space:nowrap; }
+.cds--data-table[data-fortiwatch-table="vendor-remediation"]:not(.cds--data-table--xl) {
+ :is(thead, tbody) tr:not([data-child-row]) > :is(td, th) { white-space:normal; overflow-wrap:anywhere; }
+}
+.scenario-fields { display:grid; gap:s.$spacing-05; }
+.scenario-history { list-style:none; margin:0; padding:0; }
+.scenario-history li { padding-block:s.$spacing-04; border-block-start:1px solid var(--cds-border-subtle-00); }
+.device-status-summary { margin-block-end:s.$spacing-05; }
+.device-status-summary dl { display:grid; gap:s.$spacing-04 s.$spacing-05; margin-block-start:s.$spacing-04; }
+.device-status-summary dl > div { display:flex; flex-direction:column-reverse; gap:s.$spacing-02; }
+.device-status-summary dt { @include type.type-style('body-01'); color:var(--cds-text-secondary); }
+.device-status-summary dd { @include type.type-style('heading-03'); margin:0; }
+@include b.breakpoint(md) {
+ .device-status-summary dl { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+.advisory-overview {
+ overflow-wrap:anywhere;
+ margin-block-end:s.$spacing-04;
+ padding-block-end:s.$spacing-04;
+ border-block-end:1px solid var(--cds-border-subtle-00);
+}
+.advisory-overview > [hidden] {display:none;}
+.advisory-overview-intro {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-areas:'title' 'identities';
+ gap:s.$spacing-03 s.$spacing-05;
+ align-items:center;
+}
+.advisory-intro-title {grid-area:title;}
+.advisory-intro-cves {
+ @include type.type-style('label-01');
+ color:var(--cds-text-secondary);
+ margin-block-end:s.$spacing-02;
+ overflow-wrap:anywhere;
+}
+.advisory-identities {grid-area:identities;display:flex;flex-wrap:wrap;align-items:center;gap:s.$spacing-02 s.$spacing-04;}
+.advisory-identities > p {color:var(--cds-text-secondary);}
+.advisory-identities > p:has(time) {white-space:nowrap;}
+.advisory-reporting-control {justify-self:start;}
+.advisory-detail-summary {max-inline-size:80ch;}
+.vendor-details-content h3 {@include type.type-style('heading-compact-02');}
+.vendor-details-content .advisory-original-title {grid-column:1 / -1;}
+.my-work-finding-label {display:inline;white-space:normal;overflow-wrap:anywhere;}
+.advisory-work-summary {
+ display:grid;
+ // Two up when both cards have room; stack rather than clipping at larger text sizes.
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,max(8rem,calc((100% - #{s.$spacing-05}) / 2))),1fr));
+ gap:s.$spacing-03 s.$spacing-05;
+}
+.advisory-work-summary .overview-metric[data-tone="critical"] {--overview-accent:var(--cds-support-error);}
+.advisory-work-summary .overview-metric[data-tone="high"] {--overview-accent:var(--severity-high);}
+.advisory-work-summary .overview-metric[data-tone="medium"] {--overview-accent:var(--severity-medium);}
+.advisory-work-summary .overview-metric[data-tone="low"] {--overview-accent:var(--severity-low);}
+.advisory-work-summary .overview-metric[data-tone="success"] {--overview-accent:var(--cds-support-success);}
+// Customer information has a single scrolling surface: Carbon's modal body.
+.customer-information-choices .cds--radio-button__label-text {overflow-wrap:anywhere;}
+.customer-information-heading {@include type.type-style('heading-compact-02');overflow-wrap:anywhere;}
+.customer-information-text {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
+.advisory-exploitation-note {max-inline-size:80ch;}
+.advisory-work-summary .cds--tag {max-inline-size:100%;}
+.advisory-work-summary .cds--tag__label {white-space:normal;overflow-wrap:anywhere;}
+.advisory-work-summary .overview-metric-value {
+ min-block-size:calc(#{map.get(type.$heading-04, 'font-size')} * #{map.get(type.$heading-04, 'line-height')});
+}
+.advisory-completed-progress {display:flex;align-items:baseline;flex-wrap:wrap;}
+.advisory-work-value {@include type.type-style('heading-06');}
+.advisory-completed-total {@include type.type-style('heading-03');color:var(--cds-text-secondary);}
+
+[data-fortiwatch-table="megatable-devices"] {
+ .fw-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;overflow-wrap:normal;}
+ [data-status-tone="completed"]:is(span,p),
+ [data-status-tone="completed"] .cds--list-box__field,
+ [data-status-tone="completed"] .cds--list-box__label {
+  color:var(--cds-support-success);
+ }
+ .advisory-device-status-text,
+ .advisory-device-status-select .cds--list-box__field,
+ .advisory-device-status-select .cds--list-box__label {
+  @include type.type-style('body-compact-01');
+ }
+ .advisory-device-status-text:not([data-status-tone]) {color:var(--cds-text-primary);}
+}
+.advisory-guidance {padding:s.$spacing-05;background:var(--cds-layer);}
+.advisory-device-status-select {
+ flex:0 1 auto;
+ inline-size:100%;
+ max-inline-size:calc(#{s.$spacing-13} + #{s.$spacing-10});
+ min-inline-size:0;
+ // Carbon's filled field (next layer) makes write access distinct from plain status text.
+ .cds--list-box {background-color:var(--cds-field-02);min-inline-size:0;}
+ .cds--list-box:hover {background-color:var(--cds-field-hover-02);}
+ .cds--list-box__field {padding-inline-start:s.$spacing-03;min-inline-size:0;}
+ .cds--list-box__label {min-inline-size:0;}
+}
+
+.advisory-device-controls {
+ padding:0 s.$spacing-05 s.$spacing-04;
+ background:var(--cds-layer-01);
+}
+.advisory-status-filter {min-inline-size:0;}
+.advisory-toolbar-switcher {display:flex;align-items:center;flex:0 0 auto;padding-inline-start:s.$spacing-05;margin-inline-end:auto;}
+@media (width < 42rem) {
+ .advisory-device-controls {padding-inline:s.$spacing-04;}
+}
+.row-detail-panel {
+ contain:inline-size;
+ overflow-wrap:anywhere;
+ padding-block:s.$spacing-04 s.$spacing-05;
+ color:var(--cds-text-primary);
+}
+.row-detail-panel .column-aligned-details-footer {margin-block-start:s.$spacing-05;}
+.row-detail-panel .record-facts {grid-template-columns:minmax(0,1fr);}
+.audit-event-details, .source-history-details {
+ // Keep recorded metadata together rather than stretching identifiers across the entire table.
+ max-inline-size:calc(4 * #{s.$spacing-13});
+ @include b.breakpoint(md) {
+  section[aria-label="Technical details"] .record-facts, &.source-history-details .record-facts {grid-template-columns:repeat(2,minmax(0,1fr));}
+ }
+}
+.app .row-detail-panel {
+ .row-detail-heading h3 {@include type.type-style('heading-compact-01');color:var(--cds-text-secondary);margin:0 0 s.$spacing-02;}
+ h4 {@include type.type-style('heading-compact-01');margin-block-end:s.$spacing-02;}
+ p {@include type.type-style('body-01');max-inline-size:65ch;}
+ p.row-detail-status {@include type.type-style('heading-03');}
+ .row-detail-heading:has(.row-detail-status) + dl {margin-block-start:s.$spacing-03;}
+}
+.finding-firmware-facts {grid-template-columns:minmax(0,1fr);}
+.finding-installed-firmware {display:flex;align-items:center;gap:s.$spacing-02;flex-wrap:wrap;}
+.finding-installed-firmware .cds--btn {flex:none;}
+// Keep the default columns in view on wide screens even when a value has no
+// natural break. Extra columns and intermediate widths can use the table scroller.
+@include b.breakpoint(lg) {
+ [data-fortiwatch-table="megatable-devices"]:not(:has(thead th:nth-child(13))) {
+  table-layout:fixed;
+  @include b.breakpoint-down(xlg) {
+   thead th:is(.fw-column-customer,.fw-column-firmware) > .cds--table-sort,
+   tbody tr > :is([data-table-column="customer"],[data-table-column="firmware"]) {padding-inline-start:s.$spacing-03;}
+  }
+  .fw-column-host {inline-size:18%;}
+  @include b.breakpoint(xlg) {
+   .fw-column-customer {inline-size:16%;}
+  }
+  &:has(.advisory-device-status-select) .fw-column-decision {
+   inline-size:calc(#{s.$spacing-13} + #{s.$spacing-10});
+  }
+  tbody tr > [data-table-column="decision"] {padding-inline:s.$spacing-03;}
+ }
+}
+.cds--data-table[data-fortiwatch-table="megatable-devices"]:not(.cds--data-table--xl) {
+ :is(thead, tbody) tr:not([data-child-row]) > :is(td, th):not(.fw-column-action) {white-space:normal;overflow-wrap:anywhere;}
+}
+#advisory-devices-heading { scroll-margin-block-start:s.$spacing-09; }
+.advisory-devices-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:s.$spacing-03;}
+.advisory-devices-heading h2 {margin-block-end:0;flex:none;}
+#team-progress-title { margin-block-start:s.$spacing-06; }
+.advisory-identifiers {align-items:baseline;}
+@include b.breakpoint(lg) {
+ .advisory-identifiers {grid-template-columns:max-content minmax(0,1fr);}
+}
+.advisory-identifiers dd {margin:0;}
+.advisory-excluded-versions {grid-template-columns:minmax(0,1fr);}
+/* Main copy has the same role in the table expansion and detail overview. */
+.app .advisory-summary-copy {color:var(--cds-text-primary);overflow-wrap:anywhere;}
+.advisory-summary-copy > * + * {margin-block-start:s.$spacing-03;}
+.advisory-summary-copy > :is(h2,h4) {
+ @include type.type-style('heading-compact-01');
+}
+.megatable-guidance { margin-block-end:s.$spacing-06; }
+.vendor-guidance-copy {white-space:pre-wrap; overflow-wrap:anywhere;}
+.megatable-advisory-title {
+ white-space:normal;
+ display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere;
+}
+.advisory-title-with-tag { display:flex; align-items:center; gap:s.$spacing-03; }
+.advisory-title-with-tag > .cds--tag { flex:none; margin:0; white-space:nowrap; }
+.megatable-original-title { @include type.type-style('body-02'); color:var(--cds-text-primary); }
+// Preserve Carbon's XL row height and 16px top alignment when cells contain two lines or a button.
+.cds--data-table--xl[data-fortiwatch-table] tbody > tr:not([data-child-row]) > td:not(.cds--table-expand):not(.cds--table-column-checkbox) {
+ padding-block-end: 0;
+}
+// Preserve Carbon's 16px chevron when the expand cell is narrower than the button padding plus the icon.
+.cds--data-table[data-fortiwatch-table] .cds--table-expand__svg {flex:none;}
+// Carbon Data Table specification: 48px start, 16px top/end, 24px bottom.
+.cds--data-table[data-fortiwatch-table] tbody tr.cds--expandable-row:not(.cds--parent-row) > td {
+ padding-block: 0;
+ padding-inline: s.$spacing-09 s.$spacing-05;
+}
+// Shared alignment keeps the expanded row from changing its own source column widths.
+.column-aligned-details { min-inline-size:0; max-inline-size:var(--details-viewport-width,100%); contain:inline-size; overflow-wrap:anywhere; }
+.column-aligned-details-grid { display:grid; gap:s.$spacing-05; }
+.column-aligned-details-grid,.column-aligned-details-footer {margin-inline-start:var(--first-column-start,0px);}
+.cds--data-table th.primary-text-column {inline-size:100%;}
+@include b.breakpoint(lg) {
+ .column-aligned-details {max-inline-size:none;}
+ .column-aligned-details:is([data-column-layout="split"],[data-column-layout="reverse"]) {
+  .column-aligned-details-grid {
+   margin-inline-start:var(--left-column-start);
+   grid-template-columns:minmax(0, calc(var(--column-distance) - #{s.$spacing-05})) minmax(0, 1fr);
+  }
+  .column-aligned-details-footer {margin-inline-start:var(--left-column-start);}
+ }
+ .column-aligned-details:is([data-column-layout="triple"],[data-column-layout="quad"]) {
+  .column-aligned-details-grid {
+   margin-inline-start:var(--left-column-start);
+   grid-template-columns:minmax(0,calc(var(--column-distance) - #{s.$spacing-05}))
+    minmax(0,calc(var(--next-column-distance) - #{s.$spacing-05})) minmax(0,1fr);
+   > div {grid-column:var(--detail-order);grid-row:1;}
+  }
+  .column-aligned-details-footer {margin-inline-start:var(--left-column-start);}
+ }
+ .column-aligned-details[data-column-layout="quad"] .column-aligned-details-grid {
+  grid-template-columns:minmax(0,calc(var(--column-distance) - #{s.$spacing-05}))
+   minmax(0,calc(var(--next-column-distance) - #{s.$spacing-05}))
+   minmax(0,calc(var(--last-column-distance) - #{s.$spacing-05})) minmax(0,1fr);
+ }
+ .column-aligned-details[data-column-layout="reverse"] .column-aligned-details-grid {
+  > :first-child {grid-column:2;grid-row:1;}
+  > :nth-child(2) {grid-column:1;grid-row:1;}
+ }
+}
+.megatable-summary-meta { color:var(--cds-text-secondary); }
+.megatable-product-preview {
+ white-space:nowrap;
+}
+.scenario-table-scroll:focus-visible {outline:2px solid var(--cds-focus);outline-offset:-2px;}
+#megatable-devices-search { min-inline-size:0; }
+@media (width < 42rem) {
+ [data-fortiwatch-table="team-progress"] {
+  min-inline-size:0;
+  th[scope="row"] {padding-block:s.$spacing-03;}
+ }
+}
+@media (width < 66rem) {
+ [data-fortiwatch-table="megatable-devices"] {
+  min-inline-size:0;
+  th[scope="row"] {padding-block:s.$spacing-03;}
+ }
+ .advisory-device-compact {padding-block:s.$spacing-02;}
+ .advisory-device-compact-heading {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  column-gap:s.$spacing-03;
+ }
+ // Keep the status in the same slot for read-only labels and editable Selects.
+ .advisory-device-compact-heading > strong {flex-basis:100%;overflow-wrap:anywhere;min-inline-size:0;}
+ .advisory-device-compact-actions {
+  display:flex;
+  align-items:center;
+  gap:s.$spacing-02;
+  inline-size:100%;
+  justify-content:space-between;
+  min-inline-size:0;
+ }
+ .advisory-device-compact-actions .advisory-device-status-select {flex-shrink:1;}
+ .advisory-device-compact-actions > .advisory-device-status-text {
+  display:inline-flex;
+  align-items:center;
+  min-block-size:s.$spacing-07;
+ }
+ .advisory-device-compact small {color:var(--cds-text-secondary);}
+ .advisory-device-compact-facts {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  border-block-start:1px solid var(--cds-border-subtle);
+  padding-block-start:s.$spacing-03;
+ }
+ .cds--data-table-container:has(#megatable-devices-search) .cds--table-toolbar-content {flex-wrap:wrap;}
+ .cds--data-table-container:has(#megatable-devices-search) .cds--table-toolbar {block-size:auto;min-block-size:s.$spacing-09;}
+}
+.megatable-decision .cds--list-box {inline-size:100%; min-inline-size:9rem;}
+
+.megatable-guidance-content { display:grid; gap:s.$spacing-05; }
+.megatable-guidance-content > p { max-inline-size:70ch; }
+.megatable-guidance-facts > section { min-inline-size:0; }
+.megatable-guidance-content > small { margin-block-start:0; }
+@media (max-width:42rem) {
+ .megatable-guidance-facts { grid-template-columns:minmax(0,1fr); }
+}
+
+.home-dashboard {padding-inline:0;row-gap:s.$spacing-07;}
+.home-section {min-inline-size:0;}
+.home-section > h2 {margin-block-end:s.$spacing-05;}
+.home-severity-links {display:flex;flex-wrap:wrap;gap:s.$spacing-03 s.$spacing-05;margin-block-start:s.$spacing-04;}
+.home-priority-row {display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:start;gap:s.$spacing-03 s.$spacing-05;inline-size:100%;}
+.home-priority-row > div:first-child {min-inline-size:0;overflow-wrap:anywhere;}
+@media (max-width: 480px) {.home-priority-row {grid-template-columns:1fr;}}
+.home-section > .cds--link:last-child {margin-block-start:s.$spacing-04;}
+
+.beacon-logo {display:block;inline-size:auto;block-size:s.$spacing-06;}
+.sign-in-panel .beacon-logo {block-size:s.$spacing-08;max-inline-size:100%;object-fit:contain;object-position:left;}
+.cds--header .fortiwatch-header-name {flex:none;}
+@include b.breakpoint(lg) {
+ // Match the table's outer Carbon grid gutter, accounting for the visible mark
+ // beginning inside the original wordmark viewBox.
+ .cds--header a.fortiwatch-header-name {padding-inline-start:s.$spacing-06 + s.$spacing-02;}
+}
+.app .cds--header .cds--header__nav::before {display:none;}
+.cds--header .cds--header__global {min-inline-size:0;}
+.cds--header .cds--header__action {flex-shrink:0;}
+.cds--header .header-team {
+ align-self:center;
+ min-inline-size:0;
+ max-inline-size:16rem;
+ grid-template-columns:minmax(0,1fr);
+}
+.cds--header .header-team .cds--dropdown--inline {inline-size:100%;min-inline-size:0;}
+.cds--header .header-team .cds--list-box__field {
+ min-inline-size:0;
+ inline-size:100%;
+ padding-inline:s.$spacing-05;
+ color:var(--cds-link-primary);
+}
+.cds--header .header-team .cds--list-box__label {color:inherit;}
+.header-team .cds--list-box__menu-icon {display:none;}
+.header-team-trigger {
+ display:flex;align-items:center;min-inline-size:0;
+ gap:s.$spacing-03;
+}
+.header-team-trigger > svg {flex:none;}
+.header-team .cds--list-box__menu {
+ inset-inline-start:auto;
+ inset-inline-end:0;
+ inline-size:max(100%,15rem);
+ max-inline-size:calc(100vw - 2 * #{s.$spacing-05});
+}
+.header-team .cds--list-box__label {min-inline-size:0;overflow:hidden;}
+.header-team-name {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.advisory-cve,.advisory-cve-id {white-space:nowrap;overflow-wrap:normal;word-break:normal;}
+.team-progress {margin-block-end:s.$spacing-05;overflow-x:auto;}
+.team-progress .hint {margin-block-start:s.$spacing-03;}
+@media (max-width: 480px) {
+ .cds--header a.fortiwatch-header-name {padding-inline-end:s.$spacing-03;}
+ // Let the menu use the space beneath the two header actions without covering them.
+ .header-team .cds--list-box__menu {inset-inline-end:calc(#{s.$spacing-05} - 2 * #{s.$spacing-09});}
+}
+
+.inventory-row-actions {display:inline-flex;white-space:nowrap;}
+
+@media (width < 66rem) {
+ .cds--data-table[data-fortiwatch-table="megatable-advisories"] {
+  min-inline-size:0;
+  .advisory-title-with-tag {flex-wrap:wrap;}
+  .megatable-advisory-title {display:block;white-space:normal;}
+  td[data-table-column="advisory"] {padding-block:s.$spacing-03;white-space:normal;}
+ }
+ .compact-advisory-meta {display:flex;flex-wrap:wrap;align-items:center;gap:s.$spacing-03;margin-block-start:s.$spacing-03;}
+}
+
+// Owner-approved compact geometry. Keep Carbon controls, state and tokens.
+@media (width < 42rem) {
+ .cds--header .header-team--compact {flex:none;inline-size:s.$spacing-09;}
+ .header-team--compact .cds--list-box__label {display:flex;align-items:center;}
+ .cds--header .header-team--compact .cds--list-box__field {padding-inline:0;justify-content:center;}
+ .header-team--compact .cds--list-box__menu-icon {display:none;}
+ .column-filter-inline-content {min-inline-size:0;white-space:normal;}
+ .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) {display:block;block-size:auto;overflow:visible;}
+ .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) > .cds--toolbar-content {display:none;}
+ .fortiwatch-batch-actions:not(.cds--batch-actions--active) {overflow:hidden;}
+ .fortiwatch-batch-actions.cds--batch-actions--active {position:relative;inline-size:100%;display:flex;flex-wrap:wrap;block-size:auto;overflow:visible;}
+ .fortiwatch-batch-actions.cds--batch-actions--active .cds--batch-summary {flex:1 1 max-content;min-block-size:s.$spacing-07;white-space:nowrap;}
+ .fortiwatch-batch-actions.cds--batch-actions--active .cds--action-list {max-inline-size:100%;block-size:auto;flex-wrap:wrap;}
+}
+
+// IBM Carbon disclosures: a separate icon button opens an auto-aligned Carbon Popover.
+.cds--data-table th.filterable-column { position:relative; }
+.cds--data-table th.filterable-column > .cds--table-sort {
+ padding-inline-end:s.$spacing-07;
+}
+.cds--data-table th.filterable-column > .cds--table-header-label {
+ padding-inline-end:s.$spacing-07;
+}
+.cds--data-table th.filterable-column > .cds--table-header-label--decorator-inner,
+.cds--data-table th.filterable-column > .cds--table-header-label > .cds--table-header-label--decorator-inner {
+ position:absolute;
+ inset-inline-end:0;
+ inset-block:0;
+ transform:none;
+ z-index:auto;
+ display:flex;
+ align-items:center;
+}
+.column-filter { display:inline-flex; vertical-align:middle; }
+@media (hover:hover) {
+ .filterable-column:not(:hover):not(:focus-within) .column-filter[data-filter-active=false] .cds--btn { opacity:0; }
+ // Filter-only headers use the same Carbon surface as sortable columns on hover.
+ .cds--data-table th.filterable-column:not([aria-sort]):hover {background-color:var(--cds-layer-selected-hover);}
+
+}
+.cds--data-table th.filterable-column:not([aria-sort]):focus-within {background-color:var(--cds-layer-selected-hover);}
+// Only the Carbon content intercepts clicks; the layer itself must not cover the page.
+:is(.column-filter,.column-chooser) > .cds--popover:popover-open {
+ position:fixed;
+ inset:0;
+ margin:0;
+ padding:0;
+ border:0;
+ background:transparent;
+ overflow:visible;
+ pointer-events:none;
+}
+:is(.column-filter,.column-chooser) > .cds--popover:popover-open > .cds--popover-content {pointer-events:auto;}
+.column-chooser-popover { @include shadow.box-shadow(); }
+.column-filter-popover {
+ padding:s.$spacing-05;
+ inline-size:min(20rem, calc(100vw - 2 * #{s.$spacing-05}));
+ white-space:normal;
+}
+.column-filter-heading { @include type.type-style('heading-compact-01'); margin-block-end:s.$spacing-03; }
+.column-filter-options { max-block-size: min(12rem, 35vh); overflow:auto; }
+.column-chooser-row { display:flex; align-items:center; justify-content:space-between; gap:s.$spacing-03; }
+.column-filter-footer {
+ display:flex; justify-content:space-between; gap:s.$spacing-03;
+ margin-block-start:s.$spacing-05;
+}
+.column-filter-summary { padding:s.$spacing-03 s.$spacing-05; }
+
+// Let text yield before the advisory row's primary action needs horizontal scrolling.
+.advisories-table-pane:has([data-fortiwatch-table="megatable-advisories"]) {
+ container-type:inline-size;
+ container-name:advisories-table;
+}
+[data-fortiwatch-table="priority-advisories"] td[data-table-column="action"] a {
+  background-color:var(--cds-layer-02);
+  color:var(--cds-icon-primary);
+  &:hover {background-color:var(--cds-layer-hover-02);}
+  &:active {background-color:var(--cds-layer-active-02);}
+ }
+[data-fortiwatch-table="megatable-advisories"] {
+ .advisory-list-expansion .advisory-preview-heading {
+  @include type.type-style('heading-compact-01');
+  color:var(--cds-text-primary);
+  margin-block-end:s.$spacing-02;
+ }
+ .advisory-list-expansion .column-aligned-details-grid > :empty {display:none;}
+ .advisory-list-expansion .advisory-preview-products {
+  @include type.type-style('body-01');
+  list-style:none;
+  padding:0;
+ }
+ td[data-table-column="advisory"] {
+  overflow-wrap: anywhere;
+ }
+ // Keep long product names on one line without containing the fixed Carbon popover.
+ td[data-table-column="product"] .megatable-product-preview {
+  display:block;
+  max-inline-size:calc(25vi - #{s.$spacing-05});
+  overflow:hidden;
+  text-overflow:ellipsis;
+ }
+ td:is([data-table-column="product"], [data-table-column="cve"]) small { display:block; }
+
+ @include b.breakpoint(lg) {
+  // Same fixed-layout approach and inline spacing as Priority advisories.
+  // Keep the shared row density viable by leaving room for the title at laptop widths.
+  // Long text can still wrap; only metadata columns are bounded.
+  table-layout:fixed;
+  min-inline-size:0;
+  thead th:not(:has(> .cds--table-sort)), tbody tr:not([data-child-row]) td {padding-inline:s.$spacing-03;}
+  // Match the centered action cell in Priority advisories; no extra inset around the Carbon icon button.
+  tbody tr:not([data-child-row]) td[data-table-column="open"] {padding-inline:0;}
+  // Reserve the same bounded slot for both stock Carbon sort glyphs.
+  thead th:has(> .cds--table-sort) {
+   padding-inline:0;
+   > .cds--table-sort {padding-inline:s.$spacing-03 s.$spacing-02;}
+   .cds--table-sort__flex {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:s.$spacing-02;
+    min-inline-size:0;
+   }
+   .cds--table-header-label {min-inline-size:0;padding-inline:0;white-space:normal;overflow-wrap:normal;}
+   :is(.cds--table-sort__icon,.cds--table-sort__icon-unsorted) {
+    inline-size:auto;
+    min-inline-size:0;
+    margin-inline:0;
+   }
+  }
+
+  thead th {white-space:normal;}
+  thead th:first-child {width:s.$spacing-09;}
+  thead th.fw-column-cve {width:s.$spacing-12 + s.$spacing-07;}
+  // Give the CVE identifier and adjacent title the same separation as Carbon's standard cell gutter.
+  thead th.fw-column-advisory > .cds--table-sort {padding-inline-start:s.$spacing-05;}
+  tbody tr:not([data-child-row]) td[data-table-column="advisory"] {padding-inline-start:s.$spacing-05;}
+
+  thead th.fw-column-severity {width:s.$spacing-12 + s.$spacing-05;}
+  thead th.fw-column-kev {width:s.$spacing-12 - s.$spacing-03;}
+  thead th.primary-text-column {inline-size:auto;}
+  thead th.fw-column-vendor {width:s.$spacing-11 + s.$spacing-03;}
+  thead th.fw-column-product {width:s.$spacing-11;}
+  thead th.fw-column-remainingCount {width:s.$spacing-12 + s.$spacing-03;}
+  thead th.fw-column-completedCount {width:s.$spacing-12 + s.$spacing-04;}
+  thead th.fw-column-published {width:s.$spacing-12 + s.$spacing-03;}
+  thead th:last-child {width:s.$spacing-09;}
+  @container advisories-table (width >= 82rem) {
+   thead th:last-child {width:s.$spacing-10;}
+   thead th.fw-column-severity {width:s.$spacing-12 + s.$spacing-08;}
+   thead th.fw-column-product {width:s.$spacing-12 + s.$spacing-09;}
+  }
+  tbody td:not(:first-child) {overflow-wrap:anywhere;white-space:normal;}
+  td[data-table-column="remainingCount"] .advisory-count-secondary {
+   white-space:normal;
+   overflow-wrap:normal;
+  }
+  td[data-table-column="product"] .megatable-product-preview {max-inline-size:100%;}
+ }
+}
+.advisory-impact > span { display:block; }
+.advisory-progress-visual {white-space:nowrap;font-variant-numeric:tabular-nums;}
+.advisory-list-total {@include type.type-style('label-01');color:var(--cds-text-secondary);}
+.advisory-count-secondary,.advisory-completed-count {color:var(--cds-text-secondary);font-weight:inherit;}
+.advisory-remaining-positive {color:var(--cds-text-primary);font-weight:600;}
+.advisory-completed-count[data-count-positive] {color:var(--cds-support-success);font-weight:600;}
+
+
+.source-status-summary {
+ display:inline-flex;
+ flex-wrap:wrap;
+ max-inline-size:100%;
+ align-items:center;
+ gap:s.$spacing-03;
+ white-space:nowrap;
+}
+.source-status-summary .cds--toggletip-content { white-space:normal; }
+.page-head > .actions:has(.source-status-summary) {
+ margin-inline-start:auto;
+ justify-content:flex-end;
+ flex-wrap:wrap;
+}
+.source-status-summary { padding-inline-end:s.$spacing-05; }
+
+.source-status-toggle { @include type.type-style('body-01'); gap:s.$spacing-03; padding-block:s.$spacing-03; }
+
+.workspace-nav-label { display:inline-flex; align-items:center; gap:s.$spacing-03; }
+.app a .workspace-nav-label svg {margin-inline-start:0;}
+
+.live-vulnerability-overview {grid-template-columns:minmax(0,1fr);}
+.overview-page .page-head {
+ border-block-end:1px solid var(--cds-border-subtle-00);
+ padding-block-end:s.$spacing-05;
+ align-items:end;
+}
+.vulnerability-overview-summary dl {
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:s.$spacing-05;
+}
+.overview-metric {
+ display:flex;
+ flex-direction:column;
+ gap:s.$spacing-02;
+ padding:s.$spacing-02 s.$spacing-03;
+ border-inline-start:2px solid var(--cds-border-strong-01);
+ overflow-wrap:anywhere;
+}
+.overview-metric:has(.overview-metric-action) {position:relative;}
+.overview-metric:has(.overview-metric-action:hover) {background-color:var(--cds-layer-hover-01);}
+.overview-metric:has(.overview-metric-action[aria-pressed="true"]) {background-color:var(--cds-layer-selected-01);}
+.overview-metric-action {position:absolute;inset:0;cursor:pointer;background:transparent;border:0;}
+.overview-metric-action:focus-visible {outline:2px solid var(--cds-focus);outline-offset:-2px;}
+.overview-metric[data-tone="kev"] {--overview-accent:var(--cds-support-error);}
+.overview-metric[data-tone="warning"] {--overview-accent:var(--cds-support-warning);}
+.overview-metric[data-tone] {border-inline-start-color:var(--overview-accent);}
+.overview-metric-value > svg {color:var(--overview-accent);flex:none;}
+.overview-metric dd {margin:0;}
+.overview-metric dt,.overview-secondary,.overview-metric-detail,.priority-advisory-meta,
+.priority-section-heading small {
+ color:var(--cds-text-secondary);
+ @include type.type-style('label-01');
+}
+.overview-metric-value {
+ display:flex;
+ align-items:center;
+ gap:s.$spacing-02;
+ @include type.type-style('heading-compact-02');
+ font-variant-numeric:tabular-nums;
+}
+.overview-metric-detail {display:flex;flex-direction:column;}
+.priority-section-heading {
+ flex-wrap:wrap;
+ overflow-wrap:anywhere;
+ @include b.breakpoint(md) {small {display:none;}}
+}
+.overview-priority-order {margin-block-start:0;@include type.type-style('label-01');}
+.priority-advisory-title,.overview-priority-reason {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ min-inline-size:0;
+ gap:s.$spacing-02;
+ white-space:normal;
+ overflow-wrap:anywhere;
+}
+.overview-consequence:empty {display:none;}
+.priority-advisory-meta,.overview-row-badges,.overview-cves {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:s.$spacing-02 s.$spacing-03;
+}
+.overview-cves {overflow-wrap:anywhere;}
+.overview-cve-list li {overflow-wrap:anywhere;}
+@include b.breakpoint(lg) {
+ .vulnerability-overview-summary dl {grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+// Use identical alignment for the open-advisory action in the list and the overview.
+.cds--data-table:is([data-fortiwatch-table="megatable-advisories"],[data-fortiwatch-table="priority-advisories"]) {
+ thead th:last-child,td:is([data-table-column="open"],[data-table-column="action"]) {text-align:center;vertical-align:middle;}
+}
+.cds--data-table[data-fortiwatch-table="priority-advisories"] {
+ min-inline-size:0;
+ table-layout:fixed;
+ tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
+ :is(thead th,tbody tr:not([data-child-row]) > :is(td,th)) {padding-inline:s.$spacing-05;}
+ tbody tr:not([data-child-row]) > :is(td,th) {padding-block:s.$spacing-03;}
+ thead th {white-space:normal;}
+ th:last-child,td:last-child {width:s.$spacing-11;}
+ @include b.breakpoint(lg) {
+  .fw-column-cve {width:12%;}
+  .fw-column-severity {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
+  .fw-column-kev {width:max(7%, #{s.$spacing-12});}
+  .fw-column-vendor {width:8%;}
+  .fw-column-product {width:12%;}
+  .fw-column-work,.fw-column-completed {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
+ }
+}
+@media (width < 42rem) {
+ .overview-priority-order,.overview-severity-fallback {display:none;}
+ .overview-page .page-head {align-items:start;gap:s.$spacing-04;}
+ .overview-page .page-head > * {min-inline-size:0;}
+}
+@media (width < 66rem) {
+ .advisories-table-pane .megatable-advisory-title {display:block;white-space:normal;}
+}
+.table-search-actions {display:contents;}
+.compact-table-tools {
+ justify-content:flex-end;
+ position:relative;
+ // Let Carbon animate width; a changing flex-basis bypasses its transition.
+ .cds--search.cds--toolbar-search-container-expandable {
+  flex:0 1 auto;
+  min-inline-size:0;
+  @media (prefers-reduced-motion: reduce) {transition:none;}
+ }
+ .cds--search.cds--toolbar-search-container-active {inline-size:50%;}
+}
+.advisories-workspace {position:relative;}
+.advisories-table-pane {min-inline-size:0;}
+.advisories-table-heading {
+ background:var(--cds-layer-01);
+ margin:0;
+ padding:s.$spacing-05;
+}
+.advisory-view-switcher {
+ background:var(--cds-layer-01);
+ padding:0 s.$spacing-05 s.$spacing-04;
+ .cds--content-switcher {max-inline-size:calc(3 * #{s.$spacing-13 + s.$spacing-05});}
+ @media (width < 66rem) {
+  .cds--content-switcher {
+   display:grid;grid-template-columns:repeat(3,minmax(max-content,1fr));
+   max-inline-size:calc(3 * #{s.$spacing-12});
+  }
+  .cds--content-switcher .cds--content-switcher-btn {inline-size:auto;}
+ }
+}
+.advisory-active-filters {background:var(--cds-layer-01);padding-block:0;}
+.advisory-toolbar-filter {flex:none;}
+.advisory-toolbar-filter[aria-expanded="true"] {background:var(--cds-layer-hover-01);}
+.advisory-filter-sidebar {
+ border-inline-end:1px solid var(--cds-border-subtle-01);
+ padding:s.$spacing-05 s.$spacing-05 s.$spacing-05 0;
+ display:grid;
+ align-content:start;
+ gap:s.$spacing-05;
+ .cds--form-item,.cds--fieldset {margin-block-end:0;min-inline-size:0;}
+}
+.advisory-filter-fields {display:grid;align-content:start;gap:s.$spacing-05;min-block-size:0;}
+.advisory-filter-actions {display:flex;align-items:center;justify-content:space-between;}
+.advisory-filter-checks .cds--search {margin-block-end:s.$spacing-03;min-inline-size:0;}
+.advisory-filter-checks {min-inline-size:0;}
+.advisory-filter-checks legend {
+ display:flex;
+ inline-size:100%;
+ justify-content:space-between;
+ align-items:center;
+ .cds--tag {margin:0;}
+}
+.advisory-filter-check-options {display:grid;gap:s.$spacing-02;overflow-wrap:anywhere;}
+.advisory-filter-link.cds--btn {padding-inline:0;justify-self:start;}
+.advisory-publication-dates {display:grid;gap:s.$spacing-04;}
+@media (width >= 82rem) {
+ .advisory-filter-sidebar {margin-block-start:s.$spacing-01;}
+ .advisories-workspace[data-filters-open="true"] {
+  display:grid;
+  grid-template-columns:15rem minmax(0,1fr);
+  column-gap:s.$spacing-05;
+ }
+}
+@media (width < 82rem) {
+ .advisory-filter-sidebar {
+  @include shadow.box-shadow();
+  position:absolute;
+  inset-block-start:s.$spacing-01;
+  inset-inline-start:0;
+  inline-size:min(15rem,calc(100% - #{s.$spacing-09}));
+  padding-inline-start:s.$spacing-05;
+  background:var(--cds-layer-01);
+  z-index:layers.z('floating');
+  max-block-size:calc(100dvh - #{s.$spacing-09} - #{s.$spacing-07} - #{s.$spacing-01});
+  grid-template-rows:auto minmax(0,1fr);
+  align-content:stretch;
+ }
+
+ .advisory-filter-fields {overflow:auto;}
+}
+@media (width < 42rem) {
+ .compact-table-tools .cds--search.cds--toolbar-search-container-active {inline-size:100%;}
+ .advisories-table-heading {padding:s.$spacing-04;}
+}
+
+.cds--header__global > .cds--icon-tooltip:has(.workspace-account-action) {
+ flex:0 1 auto;
+ min-inline-size:0;
+ max-inline-size:3 * s.$spacing-11;
+}
+.cds--header .workspace-account-action {
+ inline-size:100%;
+ justify-content:flex-start;
+ gap:s.$spacing-03;
+ padding-inline:s.$spacing-04;
+ color:var(--cds-text-secondary);
+}
+.workspace-account-action > svg {flex:none;fill:currentColor;}
+.workspace-account-label {
+ @include type.type-style('body-compact-01');
+ min-inline-size:0;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+ color:var(--cds-text-secondary);
+}
+.workspace-account-action:is(:hover, :focus-visible, .cds--header__action--active) .workspace-account-label {
+ color:var(--cds-text-primary);
+}
+.workspace-account-panel {
+ max-inline-size:100%;
+ padding:0;
+}
+// Team and Account use the same compact disclosures across viewport sizes.
+.workspace-account-panel.cds--header-panel--expanded {
+ @include shadow.box-shadow();
+ inset-inline-end:s.$spacing-05;
+ inline-size:min(18rem,calc(100% - 2 * #{s.$spacing-05}));
+ inset-block-end:auto;
+ block-size:auto;
+ max-block-size:calc(100dvh - #{s.$spacing-09} - #{s.$spacing-05});
+ padding:0;
+ border:0;
+ background:var(--cds-layer-01);
+ overflow:auto;
+}
+// The listbox already has an accessible Team label. This title is visual only.
+.header-team .cds--list-box__menu::before {
+ content:'Team' / '';
+ display:block;
+ padding:s.$spacing-03 s.$spacing-05;
+}
+.header-team .cds--list-box__menu::before {
+ @include type.type-style('heading-compact-01');
+ color:var(--cds-text-primary);
+}
+.workspace-account-identity {
+ display:flex;
+ align-items:center;
+ gap:s.$spacing-03;
+ padding:s.$spacing-04 s.$spacing-05;
+ border-block-end:1px solid var(--cds-border-subtle-01);
+ color:var(--cds-text-primary);
+ @include type.type-style('heading-compact-01');
+ min-inline-size:0;
+}
+.workspace-account-identity svg {flex:none;fill:currentColor;}
+.workspace-account-identity span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0;}
+.workspace-account-options {list-style:none;padding:0;margin:0;}
+.workspace-account-options .cds--btn--ghost {
+ inline-size:100%;
+ max-inline-size:none;
+ padding-inline:s.$spacing-05;
+ color:var(--cds-text-primary);
+ @include type.type-style('body-compact-01');
+}
+.workspace-account-options .cds--btn--ghost:hover {
+ background:var(--cds-layer-hover-01);
+ color:var(--cds-text-primary);
+}
+.workspace-account-options .cds--btn--ghost:active {background:var(--cds-layer-active-01);}
+.workspace-account-logout {border-block-start:1px solid var(--cds-border-subtle-01);}
+.system-issues {display:grid;gap:s.$spacing-03;margin-block-end:s.$spacing-05;}
+.system-issues h2 {@include type.type-style('heading-compact-02');}
+.system-issues p {@include type.type-style('body-01');color:var(--cds-text-secondary);}
+.system-issue-list {display:grid;gap:s.$spacing-03;}
+.system-issue-list li {display:flex;flex-direction:column;align-items:flex-start;gap:s.$spacing-02;}
+.system-issue-list .cds--btn {margin-inline-start:-#{s.$spacing-05};}
+@include b.breakpoint(md) {
+ .system-issue-list li {flex-direction:row;align-items:center;justify-content:space-between;gap:s.$spacing-05;}
+ .system-issue-list .cds--btn {margin-inline-start:0;}
+}
+.source-overview.record-facts {
+ @include b.breakpoint(md) {display:flex;flex-wrap:wrap;}
+ @include b.breakpoint-down(md) {
+  grid-template-rows:auto auto;
+  row-gap:0;
+  > div {display:grid;grid-row:span 2;grid-template-rows:subgrid;}
+ }
+ padding:s.$spacing-04 s.$spacing-05;
+ border-block:1px solid var(--cds-border-subtle-00);
+ margin-block-end:s.$spacing-05;
+}
+.system-tab-panel.cds--tab-content {
+ min-inline-size:0;
+ padding:s.$spacing-05 0 0;
+}
+.system-panel-note {
+ @include type.type-style('body-compact-01');
+ color:var(--cds-text-secondary);
+ padding-inline:s.$spacing-05;
+ margin-block-end:s.$spacing-05;
+}
+.system-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
+[data-fortiwatch-table="audit-history"] .system-record .record-facts > :last-child {grid-column:1 / -1;}
+.audit-time-filters {margin-block-end:s.$spacing-05;}
+.audit-time-filters .cds--radio-button-group {flex-wrap:wrap;row-gap:s.$spacing-03;}
+.audit-dates {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:start;
+ gap:s.$spacing-04;
+ margin-block-end:s.$spacing-04;
+}
+.audit-dates .cds--btn {align-self:end;}
+.system-page .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+ tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
+}
+
+// Keep a long identifier from setting the widths of all audit rows.
+@include b.breakpoint(lg) {
+ .cds--data-table[data-fortiwatch-table="audit-history"] {table-layout:fixed;}
+}
+
+// Sign in uses Stitch's 440px responsive content cap; the form uses Carbon tokens.
+.sign-in-page {
+ min-block-size:calc(100vh - #{s.$spacing-09});
+ min-block-size:calc(100dvh - #{s.$spacing-09});
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ place-items:center;
+ padding:s.$spacing-05;
+}
+.sign-in-panel {inline-size:100%;max-inline-size:27.5rem;}
+.sign-in-form {
+ padding:s.$spacing-05;
+ background:var(--cds-layer);
+ border:1px solid var(--cds-border-subtle-00);
+ @include b.breakpoint(md) {padding:s.$spacing-06;}
+}
+.sign-in-form .cds--btn {inline-size:100%;max-inline-size:none;}
+
+.sign-in-form .cds--inline-notification {min-inline-size:0;max-inline-size:100%;}
+.sign-in-form .cds--inline-notification__title {overflow-wrap:anywhere;}
+
+
+/* Keep the Carbon glyph and field unchanged; catch near misses inside the field on touch. */
+@media (pointer: coarse) {
+ .firmware-picker .cds--list-box__menu-icon:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  inset-block: -(s.$spacing-03);
+  inset-inline: -(s.$spacing-02);
+ }
+}
+
+.import-review {grid-template-columns:minmax(0,1fr);}
+.import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
+.import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
+.account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
+.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]):not(.cds--data-table--xl) {
+ tbody tr:not([data-child-row]) > td[data-table-column="state"] {overflow-wrap:normal;}
+ tbody tr:not([data-child-row]) > :is(td,th) {white-space:normal;overflow-wrap:anywhere;}
+}
+:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) {
+ th.fw-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;}
+ // Both account tables have the same six-column desktop structure.
+ &:has(thead th:nth-child(6)) {
+  table-layout:fixed;
+  thead th:nth-child(-n+4) {inline-size:calc((100% - #{s.$spacing-09 + s.$spacing-06}) * 0.1875);}
+ }
+
+ .managed-account-compact {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:s.$spacing-03;
+  overflow-wrap:anywhere;
+  > .cds--overflow-menu__wrapper {justify-self:end;}
+ }
+}
+
+.device-model-picker {
+ display: flex;
+ align-items: flex-end;
+ gap: s.$spacing-02;
+
+ > .cds--list-box__wrapper {
+  min-inline-size: 0;
+  flex: 1;
+ }
+}
+.advisory-lifecycle-value {
+ display:inline-flex;flex-wrap:wrap;align-items:center;
+ column-gap:s.$spacing-03;row-gap:s.$spacing-02;max-inline-size:100%;
+}
+.advisory-lifecycle-value > span:first-child {min-inline-size:0;overflow-wrap:anywhere;}
+.advisory-lifecycle-value .cds--tag {flex:none;margin:0;}
+
+.firmware-build {
+ @include type.type-style('label-01');
+ color:var(--cds-text-secondary);
+ white-space:nowrap;
+}
+
+.back-to-top {
+ position:fixed;
+ inset-inline-end:max(#{s.$spacing-05}, env(safe-area-inset-right));
+ inset-block-end:max(#{s.$spacing-05}, env(safe-area-inset-bottom));
+ z-index:layers.z('footer');
+ .cds--btn {border-radius:radius.$border-radius-max;}
+}
+// Keep the page navigation out of modal focus and pointer interaction.
+body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
+
+.settings-links {
+ padding-inline:0;
+ margin-inline:0;
+ row-gap:s.$spacing-05;
+ .cds--tile {block-size:100%;}
+ h2 {@include type.type-style('heading-compact-02');}
+ p {color:var(--cds-text-secondary);padding-inline-end:s.$spacing-07;}
+}
+.settings-team-list {
+ button.cds--link {background:transparent;border:0;padding:0;text-align:start;}
+ h2 {@include type.type-style('heading-compact-02');}
+ li {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:s.$spacing-03;
+  padding-block:s.$spacing-03;
+  border-block-start:1px solid var(--cds-border-subtle-00);
+  > span {min-inline-size:0;overflow-wrap:anywhere;}
+  > :last-child {flex:none;}
+ }
+}
+
+.settings-team-name {overflow-wrap:anywhere;}
+
+// Advisory detail: shared two-column layout built from Carbon spacing, layer and status tokens.
+.advisory-workspace-grid {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ min-inline-size:0;
+ grid-template-areas:'summary' 'work' 'progress';
+ gap:s.$spacing-03 s.$spacing-05;
+ align-items:stretch;
+}
+.advisory-workspace-grid:not(:has(.advisory-workspace-main)) {grid-template-areas:'summary';grid-template-columns:minmax(0,1fr);}
+.advisory-workspace-main {grid-area:work;min-inline-size:0;grid-template-columns:minmax(0,1fr);}
+.advisory-summary-panel {
+ grid-area:summary;
+ background:var(--cds-layer);
+ padding:s.$spacing-05;
+ min-inline-size:0;
+ h2 {@include type.type-style('heading-compact-02');}
+ dl {margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:s.$spacing-03 s.$spacing-05;}
+ dl > div {border-block-start:1px solid var(--cds-border-subtle);padding-block-start:s.$spacing-03;overflow-wrap:break-word;}
+ dl > div:last-child {grid-column:1 / -1;}
+ @include b.breakpoint(md) {
+  dl {grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);}
+  dl > div:last-child {grid-column:auto;}
+ }
+ dt {@include type.type-style('label-01');color:var(--cds-text-secondary);}
+ dd {@include type.type-style('body-compact-01');margin:s.$spacing-02 0 0;}
+ // The modal returns focus to its launcher. On touch, keep Carbon's idle
+ // tertiary appearance after dismissal; retain the normal keyboard focus style.
+ @media (any-hover: none) {
+  .cds--btn--tertiary:focus:not(:focus-visible):not(:active) {
+   background-color:transparent;
+   border-color:var(--cds-button-tertiary);
+   color:var(--cds-button-tertiary);
+   box-shadow:none;
+  }
+ }
+}
+.advisory-summary-actions {
+ display:flex;
+ flex-flow:row wrap;
+ align-items:center;
+ gap:s.$spacing-03;
+}
+.advisory-severity-inline,.advisory-kev-inline {display:inline-flex;align-items:center;gap:s.$spacing-02;}
+.advisory-workspace-main {
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ .overview-metric {min-block-size:0;padding:s.$spacing-05;background:var(--cds-layer);gap:s.$spacing-05;justify-content:space-between;}
+}
+.advisory-progress-line {
+ grid-area:progress;
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto;
+ align-items:center;
+ gap:s.$spacing-03;
+}
+.advisory-progress-percent {
+ @include type.type-style('label-01');
+ color:var(--cds-text-secondary);
+ font-variant-numeric:tabular-nums;
+}
+.advisory-device-progress {
+ display:block;
+ inline-size:100%;
+ block-size:s.$spacing-02;
+ appearance:none;
+ border:0;
+ margin:0;
+ background:var(--cds-border-subtle);
+ &::-webkit-progress-bar {background:var(--cds-border-subtle);}
+ &::-webkit-progress-value {background:var(--cds-support-success);}
+ &::-moz-progress-bar {background:var(--cds-support-success);}
+}
+.advisory-status-filter .cds--tabs__nav {padding-inline-end:s.$spacing-03;}
+@include b.breakpoint(lg) {
+ .advisory-workspace-grid {
+  grid-template-areas:'summary work' '. progress';
+  grid-template-columns:minmax(0,3fr) minmax(0,2fr);
+ }
+ .advisory-workspace-devices [data-fortiwatch-table="megatable-devices"] {
+  min-inline-size:75rem;
+  thead tr > th:not(.fw-column-action) {
+   &, .cds--table-header-label, .cds--table-sort__flex {overflow-wrap:normal;word-break:normal;}
+  }
+  .fw-column-assessment {inline-size:s.$spacing-13;}
+  .fw-column-assessment .cds--table-header-label {white-space:nowrap;}
+ }
+}
+
+.customer-site-value {display:grid;gap:s.$spacing-02;min-inline-size:0;padding-block-end:s.$spacing-03;}
+.customer-site-value > small {color:var(--cds-text-secondary);@include type.type-style('label-01');}
+
+.advisory-page-scope .advisory-view-switcher {
+ background:transparent;padding:0;margin-block-end:s.$spacing-05;
+}
+.advisory-toolbar-switcher .advisory-view-switcher {padding:0;}
+.advisory-toolbar-switcher .advisory-view-switcher .cds--content-switcher {inline-size:calc(3 * #{s.$spacing-13 + s.$spacing-08});max-inline-size:100%;}
+.advisory-workspace-devices {min-inline-size:0;}
+.advisory-status-filter .cds--content-switcher {inline-size:calc(3 * #{s.$spacing-13 + s.$spacing-08});max-inline-size:100%;}
+// Expanded findings are a reading surface, independent of optional table columns.
+.advisory-finding-grid {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ gap:s.$spacing-05 s.$spacing-07;
+ align-items:start;
+ > section {min-inline-size:0;align-content:start;}
+ .record-facts {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, #{s.$spacing-12}),1fr));
+  gap:s.$spacing-03 s.$spacing-05;
+ }
+ .advisory-assessment-provenance {grid-template-columns:repeat(auto-fit,minmax(min(100%, #{s.$spacing-13}),1fr));}
+ h5 {
+  @include type.type-style('heading-compact-01');
+  margin-block-end:s.$spacing-02;
+ }
+}
+@media (width >= 66rem) {
+ .advisory-finding-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  &[data-firmware-support] {grid-template-columns:repeat(3,minmax(0,1fr));}
+ }
+}
+
+.directory-pending-actions {display:flex;justify-content:flex-end;background:var(--cds-layer-01);}
+@include b.breakpoint(lg) {
+ .advisory-overview-intro:has(.advisory-reporting-control) {
+  grid-template-columns:minmax(0,1fr) max-content;
+  grid-template-areas:'title reporting' 'identities reporting';
+  align-items:start;
+ }
+ .advisory-reporting-control {grid-area:reporting;justify-self:end;}
+}
+
+:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) [data-table-column="comment"],
+.managed-account-compact .account-comment {white-space:normal;overflow-wrap:anywhere;}
+
+// The Open column has one Carbon ghost link and a shared centered heading.
+.cds--data-table[data-fortiwatch-table] :is(th,td).fw-open-column {
+ padding-inline:0;text-align:center;vertical-align:middle;
+ .cds--table-header-label {display:block;text-align:center;padding-inline:0;}
+}

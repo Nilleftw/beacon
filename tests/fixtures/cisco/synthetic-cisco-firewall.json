@@ -1,0 +1,68 @@
+{
+  "document": {
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.0",
+    "title": "Synthetic Cisco firewall applicability fixture",
+    "tracking": {"id": "cisco-sa-synthetic-firewall", "status": "final"}
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Cisco",
+        "branches": [
+          {
+            "category": "product_family",
+            "name": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
+            "branches": [{
+              "category": "product_version", "name": "9.20",
+              "branches": [{
+                "category": "service_pack", "name": "9.20.3.4",
+                "product": {"name": "9.20.3.4", "product_id": "asa-version"}
+              }]
+            }]
+          },
+          {
+            "category": "product_family",
+            "name": "Cisco Secure Firewall Threat Defense (FTD) Software",
+            "branches": [{
+              "category": "product_version", "name": "7.4",
+              "branches": [{
+                "category": "service_pack", "name": "7.4.2",
+                "product": {"name": "7.4.2", "product_id": "ftd-version"}
+              }]
+            }]
+          },
+          {
+            "category": "product_name", "name": "Cisco Firepower 1000 Series",
+            "product": {"name": "Cisco Firepower 1000 Series", "product_id": "hardware-1000"}
+          },
+          {
+            "category": "product_name", "name": "Cisco Firepower 2100 Series",
+            "product": {"name": "Cisco Firepower 2100 Series", "product_id": "hardware-2100"}
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "category": "installed_on",
+        "full_product_name": {"name": "Synthetic ASA relationship", "product_id": "asa-on-1000"},
+        "product_reference": "asa-version", "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {"name": "Synthetic FTD relationship", "product_id": "ftd-on-2100"},
+        "product_reference": "ftd-version", "relates_to_product_reference": "hardware-2100"
+      }
+    ]
+  },
+  "vulnerabilities": [{
+    "cve": "CVE-2026-900099",
+    "product_status": {"known_affected": ["asa-on-1000", "ftd-on-2100"]},
+    "scores": [{
+      "products": ["asa-on-1000", "ftd-on-2100"],
+      "cvss_v3": {"version": "3.1", "baseSeverity": "HIGH"}
+    }]
+  }]
+}

@@ -1,0 +1,263 @@
+{
+  "document": {
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.0",
+    "title": "Synthetic Cisco first-fixed branches",
+    "tracking": {
+      "id": "cisco-sa-synthetic-branch",
+      "status": "final",
+      "version": "1.0.0",
+      "initial_release_date": "2026-01-03T00:00:00Z",
+      "current_release_date": "2026-01-03T00:00:00Z"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Cisco",
+        "branches": [
+          {
+            "category": "product_family",
+            "name": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "9.18",
+                "branches": [
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.24",
+                    "product": {
+                      "name": "9.18.4.24",
+                      "product_id": "asa-sw0"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.53",
+                    "product": {
+                      "name": "9.18.4.53",
+                      "product_id": "asa-sw1"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.135",
+                    "product": {
+                      "name": "9.18.4.135",
+                      "product_id": "asa-sw2"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.136",
+                    "product": {
+                      "name": "9.18.4.136",
+                      "product_id": "asa-sw3"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4",
+                    "product": {
+                      "name": "9.18.4",
+                      "product_id": "asa-sw4"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.3.12",
+                    "product": {
+                      "name": "9.18.3.12",
+                      "product_id": "asa-sw5"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.94",
+                    "product": {
+                      "name": "9.18.4.94",
+                      "product_id": "asa-sw6"
+                    }
+                  },
+                  {
+                    "category": "service_pack",
+                    "name": "9.18.4.95",
+                    "product": {
+                      "name": "9.18.4.95",
+                      "product_id": "asa-sw7"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "category": "product_family",
+            "name": "Cisco Secure Firewall Threat Defense (FTD) Software",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "7.4",
+                "branches": [
+                  {
+                    "category": "service_pack",
+                    "name": "7.4.2",
+                    "product": {
+                      "name": "7.4.2",
+                      "product_id": "ftd-version"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "category": "product_name",
+            "name": "Cisco Firepower 1000 Series",
+            "product": {
+              "name": "Cisco Firepower 1000 Series",
+              "product_id": "hardware-1000"
+            }
+          },
+          {
+            "category": "product_name",
+            "name": "Cisco Firepower 2100 Series",
+            "product": {
+              "name": "Cisco Firepower 2100 Series",
+              "product_id": "hardware-2100"
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "Synthetic FTD relationship",
+          "product_id": "ftd-on-2100"
+        },
+        "product_reference": "ftd-version",
+        "relates_to_product_reference": "hardware-2100"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.24 on synthetic FPR1000",
+          "product_id": "asa-on-1000-0"
+        },
+        "product_reference": "asa-sw0",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.53 on synthetic FPR1000",
+          "product_id": "asa-on-1000-1"
+        },
+        "product_reference": "asa-sw1",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.135 on synthetic FPR1000",
+          "product_id": "asa-on-1000-2"
+        },
+        "product_reference": "asa-sw2",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.136 on synthetic FPR1000",
+          "product_id": "asa-on-1000-3"
+        },
+        "product_reference": "asa-sw3",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4 on synthetic FPR1000",
+          "product_id": "asa-on-1000-4"
+        },
+        "product_reference": "asa-sw4",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.3.12 on synthetic FPR1000",
+          "product_id": "asa-on-1000-5"
+        },
+        "product_reference": "asa-sw5",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.94 on synthetic FPR1000",
+          "product_id": "asa-on-1000-6"
+        },
+        "product_reference": "asa-sw6",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "9.18.4.95 on synthetic FPR1000",
+          "product_id": "asa-on-1000-7"
+        },
+        "product_reference": "asa-sw7",
+        "relates_to_product_reference": "hardware-1000"
+      },
+      {
+        "category": "installed_on",
+        "full_product_name": {
+          "name": "Synthetic FPR2100",
+          "product_id": "asa-on-2100"
+        },
+        "product_reference": "asa-sw0",
+        "relates_to_product_reference": "hardware-2100"
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-900099",
+      "product_status": {
+        "known_affected": [
+          "ftd-on-2100",
+          "asa-on-1000-0",
+          "asa-on-1000-1",
+          "asa-on-1000-2",
+          "asa-on-1000-3",
+          "asa-on-1000-4",
+          "asa-on-1000-5",
+          "asa-on-2100"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "ftd-on-2100",
+            "asa-on-1000-0",
+            "asa-on-1000-1",
+            "asa-on-1000-2",
+            "asa-on-1000-3",
+            "asa-on-1000-4",
+            "asa-on-1000-5",
+            "asa-on-2100"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "HIGH"
+          }
+        }
+      ]
+    }
+  ]
+}

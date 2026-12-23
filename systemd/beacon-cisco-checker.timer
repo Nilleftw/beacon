@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Beacon Cisco first fixed enrichment
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

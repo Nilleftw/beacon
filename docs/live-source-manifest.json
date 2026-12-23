@@ -1,0 +1,62 @@
+{
+  "observed_at": "2026-11-25T21:50:53.558827+00:00",
+  "user_agent": "Beacon synthetic fixture generator (offline)",
+  "files": [
+    {
+      "path": "tests/fixtures/live-source/fg-ir-24-535.html",
+      "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-535",
+      "bytes": 555,
+      "sha256": "74fc0b144193e73e202f8e094c8221368b2c10104357776775fe93f75f12d7f9"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-24-535.csaf.json",
+      "source_url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_authentication-bypass-in-node-js-websocket-module_fg-ir-24-535.json",
+      "bytes": 11975,
+      "sha256": "f5df48bd996cbde587c4a8b05fcd496ffff5c9140ce242e01ab8415d469407a0"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-22-230.html",
+      "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+      "bytes": 483,
+      "sha256": "af35c1856b12f4ba4d19d63ddcc24707c4396ca94b107286a3b62e820fab7667"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-22-230.csaf.json",
+      "source_url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_forticlient-all-lack-of-client-side-certificate-validation-using-saml-sso_fg-ir-22-230.json",
+      "bytes": 21592,
+      "sha256": "77823dce15e4e1b1d3539e77873a006a2d590ffaeb88f31bd5d02f8fe1ce5f94"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-24-423.html",
+      "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-423",
+      "bytes": 483,
+      "sha256": "e8aa25b4d8b16a19308222ddefea41cd15a030cc7709adc6e13bfd24716e69ba"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-24-423.csaf.json",
+      "source_url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_missing-authentication-in-fgfmsd_fg-ir-24-423.json",
+      "bytes": 8947,
+      "sha256": "34b64fab22e50fcaee90955e4f9c8af748b3cf87bc2a5d987e13d5795db0704f"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-23-001.html",
+      "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+      "bytes": 483,
+      "sha256": "8c707acf80a6cbe94240010ca3684da4f96c0982de6e626b81a26fe4fd64a029"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-23-001.csaf.json",
+      "source_url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_heap-buffer-underflow-in-administrative-interface_fg-ir-23-001.json",
+      "bytes": 31350,
+      "sha256": "6133bdb7d15f60436e40bf0d64361a1835a7fc8eb395e5b585b39375eb2afb2d"
+    },
+    {
+      "path": "tests/fixtures/live-source/fg-ir-26-188.csaf.json",
+      "source_url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_linux-kernel-rce-cve-2026-98432_fg-ir-26-188.json",
+      "bytes": 824,
+      "sha256": "cdb86f9bc96ea20a7f5f43913124861c348612ae50ddeeea8e94c35972cd585d",
+      "observed_at": "2026-11-25T22:16:39.239995+00:00"
+    }
+  ],
+  "provenance": "Synthetic data using documented advisory identifiers and factual version patterns; not downloaded vendor bytes."
+}

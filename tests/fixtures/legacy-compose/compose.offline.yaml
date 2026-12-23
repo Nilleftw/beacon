@@ -1,0 +1,12 @@
+# Optional: copy as compose.override.yaml to skip the public feeds and catalog.
+services:
+  fortinet:
+    profiles: [enable-public-advisories]
+  cisco:
+    profiles: [enable-public-advisories]
+  kev:
+    profiles: [enable-public-advisories]
+  fortios-catalog:
+    profiles: [enable-public-advisories]
+  fortinet-lifecycle:
+    profiles: [enable-public-advisories]

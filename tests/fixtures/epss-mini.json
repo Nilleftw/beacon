@@ -1,0 +1,1 @@
+{"status":"OK","status-code":200,"version":"1.0","access":"private, no-cache","total":2,"offset":0,"limit":100,"data":[{"cve":"CVE-2024-55591","epss":"0.454500000","percentile":"0.990870000","date":"2026-11-26"},{"cve":"CVE-2024-47575","epss":"0.594590000","percentile":"0.993450000","date":"2026-11-26"}]}

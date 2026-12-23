@@ -1,0 +1,19 @@
+{
+  "schema": "fortiwatch.manual-evidence.v1",
+  "advisory_id": "FG-IR-21-173",
+  "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-21-173",
+  "observed_at": "2026-11-25T21:23:36.553137+00:00",
+  "provenance": "synthetic",
+  "evidence": {
+    "rows": [
+      [
+        "FortiManager 6.4",
+        "6.4.0 through 6.4.7",
+        "Upgrade to 6.4.8 or above"
+      ]
+    ],
+    "notes": [
+      "Synthetic partial evidence fixture. Missing rows must remain unknown."
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+@use '@carbon/react' with ($css--font-face: false);
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as spacing;
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../../frontend/src/fonts/IBMPlexSans-Regular.woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../../frontend/src/fonts/IBMPlexSans-SemiBold.woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+body { background: var(--cds-background); color: var(--cds-text-primary); }
+.reference-page { padding-block: spacing.$spacing-07; row-gap: spacing.$spacing-05; }
+.reference-page h1 { @include type.type-style('heading-04'); }

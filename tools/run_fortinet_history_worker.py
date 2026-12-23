@@ -1,0 +1,65 @@
+"""Backfill or periodically reconcile the Fortinet PSIRT catalog."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import time
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from fortiwatch.fortinet_history_checkpoint import MAX_BATCH, sync_historical_catalog
+from fortiwatch.importer import engine_from_env
+from fortiwatch.source_health import record_fortinet_history
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--interval-seconds", type=int, default=60)
+    parser.add_argument("--refresh-seconds", type=int,
+                        help="Repeat the catalog sweep after this delay and accept confirmed newer revisions")
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    if os.environ.get("FORTIWATCH_ENABLE_HISTORY_WORKER") != "1":
+        parser.error("set FORTIWATCH_ENABLE_HISTORY_WORKER=1 to enable historical imports")
+    if not args.archive.is_absolute():
+        parser.error("archive must be an absolute path")
+    if not 1 <= args.limit <= MAX_BATCH or not 30 <= args.interval_seconds <= 86400:
+        parser.error("limit must be 1–50 and interval must be 30–86400 seconds")
+    if args.refresh_seconds is not None and args.refresh_seconds < args.interval_seconds:
+        parser.error("refresh interval must be at least the batch interval")
+    years = os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+    if years not in {"1", "2", "3"}:
+        parser.error("FORTIWATCH_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
+    engine = engine_from_env()
+    try:
+        while True:
+            try:
+                cutoff = date(datetime.now(UTC).year - int(years) + 1, 1, 1)
+                report = sync_historical_catalog(engine, args.archive, args.limit,
+                                                 refresh_seconds=args.refresh_seconds, cutoff=cutoff)
+                record_fortinet_history(engine, report, args.limit)
+            except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
+                print(json.dumps({"status": "FAILED", "error_type": type(exc).__name__}), flush=True)
+                if args.once or args.refresh_seconds is None:
+                    return 1
+                time.sleep(args.interval_seconds)
+                continue
+            print(json.dumps(report, sort_keys=True), flush=True)
+            if report["complete"] and args.refresh_seconds is None:
+                return int(bool(report["failures"]))
+            if args.once:
+                return int(bool(report["catalog_error"] or report["failures"]))
+            time.sleep(args.interval_seconds)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

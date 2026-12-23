@@ -1,0 +1,62 @@
+{
+  "document": {
+    "csaf_version": "2.0",
+    "tracking": {
+      "id": "cisco-sa-synthetic-ms-legacy",
+      "status": "final"
+    },
+    "title": "Synthetic MS advisory",
+    "notes": [
+      {},
+      {
+        "title": "Vulnerable Products",
+        "text": "Synthetic local status page feature is enabled. MR devices MS devices MX devices"
+      },
+      {},
+      {},
+      {
+        "title": "Fixed Software",
+        "text": "Synthetic Meraki MS MS 9 firmware - 9.37 or later MS 10 firmware - 10.20 or later"
+      }
+    ]
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "name": "Cisco",
+        "category": "vendor",
+        "branches": [
+          {
+            "name": "Cisco Meraki MR Wireless Access Points Software",
+            "category": "product_family",
+            "product": {
+              "name": "Cisco Meraki MR Wireless Access Points Software ",
+              "product_id": "CSAFPID-204723"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2018-0284",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-204723"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+@use '@carbon/react/scss/breakpoint' as b;
+@use '@carbon/react/scss/spacing' as s;
+@use '@carbon/react/scss/type';
+
+.settings-source-list {list-style:none;background:var(--cds-layer-01);}
+.settings-source-row {
+ border-block-end:1px solid var(--cds-border-subtle-01);
+ padding-inline:s.$spacing-05;
+}
+.settings-source-row-main {
+ display:grid;
+ align-items:center;
+ gap:s.$spacing-03 s.$spacing-05;
+ padding-block:s.$spacing-03;
+ @include b.breakpoint(md) {grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr);}
+ p {color:var(--cds-text-secondary);}
+}
+.settings-source-row-details {
+ margin-block-end:s.$spacing-02;
+}
+.settings-source-row-controls {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:s.$spacing-03;
+ flex-wrap:wrap;
+ > .cds--btn:last-child {margin-inline-start:auto;}
+}
+.settings-source-row-details {padding-block-end:s.$spacing-04;}

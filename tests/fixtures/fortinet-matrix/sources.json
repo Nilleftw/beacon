@@ -1,0 +1,37 @@
+[
+  {
+    "id": "FG-IR-24-221",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_weak-authentication-in-csfd-daemon_fg-ir-24-221.json",
+    "sha256": "10bc0062173afb84d0d31872b59df38efe28b12fead479a34d84588916e26e95"
+  },
+  {
+    "id": "FG-IR-24-255",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_radius-protocol-cve-2024-3596_fg-ir-24-255.json",
+    "sha256": "867e5e480640153209364ad5ab565e8945211e802d8c60ba806d7a38b0f2d53c"
+  },
+  {
+    "id": "FG-IR-25-122",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_pre-authentication-denial-of-service-attack-in-openssh-cve-2025-26466_fg-ir-25-122.json",
+    "sha256": "92836a5c089d75f88eb85b00cff1ec47d4d01abdab67296ce0677dc401546ff4"
+  },
+  {
+    "id": "FG-IR-26-131",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_command-injection-in-cli_fg-ir-26-131.json",
+    "sha256": "909063275273a5ad56653d348452bced18d4eedfd128452c8a8b0d9355efcbe5"
+  },
+  {
+    "id": "FG-IR-26-182",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_double-free-in-signal-handler_fg-ir-26-182.json",
+    "sha256": "c04f2211011d076318e9ce5cb25b3f5aa7aaab9b09ed22dbfb590a9a5b43a005"
+  },
+  {
+    "id": "FG-IR-26-193",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_sslvpn-improper-certificate-validation_fg-ir-26-193.json",
+    "sha256": "b1ce25db3275b1871173d1b057da941d9aa98896a170b6713e4ef6229c26f5c9"
+  },
+  {
+    "id": "FG-IR-26-247",
+    "url": "https://filestore.fortinet.com/fortiguard/psirt/csaf_improper-certificate-validation-in-radius-protocol_fg-ir-26-247.json",
+    "sha256": "34dc2560ae70de71089f42d1beb60551f2b76da61ee07e5c15dcc721d2b72493"
+  }
+]

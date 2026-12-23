@@ -1,0 +1,115 @@
+name: Test two-file Compose installation
+on:
+  pull_request:
+    branches: [main]
+    paths: [deploy/compose/**, tools/compose*, tools/local_recovery_service.py, tools/smtp_delivery.py, Dockerfile, .github/workflows/compose-quickstart.yml]
+  push:
+    branches: [main]
+    paths: [deploy/compose/**, tools/compose*, tools/local_recovery_service.py, tools/smtp_delivery.py, Dockerfile, .github/workflows/compose-quickstart.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build exact checkout
+        shell: bash
+        run: docker build --build-arg "BEACON_BUILD_REVISION=$(git rev-parse HEAD)" -t beacon-quickstart:ci .
+      - name: Test with generated disposable credentials
+        shell: bash
+        working-directory: deploy/compose
+        run: |
+          umask 077
+          use_local_image() {
+            sed -i '/^  image: ghcr\.io\//{
+              s|.*|  image: beacon-quickstart:ci|
+              a\  pull_policy: never
+            }' "$1"
+          }
+          use_local_image compose.yaml
+          trap 'docker compose --profile checker --profile smtp --profile recovery down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
+          cp .env.example .env
+          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle; do
+            docker compose config --services | grep -Fx "$service"
+          done
+          # The test runner must not hit public vendor feeds during the smoke test.
+          cp compose.offline.yaml compose.override.yaml
+          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle; do
+            if docker compose config --services | grep -Fx "$service"; then
+              echo "Offline install still includes $service"; exit 1
+            fi
+          done
+          docker compose config --quiet
+          docker compose pull db
+          docker compose run --rm --no-deps initialize > "$RUNNER_TEMP/empty.log" 2>&1
+          docker compose run --rm --no-deps initialize python -c 'import json; from pathlib import Path; p=Path("/bootstrap/installation.json"); assert p.stat().st_mode & 0o777 == 0o600 and "FW_INITIAL_KEY" in json.loads(p.read_text())'
+          docker compose down -v
+          if BEACON_BIND_ADDRESS=0.0.0.0 BEACON_INITIAL_OPERATOR_PASSWORD=synthetic-ci-only-password docker compose run --rm --no-deps initialize > "$RUNNER_TEMP/bind.log" 2>&1; then
+            echo "Setup accepted a wildcard bind address"; exit 1
+          fi
+          grep -q 'must be loopback or a private LAN IPv4 address' "$RUNNER_TEMP/bind.log"
+          PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(34))')
+          echo "::add-mask::$PASSWORD"
+          printf "BEACON_INITIAL_OPERATOR_PASSWORD='%s'\n" "$PASSWORD" > .env
+          docker compose up -d --wait --wait-timeout 90
+          docker compose exec -T web cat /run/fortiwatch/tls/server.crt > "$RUNNER_TEMP/test.crt"
+          docker compose exec -T web python -c 'import json; d=json.load(open("/run/fortiwatch/config/service.json")); assert set(d) == {"FW_APP_DB_PASSWORD","FW_TENANT_ID","FW_OPERATOR_ID","FW_OPERATOR_HASH","FW_SESSION_KEY","FW_CHANGE_KEY","FW_BOOTSTRAP_DATABASE_CREDENTIAL"}'
+          docker compose exec -T evaluator python -c 'import json; d=json.load(open("/run/fortiwatch/config/service.json")); assert set(d) == {"FW_APP_DB_PASSWORD","FW_TENANT_ID","FW_EVALUATOR_ID"}'
+          docker compose exec -T recovery-cleanup python -c 'import json; d=json.load(open("/run/fortiwatch/recovery-config/service.json")); assert set(d) == {"FW_RECOVERY_CLEANUP_DB_PASSWORD"}'
+          docker compose run --rm --no-deps --entrypoint python recovery-mail -c 'import json; d=json.load(open("/run/fortiwatch/recovery-config/service.json")); assert set(d) == {"FW_RECOVERY_MAIL_DB_PASSWORD"}'
+          docker compose run --rm --no-deps --entrypoint python smtp -c 'import json; d=json.load(open("/run/fortiwatch/smtp-config/service.json")); assert set(d) == {"FW_SMTP_DB_PASSWORD"}'
+          test -z "$(docker compose port db 5432 2>/dev/null || true)"
+          test_login() {
+            local code
+            code=$(printf '{"username":"operator","password":"%s"}' "$PASSWORD" | curl -sS --max-time 8 -o /dev/null -w '%{http_code}' --cacert "$RUNNER_TEMP/test.crt" -H 'Origin: https://127.0.0.1:19444' -H 'Content-Type: application/json' --data-binary @- https://127.0.0.1:19444/auth/local/login)
+            test "$code" = 204
+          }
+          test_login
+          before=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          docker compose down
+          : > .env
+          docker compose up -d --wait --wait-timeout 90
+          test_login
+          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          test "$before" = "$after"
+          echo "Two-file installation, TLS, Operator login, private DB port and persisted credentials verified."
+
+          # Exercise the previous volume/projection layout with the same locally
+          # built code. This does not claim verification of the old image.
+          docker compose down -v
+          cp ../../tests/fixtures/legacy-compose/compose.yaml previous-compose.yaml
+          cp ../../tests/fixtures/legacy-compose/compose.offline.yaml previous-offline.yaml
+          export COMPOSE_PROJECT_NAME=fortiwatch-quickstart
+          use_local_image previous-compose.yaml
+          # Modern configure yields mail secrets; remove only those from the
+          # prior initializer's generated master record to model old installs.
+          python - <<'PYTHON'
+          from pathlib import Path
+          path = Path("previous-compose.yaml")
+          source = path.read_text()
+          pin = "                put(master, json.dumps(values), 0o600)"
+          assert source.count(pin) == 1
+          drop = '                for obsolete in ("FW_SMTP_DB_PASSWORD", "FW_RECOVERY_MAIL_DB_PASSWORD", "FW_RECOVERY_CLEANUP_DB_PASSWORD"):\n                    values.pop(obsolete, None)'
+          path.write_text(source.replace(pin, drop + "\n" + pin))
+          PYTHON
+          printf "FW_INITIAL_OPERATOR_PASSWORD='%s'\n" "$PASSWORD" > .env
+          docker compose -f previous-compose.yaml -f previous-offline.yaml up -d --wait --wait-timeout 90
+          docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web cat /run/fortiwatch/tls/server.crt > "$RUNNER_TEMP/test.crt"
+          test_login
+          before=$(docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          : > .env
+          docker compose up -d --wait --wait-timeout 90
+          test_login
+          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          test "$before" = "$after"
+          revision=$(git rev-parse HEAD)
+          docker compose exec -T web python -c 'from fortiwatch.build_info import running_revision; import sys; assert running_revision() == sys.argv[1]' "$revision"
+          docker compose exec -T recovery-cleanup python -m tools.local_recovery_service cleanup-status
+          echo "Prior volume layout upgraded to the exact checked-out image and preserved Operator access."

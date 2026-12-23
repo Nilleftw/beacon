@@ -1,0 +1,642 @@
+{
+  "document": {
+    "title": "Synthetic advisory example FG-IR-22-230",
+    "category": "Fortinet PSIRT Advisories",
+    "csaf_version": "2.0",
+    "publisher": {
+      "name": "Fortinet PSIRT",
+      "category": "vendor",
+      "namespace": "https://fortiguard.fortinet.com/psirt"
+    },
+    "tracking": {
+      "id": "FG-IR-22-230",
+      "current_release_date": "2025-01-10T00:00:00",
+      "initial_release_date": "2024-09-10T00:00:00",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2024-09-10T00:00:00",
+          "summary": "Synthetic revision entry"
+        }
+      ],
+      "status": "final",
+      "version": "0"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Fortinet PSIRT",
+        "branches": [
+          {
+            "category": "product",
+            "name": "FortiClientAndroid",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiClientAndroid/7.2.0",
+                "product": {
+                  "product_id": "FortiClientAndroid 7.2.0",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/7.0 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 7.0 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/6.4 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 6.4 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/6.0 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 6.0 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/5.6 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 5.6 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/5.4 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 5.4 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/5.2 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 5.2 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientAndroid/5.0 all versions",
+                "product": {
+                  "product_id": "FortiClientAndroid 5.0 all versions",
+                  "name": "FortiClientAndroid"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiClientLinux",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiClientLinux/ 7.4 all versions",
+                "product": {
+                  "product_id": "FortiClientLinux/ 7.4 all versions",
+                  "name": "FortiClientLinux"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientLinux/>=7.2.0|<=7.2.4",
+                "product": {
+                  "product_id": "FortiClientLinux >=7.2.0|<=7.2.4",
+                  "name": "FortiClientLinux"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientLinux/7.0 all versions",
+                "product": {
+                  "product_id": "FortiClientLinux 7.0 all versions",
+                  "name": "FortiClientLinux"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientLinux/6.4 all versions",
+                "product": {
+                  "product_id": "FortiClientLinux 6.4 all versions",
+                  "name": "FortiClientLinux"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiClientMac",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiClientMac/ 7.4 all versions",
+                "product": {
+                  "product_id": "FortiClientMac/ 7.4 all versions",
+                  "name": "FortiClientMac"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientMac/>=7.2.0|<=7.2.4",
+                "product": {
+                  "product_id": "FortiClientMac >=7.2.0|<=7.2.4",
+                  "name": "FortiClientMac"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientMac/7.0 all versions",
+                "product": {
+                  "product_id": "FortiClientMac 7.0 all versions",
+                  "name": "FortiClientMac"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientMac/6.4 all versions",
+                "product": {
+                  "product_id": "FortiClientMac 6.4 all versions",
+                  "name": "FortiClientMac"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiClientWindows",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiClientWindows/ 7.4 all versions",
+                "product": {
+                  "product_id": "FortiClientWindows/ 7.4 all versions",
+                  "name": "FortiClientWindows"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientWindows/ 7.2 all versions",
+                "product": {
+                  "product_id": "FortiClientWindows/ 7.2 all versions",
+                  "name": "FortiClientWindows"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientWindows/>=7.0.0|<=7.0.7",
+                "product": {
+                  "product_id": "FortiClientWindows >=7.0.0|<=7.0.7",
+                  "name": "FortiClientWindows"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientWindows/6.4 all versions",
+                "product": {
+                  "product_id": "FortiClientWindows 6.4 all versions",
+                  "name": "FortiClientWindows"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiClientiOS",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/ 7.4 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS/ 7.4 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/ 7.2 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS/ 7.2 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/>=7.0.3|<=7.0.6",
+                "product": {
+                  "product_id": "FortiClientiOS >=7.0.3|<=7.0.6",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/>=7.0.0|<=7.0.1",
+                "product": {
+                  "product_id": "FortiClientiOS >=7.0.0|<=7.0.1",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/ 6.4 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS/ 6.4 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/>=6.0.0|<=6.0.1",
+                "product": {
+                  "product_id": "FortiClientiOS >=6.0.0|<=6.0.1",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/5.6 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 5.6 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/5.4 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 5.4 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/5.2 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 5.2 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/5.0 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 5.0 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/4.0 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 4.0 all versions",
+                  "name": "FortiClientiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiClientiOS/2.0 all versions",
+                "product": {
+                  "product_id": "FortiClientiOS 2.0 all versions",
+                  "name": "FortiClientiOS"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2022-45856",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiClientAndroid - MEDIUM - FG-IR-22-230",
+      "scores": [
+        {
+          "products": [
+            "FortiClientAndroid"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 4.6,
+            "baseSeverity": "MEDIUM",
+            "temporalScore": 4.6,
+            "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiClientAndroid 7.2.0",
+          "FortiClientAndroid 7.0 all versions",
+          "FortiClientAndroid 6.4 all versions",
+          "FortiClientAndroid 6.0 all versions",
+          "FortiClientAndroid 5.6 all versions",
+          "FortiClientAndroid 5.4 all versions",
+          "FortiClientAndroid 5.2 all versions",
+          "FortiClientAndroid 5.0 all versions"
+        ],
+        "known_not_affected": [
+          "FortiClientAndroid-upcoming  7.2.1"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Information disclosure"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiClientAndroid 7.2: Upgrade to upcoming  7.2.1 or above\nFortiClientAndroid 7.0: Migrate to a fixed release\nFortiClientAndroid 6.4: Migrate to a fixed release\nFortiClientAndroid 6.0: Migrate to a fixed release\nFortiClientAndroid 5.6: Migrate to a fixed release\nFortiClientAndroid 5.4: Migrate to a fixed release\nFortiClientAndroid 5.2: Migrate to a fixed release\nFortiClientAndroid 5.0: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiClientAndroid"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2022-45856",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiClientLinux - MEDIUM - FG-IR-22-230",
+      "scores": [
+        {
+          "products": [
+            "FortiClientLinux"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 4.6,
+            "baseSeverity": "MEDIUM",
+            "temporalScore": 4.6,
+            "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiClientLinux >=7.2.0|<=7.2.4",
+          "FortiClientLinux 7.0 all versions",
+          "FortiClientLinux 6.4 all versions"
+        ],
+        "known_not_affected": [
+          "FortiClientLinux/ 7.4 all versions",
+          "FortiClientLinux-7.2.5"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Information disclosure"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiClientLinux 7.4: Not Applicable\nFortiClientLinux 7.2: Upgrade to 7.2.5 or above\nFortiClientLinux 7.0: Migrate to a fixed release\nFortiClientLinux 6.4: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiClientLinux"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2022-45856",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiClientMac - MEDIUM - FG-IR-22-230",
+      "scores": [
+        {
+          "products": [
+            "FortiClientMac"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 4.6,
+            "baseSeverity": "MEDIUM",
+            "temporalScore": 4.6,
+            "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiClientMac >=7.2.0|<=7.2.4",
+          "FortiClientMac 7.0 all versions",
+          "FortiClientMac 6.4 all versions"
+        ],
+        "known_not_affected": [
+          "FortiClientMac/ 7.4 all versions",
+          "FortiClientMac-7.2.5"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Information disclosure"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiClientMac 7.4: Not Applicable\nFortiClientMac 7.2: Upgrade to 7.2.5 or above\nFortiClientMac 7.0: Migrate to a fixed release\nFortiClientMac 6.4: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiClientMac"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2022-45856",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiClientWindows - MEDIUM - FG-IR-22-230",
+      "scores": [
+        {
+          "products": [
+            "FortiClientWindows"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 4.6,
+            "baseSeverity": "MEDIUM",
+            "temporalScore": 4.6,
+            "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiClientWindows >=7.0.0|<=7.0.7",
+          "FortiClientWindows 6.4 all versions"
+        ],
+        "known_not_affected": [
+          "FortiClientWindows/ 7.4 all versions",
+          "FortiClientWindows/ 7.2 all versions",
+          "FortiClientWindows-7.0.8"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Information disclosure"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiClientWindows 7.4: Not Applicable\nFortiClientWindows 7.2: Not Applicable\nFortiClientWindows 7.0: Upgrade to 7.0.8 or above\nFortiClientWindows 6.4: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiClientWindows"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2022-45856",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiClientiOS - MEDIUM - FG-IR-22-230",
+      "scores": [
+        {
+          "products": [
+            "FortiClientiOS"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 4.6,
+            "baseSeverity": "MEDIUM",
+            "temporalScore": 4.6,
+            "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiClientiOS >=7.0.3|<=7.0.6",
+          "FortiClientiOS >=7.0.0|<=7.0.1",
+          "FortiClientiOS >=6.0.0|<=6.0.1",
+          "FortiClientiOS 5.6 all versions",
+          "FortiClientiOS 5.4 all versions",
+          "FortiClientiOS 5.2 all versions",
+          "FortiClientiOS 5.0 all versions",
+          "FortiClientiOS 4.0 all versions",
+          "FortiClientiOS 2.0 all versions"
+        ],
+        "known_not_affected": [
+          "FortiClientiOS/ 7.4 all versions",
+          "FortiClientiOS/ 7.2 all versions",
+          "FortiClientiOS-7.0.7",
+          "FortiClientiOS-7.0.7",
+          "FortiClientiOS/ 6.4 all versions"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Information disclosure"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiClientiOS 7.4: Not Applicable\nFortiClientiOS 7.2: Not Applicable\nFortiClientiOS 7.0: Upgrade to 7.0.7 or above\nFortiClientiOS 7.0: Upgrade to 7.0.7 or above\nFortiClientiOS 6.4: Not Applicable\nFortiClientiOS 6.0: Migrate to a fixed release\nFortiClientiOS 5.6: Migrate to a fixed release\nFortiClientiOS 5.4: Migrate to a fixed release\nFortiClientiOS 5.2: Migrate to a fixed release\nFortiClientiOS 5.0: Migrate to a fixed release\nFortiClientiOS 4.0: Migrate to a fixed release\nFortiClientiOS 2.0: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiClientiOS"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    }
+  ]
+}

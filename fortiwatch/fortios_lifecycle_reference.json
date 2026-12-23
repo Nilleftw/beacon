@@ -1,0 +1,1782 @@
+{
+  "hardware": {
+    "100": {
+      "end_of_support": "2011-12-31"
+    },
+    "1000": {
+      "end_of_support": "2011-08-03"
+    },
+    "1000A": {
+      "end_of_support": "2015-02-25"
+    },
+    "1000A-LENC": {
+      "end_of_support": "2016-09-30"
+    },
+    "1000AFA2": {
+      "end_of_support": "2015-02-25"
+    },
+    "1000C": {
+      "end_of_support": "2022-01-17"
+    },
+    "1000C-DC": {
+      "end_of_support": "2022-01-17"
+    },
+    "1000C-LENC": {
+      "end_of_support": "2022-01-17"
+    },
+    "1000C-USG": {
+      "end_of_support": "2022-01-17"
+    },
+    "1000D": {
+      "end_of_support": "2028-04-16",
+      "last_release": "7.6.0"
+    },
+    "1000D-LENC": {
+      "end_of_support": "2030-06-29"
+    },
+    "1000D-USG": {
+      "end_of_support": "2028-07-15"
+    },
+    "1000F": {
+      "end_of_support": "2031-10-13"
+    },
+    "1000F-LENC": {
+      "end_of_support": "2031-10-13"
+    },
+    "1000F-TAA-FGDUS": {
+      "end_of_support": "2031-10-13"
+    },
+    "1000F-USGF": {
+      "end_of_support": "2031-10-13"
+    },
+    "1001F": {
+      "end_of_support": "2031-10-13"
+    },
+    "1001F-TAA-FGDUS": {
+      "end_of_support": "2031-10-13"
+    },
+    "100A": {
+      "end_of_support": "2014-04-15"
+    },
+    "100D": {
+      "end_of_support": "2023-07-26"
+    },
+    "100D-G": {
+      "end_of_support": "2022-08-29"
+    },
+    "100D-LENC": {
+      "end_of_support": "2025-01-14"
+    },
+    "100E": {
+      "end_of_support": "2026-08-17",
+      "last_release": "7.2.0"
+    },
+    "100E-LENC": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.2.0"
+    },
+    "100E-USG": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.2.0"
+    },
+    "100EF": {
+      "end_of_support": "2026-08-17",
+      "last_release": "7.2.0"
+    },
+    "100EF-USG": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.2.0"
+    },
+    "100F": {
+      "end_of_support": "2031-04-16"
+    },
+    "100F-LENC": {
+      "end_of_support": "2031-04-16"
+    },
+    "100F-USG": {
+      "end_of_support": "2031-04-16"
+    },
+    "101E": {
+      "end_of_support": "2026-07-15",
+      "last_release": "7.2.0"
+    },
+    "101E-LENC": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.2.0"
+    },
+    "101E-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.2.0"
+    },
+    "101F": {
+      "end_of_support": "2031-04-16"
+    },
+    "101F-LENC": {
+      "end_of_support": "2031-04-16"
+    },
+    "101F-USG": {
+      "end_of_support": "2031-04-16"
+    },
+    "1100E": {
+      "end_of_support": "2031-09-13"
+    },
+    "1100E-DC": {
+      "end_of_support": "2031-08-13"
+    },
+    "1100E-DC-USG": {
+      "end_of_support": "2031-09-13"
+    },
+    "1100E-LENC": {
+      "end_of_support": "2031-09-13"
+    },
+    "1101E": {
+      "end_of_support": "2031-07-30"
+    },
+    "1101E-LENC": {
+      "end_of_support": "2031-07-30"
+    },
+    "1101E-USG": {
+      "end_of_support": "2031-07-30"
+    },
+    "110C": {
+      "end_of_support": "2018-08-20"
+    },
+    "110C-G": {
+      "end_of_support": "2019-04-14"
+    },
+    "111C": {
+      "end_of_support": "2018-08-20"
+    },
+    "111C-G": {
+      "end_of_support": "2019-04-14"
+    },
+    "1200D": {
+      "end_of_support": "2026-04-16",
+      "last_release": "7.0.0"
+    },
+    "1200D-LENC": {
+      "end_of_support": "2026-04-16",
+      "last_release": "7.0.0"
+    },
+    "1200D-USG": {
+      "end_of_support": "2026-04-16",
+      "last_release": "7.0.0"
+    },
+    "1240B": {
+      "end_of_support": "2021-09-13"
+    },
+    "1240B-DC": {
+      "end_of_support": "2019-07-09"
+    },
+    "1240B-G": {
+      "end_of_support": "2025-01-14"
+    },
+    "1240B-LENC-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "140D": {
+      "end_of_support": "2023-05-08"
+    },
+    "140D-POE": {
+      "end_of_support": "2023-05-08"
+    },
+    "140D-POE-T1": {
+      "end_of_support": "2021-09-13"
+    },
+    "140E": {
+      "end_of_support": "2024-03-14",
+      "last_release": "7.4.0"
+    },
+    "140E-POE": {
+      "end_of_support": "2026-07-15",
+      "last_release": "7.4.0"
+    },
+    "1500D": {
+      "end_of_support": "2026-12-31",
+      "last_release": "7.2.0"
+    },
+    "1500D-DC": {
+      "end_of_support": "2025-04-10",
+      "last_release": "7.2.0"
+    },
+    "1500D-DC-USG": {
+      "end_of_support": "2025-01-14",
+      "last_release": "7.2.0"
+    },
+    "1500D-LENC": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.2.0"
+    },
+    "1500D-USG": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.2.0"
+    },
+    "1500DT": {
+      "end_of_support": "2026-12-31",
+      "last_release": "7.2.0"
+    },
+    "1500DT-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.2.0"
+    },
+    "200": {
+      "end_of_support": "2011-12-31"
+    },
+    "200-HD": {
+      "end_of_support": "2011-12-31"
+    },
+    "2000E": {
+      "end_of_support": "2030-05-02"
+    },
+    "2000E-LENC": {
+      "end_of_support": "2030-05-02"
+    },
+    "2000E-USG": {
+      "end_of_support": "2032-01-13"
+    },
+    "200A": {
+      "end_of_support": "2016-11-17"
+    },
+    "200A-HD": {
+      "end_of_support": "2016-11-17"
+    },
+    "200B": {
+      "end_of_support": "2020-04-01"
+    },
+    "200B-G": {
+      "end_of_support": "2020-04-01"
+    },
+    "200B-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "200B-LENC-G": {
+      "end_of_support": "2022-07-18"
+    },
+    "200B-POE": {
+      "end_of_support": "2019-07-09"
+    },
+    "200B-POE-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "200D": {
+      "end_of_support": "2023-05-22"
+    },
+    "200D-LENC": {
+      "end_of_support": "2023-05-08"
+    },
+    "200D-POE": {
+      "end_of_support": "2023-07-15"
+    },
+    "200D-POE-USG": {
+      "end_of_support": "2023-07-15"
+    },
+    "200E": {
+      "end_of_support": "2030-10-13"
+    },
+    "200E-LENC": {
+      "end_of_support": "2030-10-13"
+    },
+    "200E-USG": {
+      "end_of_support": "2030-10-13"
+    },
+    "200F": {
+      "end_of_support": "2031-03-01"
+    },
+    "200F-USG": {
+      "end_of_support": "2030-10-13"
+    },
+    "201E": {
+      "end_of_support": "2030-10-13"
+    },
+    "201E-LENC": {
+      "end_of_support": "2030-10-13"
+    },
+    "201E-USG": {
+      "end_of_support": "2030-10-13"
+    },
+    "201F": {
+      "end_of_support": "2031-03-01"
+    },
+    "201F-LENC": {
+      "end_of_support": "2030-10-13"
+    },
+    "201F-USG": {
+      "end_of_support": "2030-10-13"
+    },
+    "20C": {
+      "end_of_support": "2019-08-16"
+    },
+    "20C-ADSL-A": {
+      "end_of_support": "2023-05-08"
+    },
+    "20C-LENC": {
+      "end_of_support": "2021-06-16"
+    },
+    "2200E": {
+      "end_of_support": "2032-02-13"
+    },
+    "2201E": {
+      "end_of_support": "2032-02-13"
+    },
+    "2201E-ACDC": {
+      "end_of_support": "2032-02-13"
+    },
+    "224B": {
+      "end_of_support": "2019-07-09"
+    },
+    "240D": {
+      "end_of_support": "2025-07-15"
+    },
+    "240D-LENC": {
+      "end_of_support": "2024-04-16"
+    },
+    "240D-POE": {
+      "end_of_support": "2024-04-16"
+    },
+    "240D-POE-USG": {
+      "end_of_support": "2024-04-16"
+    },
+    "2500E": {
+      "end_of_support": "2032-02-13"
+    },
+    "2500E-LENC": {
+      "end_of_support": "2032-02-13"
+    },
+    "2500E-USG": {
+      "end_of_support": "2032-02-13"
+    },
+    "280D-POE": {
+      "end_of_support": "2025-04-15"
+    },
+    "280D-POE-USG": {
+      "end_of_support": "2022-10-15"
+    },
+    "300": {
+      "end_of_support": "2012-12-31"
+    },
+    "3000": {
+      "end_of_support": "2012-09-13"
+    },
+    "3000D": {
+      "end_of_support": "2028-04-16",
+      "last_release": "7.6.0"
+    },
+    "3000D-DC": {
+      "end_of_support": "2025-04-15",
+      "last_release": "7.6.0"
+    },
+    "3000D-DC-USG": {
+      "end_of_support": "2025-01-14",
+      "last_release": "7.6.0"
+    },
+    "3000D-USG": {
+      "end_of_support": "2028-07-15",
+      "last_release": "7.6.0"
+    },
+    "300A": {
+      "end_of_support": "2016-09-30"
+    },
+    "300A-HD": {
+      "end_of_support": "2016-09-30"
+    },
+    "300C": {
+      "end_of_support": "2021-08-20"
+    },
+    "300C-G": {
+      "end_of_support": "2021-08-20"
+    },
+    "300C-G-LENC": {
+      "end_of_support": "2021-08-20"
+    },
+    "300C-LENC": {
+      "end_of_support": "2021-08-20"
+    },
+    "300D": {
+      "end_of_support": "2023-10-11"
+    },
+    "300D-LENC": {
+      "end_of_support": "2023-10-11"
+    },
+    "300D-USG": {
+      "end_of_support": "2024-01-14"
+    },
+    "300E": {
+      "end_of_support": "2026-07-15",
+      "last_release": "7.6.0"
+    },
+    "300E-LENC": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.6.0"
+    },
+    "300E-USG": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.6.0"
+    },
+    "3016B": {
+      "end_of_support": "2018-08-20"
+    },
+    "3016B-G": {
+      "end_of_support": "2019-04-14"
+    },
+    "301E": {
+      "end_of_support": "2026-07-15",
+      "last_release": "7.6.0"
+    },
+    "301E-LENC": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.6.0"
+    },
+    "301E-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.6.0"
+    },
+    "3040B": {
+      "end_of_support": "2021-09-13"
+    },
+    "3040B-DC": {
+      "end_of_support": "2022-11-23"
+    },
+    "3040B-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "3040B-USG": {
+      "end_of_support": "2022-07-06"
+    },
+    "30B": {
+      "end_of_support": "2019-07-09"
+    },
+    "30D": {
+      "end_of_support": "2021-11-30"
+    },
+    "30D-POE": {
+      "end_of_support": "2022-07-16"
+    },
+    "30E": {
+      "end_of_support": "2027-03-31"
+    },
+    "30E-3G4G-GBL": {
+      "end_of_support": "2027-03-31"
+    },
+    "30E-3G4G-INTL": {
+      "end_of_support": "2024-07-18"
+    },
+    "30E-3G4G-NAM": {
+      "end_of_support": "2023-11-22"
+    },
+    "30E-LENC": {
+      "end_of_support": "2028-01-14"
+    },
+    "30E-USG": {
+      "end_of_support": "2026-04-16"
+    },
+    "3100D": {
+      "end_of_support": "2028-04-16",
+      "last_release": "7.6.0"
+    },
+    "3100D-DC": {
+      "end_of_support": "2025-01-14",
+      "last_release": "7.6.0"
+    },
+    "3100D-USG": {
+      "end_of_support": "2028-07-15",
+      "last_release": "7.6.0"
+    },
+    "310B": {
+      "end_of_support": "2021-09-13"
+    },
+    "310B-DC": {
+      "end_of_support": "2019-07-09"
+    },
+    "310B-DC-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "310B-G": {
+      "end_of_support": "2022-07-18"
+    },
+    "310B-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "310B-LENC-G": {
+      "end_of_support": "2022-07-18"
+    },
+    "311B": {
+      "end_of_support": "2019-07-09"
+    },
+    "311B-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "3140B": {
+      "end_of_support": "2022-01-15"
+    },
+    "3140B-DC": {
+      "end_of_support": "2022-01-15"
+    },
+    "3140B-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "3140B-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "3200D": {
+      "end_of_support": "2028-04-16",
+      "last_release": "7.6.0"
+    },
+    "3200D-DC": {
+      "end_of_support": "2025-01-14",
+      "last_release": "7.6.0"
+    },
+    "3200D-USG": {
+      "end_of_support": "2028-07-15",
+      "last_release": "7.6.0"
+    },
+    "3240C": {
+      "end_of_support": "2022-01-17"
+    },
+    "3240C-DC": {
+      "end_of_support": "2022-01-17"
+    },
+    "3300E": {
+      "end_of_support": "2032-01-13"
+    },
+    "3300E-USG": {
+      "end_of_support": "2032-01-13"
+    },
+    "3301E": {
+      "end_of_support": "2032-01-13"
+    },
+    "3301E-LENC": {
+      "end_of_support": "2032-01-13"
+    },
+    "3301E-USG": {
+      "end_of_support": "2032-01-13"
+    },
+    "3400E": {
+      "end_of_support": "2030-04-16"
+    },
+    "3400E-DC": {
+      "end_of_support": "2030-04-16"
+    },
+    "3400E-LENC": {
+      "end_of_support": "2030-04-16"
+    },
+    "3400E-USG": {
+      "end_of_support": "2030-04-16"
+    },
+    "3401E": {
+      "end_of_support": "2030-04-16"
+    },
+    "3401E-DC": {
+      "end_of_support": "2030-04-16"
+    },
+    "3401E-LENC": {
+      "end_of_support": "2030-04-16"
+    },
+    "3401E-USG": {
+      "end_of_support": "2030-04-16"
+    },
+    "3600": {
+      "end_of_support": "2018-05-17"
+    },
+    "3600A": {
+      "end_of_support": "2018-05-17"
+    },
+    "3600C": {
+      "end_of_support": "2022-01-17"
+    },
+    "3600C-DC": {
+      "end_of_support": "2022-01-17"
+    },
+    "3600C-LENC": {
+      "end_of_support": "2022-01-17"
+    },
+    "3600E": {
+      "end_of_support": "2029-04-15"
+    },
+    "3600E-DC": {
+      "end_of_support": "2029-04-15"
+    },
+    "3600E-USG": {
+      "end_of_support": "2029-04-15"
+    },
+    "3600LX2": {
+      "end_of_support": "2016-06-19"
+    },
+    "3600LX4": {
+      "end_of_support": "2016-06-19"
+    },
+    "3601E": {
+      "end_of_support": "2029-04-15"
+    },
+    "3601E-LENC": {
+      "end_of_support": "2029-04-15"
+    },
+    "3601E-USG": {
+      "end_of_support": "2029-04-15"
+    },
+    "3700D": {
+      "end_of_support": "2027-04-16",
+      "last_release": "7.6.0"
+    },
+    "3700D-DC": {
+      "end_of_support": "2028-04-16",
+      "last_release": "7.6.0"
+    },
+    "3700D-DC-NEBS": {
+      "end_of_support": "2024-02-28",
+      "last_release": "7.6.0"
+    },
+    "3700D-DC-NEBS-USG": {
+      "end_of_support": "2024-02-28",
+      "last_release": "7.6.0"
+    },
+    "3700D-LENC": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.6.0"
+    },
+    "3700D-NEBS": {
+      "end_of_support": "2024-02-28",
+      "last_release": "7.6.0"
+    },
+    "3700D-USG": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.6.0"
+    },
+    "3700DX": {
+      "end_of_support": "2023-11-22"
+    },
+    "3800D": {
+      "end_of_support": "2026-01-14",
+      "last_release": "7.0.0"
+    },
+    "3800D-DC": {
+      "end_of_support": "2026-01-14",
+      "last_release": "7.0.0"
+    },
+    "3810A-DC": {
+      "end_of_support": "2020-07-01"
+    },
+    "3810A-DC-G": {
+      "end_of_support": "2020-07-01"
+    },
+    "3810A-E4": {
+      "end_of_support": "2020-07-01"
+    },
+    "3810A-E4-G": {
+      "end_of_support": "2020-07-01"
+    },
+    "3810A-LENC": {
+      "end_of_support": "2020-07-01"
+    },
+    "3810D": {
+      "end_of_support": "2024-01-14"
+    },
+    "3810D-DC": {
+      "end_of_support": "2024-01-14"
+    },
+    "3810D-DC-NEBS": {
+      "end_of_support": "2024-01-14"
+    },
+    "3810D-NEBS": {
+      "end_of_support": "2024-01-14"
+    },
+    "3810D-USG": {
+      "end_of_support": "2024-01-14"
+    },
+    "3815D": {
+      "end_of_support": "2025-01-14"
+    },
+    "3815D-DC": {
+      "end_of_support": "2024-01-14"
+    },
+    "3815D-DC-NEBS": {
+      "end_of_support": "2024-01-14"
+    },
+    "3815D-NEBS": {
+      "end_of_support": "2024-01-14"
+    },
+    "3815D-USG": {
+      "end_of_support": "2026-01-14"
+    },
+    "3950B": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-DC": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-DC-R": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-G": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-LENC": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-R": {
+      "end_of_support": "2021-10-01"
+    },
+    "3950B-USG": {
+      "end_of_support": "2025-07-15"
+    },
+    "3951B": {
+      "end_of_support": "2017-02-17"
+    },
+    "3951B-DC": {
+      "end_of_support": "2017-02-17"
+    },
+    "3960E": {
+      "end_of_support": "2028-12-29"
+    },
+    "3960E-ACDC": {
+      "end_of_support": "2028-12-29"
+    },
+    "3960E-DC": {
+      "end_of_support": "2028-12-29"
+    },
+    "3960E-LENC": {
+      "end_of_support": "2030-06-13"
+    },
+    "3960E-USG": {
+      "end_of_support": "2028-12-29"
+    },
+    "3980E": {
+      "end_of_support": "2029-05-29"
+    },
+    "3980E-DC": {
+      "end_of_support": "2029-05-29"
+    },
+    "3980E-LENC": {
+      "end_of_support": "2029-05-29"
+    },
+    "3980E-USG": {
+      "end_of_support": "2029-05-29"
+    },
+    "400": {
+      "end_of_support": "2011-12-31"
+    },
+    "4000P": {
+      "end_of_support": "2011-02-03"
+    },
+    "4000S": {
+      "end_of_support": "2011-02-03"
+    },
+    "400A": {
+      "end_of_support": "2016-11-17"
+    },
+    "400A-HD": {
+      "end_of_support": "2016-09-30"
+    },
+    "400D": {
+      "end_of_support": "2023-05-08"
+    },
+    "400D-LENC": {
+      "end_of_support": "2023-05-08"
+    },
+    "400D-USG": {
+      "end_of_support": "2023-05-29"
+    },
+    "400E": {
+      "end_of_support": "2030-10-13"
+    },
+    "400E-BYPASS": {
+      "end_of_support": "2031-07-30"
+    },
+    "400E-BYPASS-LENC": {
+      "end_of_support": "2032-02-13"
+    },
+    "4010B": {
+      "end_of_support": "2011-02-03"
+    },
+    "401E": {
+      "end_of_support": "2030-10-13"
+    },
+    "401E-DC": {
+      "end_of_support": "2030-10-13"
+    },
+    "401E-LENC": {
+      "end_of_support": "2030-10-13"
+    },
+    "401E-USG": {
+      "end_of_support": "2030-10-13"
+    },
+    "40C": {
+      "end_of_support": "2023-01-14"
+    },
+    "40C-LENC": {
+      "end_of_support": "2021-06-16"
+    },
+    "50": {
+      "end_of_support": "2009-06-01"
+    },
+    "500": {
+      "end_of_support": "2011-12-31"
+    },
+    "5001-FA2": {
+      "end_of_support": "2017-02-17"
+    },
+    "5001-SX-G": {
+      "end_of_support": "2022-07-18"
+    },
+    "5001A-DW": {
+      "end_of_support": "2019-07-09"
+    },
+    "5001A-DW-G": {
+      "end_of_support": "2022-07-14"
+    },
+    "5001A-DW-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "5001A-SW": {
+      "end_of_support": "2019-07-09"
+    },
+    "5001A-SW-G": {
+      "end_of_support": "2022-07-14"
+    },
+    "5001B": {
+      "end_of_support": "2021-09-13"
+    },
+    "5001B-USG": {
+      "end_of_support": "2022-07-14"
+    },
+    "5001C": {
+      "end_of_support": "2025-04-15"
+    },
+    "5001C-USG": {
+      "end_of_support": "2022-11-29"
+    },
+    "5001D": {
+      "end_of_support": "2025-10-14"
+    },
+    "5001D-LENC": {
+      "end_of_support": "2025-10-14"
+    },
+    "5001D-USG": {
+      "end_of_support": "2025-10-14"
+    },
+    "5001E": {
+      "end_of_support": "2027-04-16",
+      "last_release": "7.6.0"
+    },
+    "5001E1": {
+      "end_of_support": "2027-04-16",
+      "last_release": "7.6.0"
+    },
+    "5001E1-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.6.0"
+    },
+    "5001FA2-LENC": {
+      "end_of_support": "2016-12-30"
+    },
+    "5002FB2": {
+      "end_of_support": "2012-12-31"
+    },
+    "5005FA2": {
+      "end_of_support": "2017-06-13"
+    },
+    "500A": {
+      "end_of_support": "2016-11-17"
+    },
+    "500A-HD": {
+      "end_of_support": "2016-09-30"
+    },
+    "500D": {
+      "end_of_support": "2023-05-08"
+    },
+    "500D-LENC": {
+      "end_of_support": "2023-05-08"
+    },
+    "500D-USG": {
+      "end_of_support": "2026-01-14"
+    },
+    "500E": {
+      "end_of_support": "2026-07-15"
+    },
+    "500E-LENC": {
+      "end_of_support": "2027-05-30"
+    },
+    "500E-USG": {
+      "end_of_support": "2028-01-14"
+    },
+    "501E": {
+      "end_of_support": "2026-07-15"
+    },
+    "501E-LENC": {
+      "end_of_support": "2028-01-14"
+    },
+    "501E-USG": {
+      "end_of_support": "2028-01-14"
+    },
+    "5050-DC": {
+      "end_of_support": "2019-07-09"
+    },
+    "5050-DC-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "5050FA": {
+      "end_of_support": "2019-07-09"
+    },
+    "5050SAP": {
+      "end_of_support": "2019-07-09"
+    },
+    "5050SM": {
+      "end_of_support": "2019-07-09"
+    },
+    "50A": {
+      "end_of_support": "2012-04-17"
+    },
+    "50B": {
+      "end_of_support": "2019-07-09"
+    },
+    "50B-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "50B-LENC": {
+      "end_of_support": "2016-12-30"
+    },
+    "50E": {
+      "end_of_support": "2027-03-31"
+    },
+    "50E-USG": {
+      "end_of_support": "2026-04-16"
+    },
+    "5101C": {
+      "end_of_support": "2021-09-13"
+    },
+    "5101C-G": {
+      "end_of_support": "2022-07-14"
+    },
+    "5101C-LENC": {
+      "end_of_support": "2021-09-13"
+    },
+    "5140-DC": {
+      "end_of_support": "2017-02-17"
+    },
+    "51B": {
+      "end_of_support": "2019-12-31"
+    },
+    "51B-LENC": {
+      "end_of_support": "2016-12-30"
+    },
+    "51E": {
+      "end_of_support": "2027-07-15"
+    },
+    "52E": {
+      "end_of_support": "2025-04-15"
+    },
+    "52E-USG": {
+      "end_of_support": "2025-01-14"
+    },
+    "60": {
+      "end_of_support": "2013-11-21"
+    },
+    "6001F": {
+      "end_of_support": "2031-04-30"
+    },
+    "600C": {
+      "end_of_support": "2022-01-17"
+    },
+    "600C-DC": {
+      "end_of_support": "2022-01-17"
+    },
+    "600C-DC-G": {
+      "end_of_support": "2022-01-17"
+    },
+    "600C-LENC": {
+      "end_of_support": "2022-01-17"
+    },
+    "600C-USG": {
+      "end_of_support": "2022-01-17"
+    },
+    "600D": {
+      "end_of_support": "2024-10-14"
+    },
+    "600E": {
+      "end_of_support": "2032-02-13"
+    },
+    "600F": {
+      "end_of_support": "2031-05-01"
+    },
+    "600F-LENC": {
+      "end_of_support": "2031-05-01"
+    },
+    "600F-TAA-FGDUS": {
+      "end_of_support": "2031-05-01"
+    },
+    "601E": {
+      "end_of_support": "2032-02-13"
+    },
+    "601F": {
+      "end_of_support": "2031-05-01"
+    },
+    "601F-TAA-FGDUS": {
+      "end_of_support": "2031-05-01"
+    },
+    "60ADSL": {
+      "end_of_support": "2012-11-29"
+    },
+    "60B": {
+      "end_of_support": "2015-10-06"
+    },
+    "60C": {
+      "end_of_support": "2020-01-21"
+    },
+    "60C-G": {
+      "end_of_support": "2021-06-16"
+    },
+    "60C-POE": {
+      "end_of_support": "2021-06-16"
+    },
+    "60C-SFP": {
+      "end_of_support": "2019-12-31"
+    },
+    "60D": {
+      "end_of_support": "2023-09-23"
+    },
+    "60D-3G4G-VZW": {
+      "end_of_support": "2023-10-14"
+    },
+    "60D-LENC": {
+      "end_of_support": "2023-09-27"
+    },
+    "60D-POE": {
+      "end_of_support": "2023-05-29"
+    },
+    "60D-POE-USG": {
+      "end_of_support": "2023-05-29"
+    },
+    "60D-USG": {
+      "end_of_support": "2024-01-14"
+    },
+    "60E": {
+      "end_of_support": "2026-12-29",
+      "last_release": "7.4.0"
+    },
+    "60E-DSL": {
+      "end_of_support": "2028-05-17",
+      "last_release": "7.4.0"
+    },
+    "60E-DSLJ": {
+      "end_of_support": "2027-05-02",
+      "last_release": "7.4.0"
+    },
+    "60E-LENC": {
+      "end_of_support": "2028-01-14",
+      "last_release": "7.4.0"
+    },
+    "60E-POE": {
+      "end_of_support": "2027-10-14",
+      "last_release": "7.4.0"
+    },
+    "60E-POE-USG": {
+      "end_of_support": "2029-01-14",
+      "last_release": "7.4.0"
+    },
+    "60E-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.4.0"
+    },
+    "60F": {
+      "end_of_support": "2032-01-13"
+    },
+    "60F-LENC": {
+      "end_of_support": "2032-01-13"
+    },
+    "60F-USG": {
+      "end_of_support": "2032-01-13"
+    },
+    "60M": {
+      "end_of_support": "2012-04-17"
+    },
+    "61E": {
+      "end_of_support": "2026-07-15",
+      "last_release": "7.4.0"
+    },
+    "61E-USG": {
+      "end_of_support": "2028-07-15",
+      "last_release": "7.4.0"
+    },
+    "620B": {
+      "end_of_support": "2021-08-02"
+    },
+    "620B-DC": {
+      "end_of_support": "2019-07-09"
+    },
+    "620B-DC-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "620B-G": {
+      "end_of_support": "2022-07-18"
+    },
+    "620B-LENC": {
+      "end_of_support": "2019-07-09"
+    },
+    "621B": {
+      "end_of_support": "2019-07-09"
+    },
+    "621B-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "6300F": {
+      "end_of_support": "2031-04-15"
+    },
+    "6300F-DC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6300F-USG": {
+      "end_of_support": "2031-01-13"
+    },
+    "6301F": {
+      "end_of_support": "2031-04-15"
+    },
+    "6301F-DC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6301F-LENC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6301F-USG": {
+      "end_of_support": "2031-01-13"
+    },
+    "6500F": {
+      "end_of_support": "2031-01-13"
+    },
+    "6500F-DC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6500F-DC-TAA-FGDUS": {
+      "end_of_support": "2031-03-24"
+    },
+    "6500F-USG": {
+      "end_of_support": "2031-01-13"
+    },
+    "6501F": {
+      "end_of_support": "2031-01-13"
+    },
+    "6501F-DC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6501F-DC-TAA-FGDUS": {
+      "end_of_support": "2031-03-24"
+    },
+    "6501F-LENC": {
+      "end_of_support": "2031-01-13"
+    },
+    "6501F-USG": {
+      "end_of_support": "2031-01-13"
+    },
+    "7030E-QSFP28-USG": {
+      "end_of_support": "2032-03-02"
+    },
+    "7040E-1": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-2": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-3": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-4": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-5": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-6": {
+      "end_of_support": "2024-12-31"
+    },
+    "7040E-8-USG": {
+      "end_of_support": "2032-03-02"
+    },
+    "7060E-1": {
+      "end_of_support": "2024-12-31"
+    },
+    "7060E-3": {
+      "end_of_support": "2024-12-31"
+    },
+    "70D": {
+      "end_of_support": "2022-07-16"
+    },
+    "70D-LENC": {
+      "end_of_support": "2022-07-16"
+    },
+    "70D-POE": {
+      "end_of_support": "2023-07-15"
+    },
+    "70F": {
+      "end_of_support": "2031-05-17"
+    },
+    "70F-TAA-FGDUS": {
+      "end_of_support": "2031-05-17"
+    },
+    "800": {
+      "end_of_support": "2019-07-09"
+    },
+    "800-G": {
+      "end_of_support": "2019-07-09"
+    },
+    "800C": {
+      "end_of_support": "2022-01-17"
+    },
+    "800C-DC": {
+      "end_of_support": "2022-01-17"
+    },
+    "800C-LENC": {
+      "end_of_support": "2022-01-17"
+    },
+    "800C-USG": {
+      "end_of_support": "2022-01-17"
+    },
+    "800D": {
+      "end_of_support": "2028-04-16"
+    },
+    "800D-LENC": {
+      "end_of_support": "2030-06-13"
+    },
+    "800D-USG": {
+      "end_of_support": "2028-07-15"
+    },
+    "800F": {
+      "end_of_support": "2019-07-09"
+    },
+    "80C": {
+      "end_of_support": "2023-01-14"
+    },
+    "80C-G": {
+      "end_of_support": "2022-07-16"
+    },
+    "80C-LENC": {
+      "end_of_support": "2021-06-16"
+    },
+    "80CM": {
+      "end_of_support": "2023-01-14"
+    },
+    "80CM-G": {
+      "end_of_support": "2022-11-23"
+    },
+    "80D": {
+      "end_of_support": "2023-04-16"
+    },
+    "80E": {
+      "end_of_support": "2026-08-17",
+      "last_release": "7.4.0"
+    },
+    "80E-POE": {
+      "end_of_support": "2027-07-15",
+      "last_release": "7.4.0"
+    },
+    "80E-POE-USG": {
+      "end_of_support": "2028-01-14"
+    },
+    "80E-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.4.0"
+    },
+    "80F-BYPASS-GEN2": {
+      "end_of_support": "2031-05-17"
+    },
+    "81E": {
+      "end_of_support": "2026-11-14",
+      "last_release": "7.4.0"
+    },
+    "81E-POE": {
+      "end_of_support": "2027-07-15",
+      "last_release": "7.4.0"
+    },
+    "81E-POE-USG": {
+      "end_of_support": "2027-07-15",
+      "last_release": "7.4.0"
+    },
+    "81E-USG": {
+      "end_of_support": "2027-05-30",
+      "last_release": "7.4.0"
+    },
+    "82C": {
+      "end_of_support": "2016-07-17"
+    },
+    "900D": {
+      "end_of_support": "2028-04-16"
+    },
+    "900D-LENC": {
+      "end_of_support": "2030-06-13"
+    },
+    "900D-USG": {
+      "end_of_support": "2028-07-15"
+    },
+    "90D": {
+      "end_of_support": "2023-10-14"
+    },
+    "90D-LENC": {
+      "end_of_support": "2023-10-14"
+    },
+    "90D-POE": {
+      "end_of_support": "2025-04-30"
+    },
+    "90D-USG": {
+      "end_of_support": "2022-11-29"
+    },
+    "90E": {
+      "end_of_support": "2025-04-15",
+      "last_release": "7.4.0"
+    },
+    "91E": {
+      "end_of_support": "2023-05-29",
+      "last_release": "7.4.0"
+    },
+    "91E-USG": {
+      "end_of_support": "2025-01-14",
+      "last_release": "7.4.0"
+    },
+    "92D": {
+      "end_of_support": "2022-07-16"
+    },
+    "94D-POE": {
+      "end_of_support": "2024-01-14"
+    },
+    "98D-POE": {
+      "end_of_support": "2025-04-15"
+    },
+    "FORTIAP:112B": {
+      "end_of_support": "2022-01-17"
+    },
+    "FORTIAP:112D": {
+      "end_of_support": "2023-05-29"
+    },
+    "FORTIAP:11C": {
+      "end_of_support": "2023-05-29"
+    },
+    "FORTIAP:14C": {
+      "end_of_support": "2023-10-14"
+    },
+    "FORTIAP:210B": {
+      "end_of_support": "2023-07-15"
+    },
+    "FORTIAP:21D": {
+      "end_of_support": "2024-12-05"
+    },
+    "FORTIAP:220A": {
+      "end_of_support": "2016-02-15"
+    },
+    "FORTIAP:220B": {
+      "end_of_support": "2018-10-06"
+    },
+    "FORTIAP:221B": {
+      "end_of_support": "2023-07-15"
+    },
+    "FORTIAP:221B-A-G": {
+      "end_of_support": "2022-11-29"
+    },
+    "FORTIAP:221C": {
+      "end_of_support": "2023-10-14"
+    },
+    "FORTIAP:221E": {
+      "end_of_support": "2030-12-30"
+    },
+    "FORTIAP:222B": {
+      "end_of_support": "2022-01-04"
+    },
+    "FORTIAP:222C": {
+      "end_of_support": "2025-01-14"
+    },
+    "FORTIAP:222E": {
+      "end_of_support": "2026-06-14"
+    },
+    "FORTIAP:223B": {
+      "end_of_support": "2021-09-13"
+    },
+    "FORTIAP:223C": {
+      "end_of_support": "2023-10-14"
+    },
+    "FORTIAP:223E": {
+      "end_of_support": "2030-10-23"
+    },
+    "FORTIAP:224D": {
+      "end_of_support": "2024-04-16"
+    },
+    "FORTIAP:231E": {
+      "end_of_support": "2026-05-18"
+    },
+    "FORTIAP:231F": {
+      "end_of_support": "2029-10-24"
+    },
+    "FORTIAP:231F-TAA": {
+      "end_of_support": "2029-10-24"
+    },
+    "FORTIAP:231G": {
+      "end_of_support": "2030-07-06"
+    },
+    "FORTIAP:231G-TAA": {
+      "end_of_support": "2030-07-06"
+    },
+    "FORTIAP:233G": {
+      "end_of_support": "2030-06-29"
+    },
+    "FORTIAP:234F": {
+      "end_of_support": "2031-04-09"
+    },
+    "FORTIAP:234F-TAA": {
+      "end_of_support": "2031-04-09"
+    },
+    "FORTIAP:24D": {
+      "end_of_support": "2024-04-16"
+    },
+    "FORTIAP:25D": {
+      "end_of_support": "2023-10-14"
+    },
+    "FORTIAP:28C": {
+      "end_of_support": "2023-10-14"
+    },
+    "FORTIAP:320B": {
+      "end_of_support": "2022-04-25"
+    },
+    "FORTIAP:320C": {
+      "end_of_support": "2025-09-03"
+    },
+    "FORTIAP:321C": {
+      "end_of_support": "2025-01-02"
+    },
+    "FORTIAP:321E": {
+      "end_of_support": "2026-06-14"
+    },
+    "FORTIAP:431F": {
+      "end_of_support": "2030-08-29"
+    },
+    "FORTIAP:431F-TAA": {
+      "end_of_support": "2030-08-29"
+    },
+    "FORTIAP:431G-TAA": {
+      "end_of_support": "2031-04-09"
+    },
+    "FORTIAP:432F": {
+      "end_of_support": "2030-02-13"
+    },
+    "FORTIAP:432F-TAA": {
+      "end_of_support": "2030-02-13"
+    },
+    "FORTIAP:432FR": {
+      "end_of_support": "2031-10-29"
+    },
+    "FORTIAP:433F": {
+      "end_of_support": "2030-06-29"
+    },
+    "FORTIAP:433F-TAA": {
+      "end_of_support": "2030-06-29"
+    },
+    "FORTIAP:433G": {
+      "end_of_support": "2030-12-30"
+    },
+    "FORTIAP:831F": {
+      "end_of_support": "2031-09-07"
+    },
+    "FORTIAP:831F-TAA": {
+      "end_of_support": "2031-09-07"
+    },
+    "FORTISWITCH:100": {
+      "end_of_support": "2016-01-26"
+    },
+    "FORTISWITCH:1000": {
+      "end_of_support": "2016-02-01"
+    },
+    "FORTISWITCH:1024D": {
+      "end_of_support": "2029-06-18"
+    },
+    "FORTISWITCH:1048D": {
+      "end_of_support": "2024-10-29"
+    },
+    "FORTISWITCH:1048E": {
+      "end_of_support": "2031-04-23"
+    },
+    "FORTISWITCH:1048E-USG": {
+      "end_of_support": "2031-04-23"
+    },
+    "FORTISWITCH:108D-POE": {
+      "end_of_support": "2023-04-19"
+    },
+    "FORTISWITCH:108D-POE-USG": {
+      "end_of_support": "2022-11-06"
+    },
+    "FORTISWITCH:108E": {
+      "end_of_support": "2027-09-29"
+    },
+    "FORTISWITCH:108E-FPOE": {
+      "end_of_support": "2029-01-25"
+    },
+    "FORTISWITCH:108E-POE": {
+      "end_of_support": "2029-01-25"
+    },
+    "FORTISWITCH:124B-POE": {
+      "end_of_support": "2021-01-22"
+    },
+    "FORTISWITCH:124D": {
+      "end_of_support": "2023-04-19"
+    },
+    "FORTISWITCH:124D-POE": {
+      "end_of_support": "2023-05-10"
+    },
+    "FORTISWITCH:124E": {
+      "end_of_support": "2029-11-03"
+    },
+    "FORTISWITCH:124E-FPOE": {
+      "end_of_support": "2029-11-03"
+    },
+    "FORTISWITCH:124E-POE": {
+      "end_of_support": "2030-01-30"
+    },
+    "FORTISWITCH:148E": {
+      "end_of_support": "2030-03-13"
+    },
+    "FORTISWITCH:148E-POE": {
+      "end_of_support": "2029-10-03"
+    },
+    "FORTISWITCH:224B-POE": {
+      "end_of_support": "2021-01-16"
+    },
+    "FORTISWITCH:224D-POE": {
+      "end_of_support": "2023-02-13"
+    },
+    "FORTISWITCH:224D-POE-USG": {
+      "end_of_support": "2022-11-06"
+    },
+    "FORTISWITCH:224E": {
+      "end_of_support": "2032-02-07"
+    },
+    "FORTISWITCH:248B": {
+      "end_of_support": "2016-11-17"
+    },
+    "FORTISWITCH:248B-DPS": {
+      "end_of_support": "2019-12-31"
+    },
+    "FORTISWITCH:248D-FPOE": {
+      "end_of_support": "2023-02-13"
+    },
+    "FORTISWITCH:248D-POE": {
+      "end_of_support": "2023-03-29"
+    },
+    "FORTISWITCH:28C": {
+      "end_of_support": "2021-04-01"
+    },
+    "FORTISWITCH:3032D": {
+      "end_of_support": "2026-08-17"
+    },
+    "FORTISWITCH:3032E": {
+      "end_of_support": "2031-01-29"
+    },
+    "FORTISWITCH:3032E-USG": {
+      "end_of_support": "2031-01-29"
+    },
+    "FORTISWITCH:324B-POE": {
+      "end_of_support": "2021-04-15"
+    },
+    "FORTISWITCH:324B-POE-G": {
+      "end_of_support": "2022-11-23"
+    },
+    "FORTISWITCH:348B": {
+      "end_of_support": "2021-04-15"
+    },
+    "FORTISWITCH:424D": {
+      "end_of_support": "2025-11-19"
+    },
+    "FORTISWITCH:424D-FPOE": {
+      "end_of_support": "2025-11-19"
+    },
+    "FORTISWITCH:424D-POE": {
+      "end_of_support": "2025-11-19"
+    },
+    "FORTISWITCH:424E": {
+      "end_of_support": "2031-09-24"
+    },
+    "FORTISWITCH:424E-FIBER": {
+      "end_of_support": "2031-11-29"
+    },
+    "FORTISWITCH:424E-FIBER-TAA": {
+      "end_of_support": "2031-11-29"
+    },
+    "FORTISWITCH:424E-FPOE": {
+      "end_of_support": "2031-10-29"
+    },
+    "FORTISWITCH:424E-FPOE-TAA": {
+      "end_of_support": "2031-10-29"
+    },
+    "FORTISWITCH:424E-POE": {
+      "end_of_support": "2031-09-24"
+    },
+    "FORTISWITCH:424E-POE-TAA": {
+      "end_of_support": "2031-09-24"
+    },
+    "FORTISWITCH:424E-TAA": {
+      "end_of_support": "2031-09-24"
+    },
+    "FORTISWITCH:448B": {
+      "end_of_support": "2021-04-15"
+    },
+    "FORTISWITCH:448D": {
+      "end_of_support": "2026-06-14"
+    },
+    "FORTISWITCH:448D-FPOE": {
+      "end_of_support": "2026-06-14"
+    },
+    "FORTISWITCH:448D-POE": {
+      "end_of_support": "2026-06-14"
+    },
+    "FORTISWITCH:448E": {
+      "end_of_support": "2031-09-13"
+    },
+    "FORTISWITCH:448E-FPOE": {
+      "end_of_support": "2031-09-13"
+    },
+    "FORTISWITCH:448E-FPOE-TAA": {
+      "end_of_support": "2031-11-29"
+    },
+    "FORTISWITCH:448E-POE": {
+      "end_of_support": "2031-09-13"
+    },
+    "FORTISWITCH:448E-POE-TAA": {
+      "end_of_support": "2031-11-29"
+    },
+    "FORTISWITCH:448E-TAA": {
+      "end_of_support": "2031-11-29"
+    },
+    "FORTISWITCH:500": {
+      "end_of_support": "2016-02-01"
+    },
+    "FORTISWITCH:5003": {
+      "end_of_support": "2018-07-25"
+    },
+    "FORTISWITCH:524D": {
+      "end_of_support": "2029-09-12"
+    },
+    "FORTISWITCH:524D-FPOE": {
+      "end_of_support": "2029-09-12"
+    },
+    "FORTISWITCH:524D-TAA": {
+      "end_of_support": "2030-05-30"
+    },
+    "FORTISWITCH:548B": {
+      "end_of_support": "2019-09-30"
+    },
+    "FORTISWITCH:548D": {
+      "end_of_support": "2030-05-01"
+    },
+    "FORTISWITCH:548D-FPOE": {
+      "end_of_support": "2031-07-29"
+    },
+    "FORTISWITCH:80-POE": {
+      "end_of_support": "2022-12-29"
+    }
+  },
+  "software": {
+    "FortiAP": {
+      "4.3": "2014-04-01",
+      "5.0": "2017-05-01",
+      "5.2": "2018-12-16",
+      "5.4": "2020-07-08",
+      "5.6": "2021-10-13",
+      "6.0": "2022-10-11",
+      "6.2": "2023-11-14",
+      "6.4": "2024-10-14",
+      "7.0": "2025-10-20",
+      "7.2": "2026-10-14",
+      "7.4": "2027-12-01",
+      "8.0": "2030-12-19"
+    },
+    "FortiAnalyzer": {
+      "3.3": "2009-10-02",
+      "3.4": "2010-01-12",
+      "3.5": "2010-07-12",
+      "3.6": "2011-02-04",
+      "3.7": "2011-08-06",
+      "4.0": "2012-02-25",
+      "4.1": "2012-08-24",
+      "4.2": "2013-04-07",
+      "4.3": "2014-06-30",
+      "5.0": "2017-05-01",
+      "5.2": "2019-03-04",
+      "5.4": "2020-08-17",
+      "5.6": "2022-01-27",
+      "6.0": "2022-10-18",
+      "6.2": "2023-10-11",
+      "6.4": "2024-10-09",
+      "7.0": "2025-10-22",
+      "7.2": "2026-10-11",
+      "7.4": "2028-11-15",
+      "7.6": "2030-01-29",
+      "8.0": "2030-10-21"
+    },
+    "FortiClient EMS": {
+      "1.0": "2020-04-09",
+      "1.2": "2021-12-15",
+      "6.0": "2022-11-30",
+      "6.2": "2023-10-16",
+      "6.4": "2024-11-12",
+      "7.0": "2025-10-27",
+      "7.2": "2027-08-01",
+      "7.4": "2028-12-03",
+      "8.0": "2031-01-02"
+    },
+    "FortiManager": {
+      "3.3": "2010-01-31",
+      "3.4": "2010-03-09",
+      "3.5": "2010-07-11",
+      "3.6": "2011-02-11",
+      "3.7": "2011-07-23",
+      "4.0": "2012-03-12",
+      "4.1": "2012-09-11",
+      "4.2": "2013-04-03",
+      "4.3": "2014-06-30",
+      "5.0": "2017-05-01",
+      "5.2": "2019-02-23",
+      "5.4": "2020-08-17",
+      "5.6": "2022-01-27",
+      "6.0": "2022-10-18",
+      "6.2": "2023-10-11",
+      "6.4": "2024-10-09",
+      "7.0": "2025-10-22",
+      "7.2": "2026-10-11",
+      "7.4": "2028-11-15",
+      "7.6": "2030-01-29",
+      "8.0": "2030-10-21"
+    },
+    "FortiOS": {
+      "3.3": "2009-10-02",
+      "3.4": "2009-12-29",
+      "3.5": "2010-07-03",
+      "3.6": "2011-02-04",
+      "3.7": "2011-07-18",
+      "4.0": "2012-02-24",
+      "4.1": "2012-08-24",
+      "4.2": "2013-04-01",
+      "4.3": "2014-03-19",
+      "5.0": "2017-05-01",
+      "5.2": "2018-12-13",
+      "5.4": "2020-06-21",
+      "5.6": "2021-09-30",
+      "6.0": "2022-09-29",
+      "6.2": "2023-09-28",
+      "6.4": "2024-09-30",
+      "7.0": "2025-09-30",
+      "7.2": "2026-09-30",
+      "7.4": "2028-11-11",
+      "7.6": "2030-01-25",
+      "8.0": "2030-10-21"
+    },
+    "FortiSwitchOS": {
+      "1.0": "2014-12-29",
+      "2.0": "2017-10-22",
+      "3.0": "2019-03-15",
+      "3.2": "2019-08-17",
+      "3.3": "2020-01-22",
+      "3.4": "2020-09-15",
+      "3.5": "2021-03-13",
+      "3.6": "2021-12-06",
+      "6.0": "2022-11-30",
+      "6.2": "2023-10-16",
+      "6.4": "2024-10-02",
+      "7.0": "2025-10-15",
+      "7.2": "2026-10-13",
+      "7.4": "2027-12-02",
+      "7.6": "2029-02-13",
+      "8.0": "2030-11-15"
+    }
+  }
+}

@@ -1,0 +1,141 @@
+"""Append-only audit identifiers for tenant-owned analyst actions."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+from sqlalchemy import Connection, Engine, and_, insert, select, tuple_
+
+from fortiwatch.db import Asset, AuditEvent, DeviceModel, NotificationOutbox, Site, Tenant, WorkflowEvent
+from fortiwatch.inventory import TrustedPrincipal, authorize
+
+AUDIT_ACTIONS = {
+    "ENTRA_SETUP_DRAFT_SUBMITTED", "ENTRA_SETUP_TEST_VERIFIED",
+    "ENTRA_SETUP_ACTIVATION_REQUESTED", "ENTRA_SETUP_DEACTIVATION_REQUESTED",
+    "ACCOUNT_CREATED", "ACCOUNT_EDITED", "ACCOUNT_BLOCKED", "ACCOUNT_UNBLOCKED", "ACCOUNT_REMOVED",
+    "ACCOUNT_PASSWORD_RESET", "ACCOUNT_PASSWORD_CHANGED",
+    "ACCOUNT_RECOVERY_EMAIL_VERIFIED", "ACCOUNT_PASSWORD_RECOVERED", "ACCOUNT_RECOVERY_REQUESTED",
+    "ACCOUNT_ROLES_CHANGED", "ACCOUNT_TEAM_CHANGED", "ACCOUNT_ROLE_CREATED", "DEVICE_MODEL_ADDED", "DEVICE_MODEL_RENAMED",
+    "DEVICE_MODEL_REPLACED", "DEVICE_MODEL_REMOVED", "DEVICE_MODEL_CORRECTED",
+    "CUSTOMER_CREATED", "CUSTOMER_RENAMED", "CUSTOMER_RETIRED", "CUSTOMER_RESTORED", "CUSTOMER_REMOVED",
+    "SITE_DECOMMISSIONED", "SITE_DELETED",
+    "SITE_REMOVED", "SITE_ID_CHANGED", "ASSET_REMOVED",
+    "SITE_RENAMED", "SITE_RETIRED", "SITE_RESTORED",
+    "ASSET_IDENTITY_CHANGED", "ASSET_RETIRED", "ASSET_RESTORED",
+    "SITE_CREATED", "ASSET_CREATED", "WORKFLOW_CHANGED", "LOGIN_SUCCEEDED",
+    "LOGOUT_SUCCEEDED", "FINDINGS_EXPORTED", "NOTIFICATION_DELIVERED", "NOTIFICATION_FAILED",
+    "ASSET_VERSION_CHANGED", "ASSET_SOFTWARE_CORRECTED", "ASSET_TEAM_CHANGED", "ASSET_CUSTOMER_CHANGED",
+}
+
+
+def record_audit(
+    connection: Connection, tenant_id: UUID, actor_id: UUID,
+    action: str, object_id: UUID,
+) -> None:
+    if action not in AUDIT_ACTIONS:
+        raise ValueError("invalid audit action")
+    connection.execute(insert(AuditEvent).values(
+        tenant_id=tenant_id, id=uuid4(), actor_id=actor_id,
+        action=action, object_id=object_id,
+    ))
+
+
+def list_audit(
+    engine: Engine, principal: TrustedPrincipal, tenant_id: UUID,
+    limit: int = 100, offset: int = 0, *,
+    action: str | None = None, start: datetime | None = None, end: datetime | None = None,
+    before: tuple[datetime, UUID] | None = None, lookahead: bool = False,
+    actions: tuple[str, ...] = (), include_context: bool = False,
+) -> list[dict[str, object]]:
+    if not 1 <= limit <= 100 or not 0 <= offset <= 10_000:
+        raise ValueError("invalid pagination")
+    if (action is not None and action not in AUDIT_ACTIONS
+            or len(actions) > 25 or any(value not in AUDIT_ACTIONS for value in actions)):
+        raise ValueError("invalid audit action")
+    with engine.begin() as connection:
+        scope = authorize(connection, principal, tenant_id)
+        if scope.role == "viewer":
+            raise PermissionError("audit requires an analyst grant")
+        query = select(
+            AuditEvent.id, AuditEvent.actor_id, AuditEvent.action,
+            AuditEvent.object_id, AuditEvent.created_at,
+        ).where(AuditEvent.tenant_id == scope.tenant_id)
+        if action is not None:
+            query = query.where(AuditEvent.action == action)
+        if actions:
+            query = query.where(AuditEvent.action.in_(actions))
+        if start is not None:
+            query = query.where(AuditEvent.created_at >= start)
+        if end is not None:
+            query = query.where(AuditEvent.created_at <= end)
+        if before is not None:
+            query = query.where(tuple_(AuditEvent.created_at, AuditEvent.id) < before)
+        rows = connection.execute(query
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(limit + int(lookahead)).offset(offset)).mappings()
+        events = [dict(row) for row in rows]
+        if include_context:
+            _read_context(connection, scope.tenant_id, events)
+        return events
+
+
+def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str, object]]) -> None:
+    """Resolve labels only within the already-authorized workspace."""
+    def ids(prefix: str) -> set[UUID]:
+        return {cast(UUID, row["object_id"]) for row in events if str(row["action"]).startswith(prefix)}
+
+    models = ids("DEVICE_MODEL_")
+    model_labels = dict(connection.execute(select(DeviceModel.id, DeviceModel.name).where(
+        DeviceModel.id.in_(models),
+    )).tuples().all()) if models else {}
+    assets = ids("ASSET_")
+    sites = ids("SITE_")
+    workflows = ids("WORKFLOW_")
+    deliveries = ids("NOTIFICATION_")
+    asset_labels = dict(connection.execute(select(Asset.id, Asset.hostname).where(
+        Asset.tenant_id == tenant_id, Asset.id.in_(assets),
+    )).tuples().all()) if assets else {}
+    site_labels = dict(connection.execute(select(Site.id, Site.name).where(
+        Site.tenant_id == tenant_id, Site.id.in_(sites),
+    )).tuples().all()) if sites else {}
+    customer = connection.scalar(select(Tenant.name).where(
+        Tenant.id == tenant_id,
+    )) if tenant_id in ids("CUSTOMER_") else None
+    workflow_details = {row["id"]: dict(row) for row in connection.execute(select(
+        WorkflowEvent.id, WorkflowEvent.state, WorkflowEvent.reason, WorkflowEvent.ticket_reference,
+        WorkflowEvent.vendor_advisory_id.label("advisory_id"), Asset.hostname.label("record_label"),
+    ).outerjoin(Asset, and_(
+        Asset.tenant_id == WorkflowEvent.tenant_id, Asset.id == WorkflowEvent.asset_id,
+    )).where(
+        WorkflowEvent.tenant_id == tenant_id, WorkflowEvent.id.in_(workflows),
+    )).mappings()} if workflows else {}
+    delivery_details = {row["id"]: dict(row) for row in connection.execute(select(
+        NotificationOutbox.id, NotificationOutbox.vendor_advisory_id.label("advisory_id"),
+        Asset.hostname.label("record_label"),
+    ).outerjoin(Asset, and_(Asset.tenant_id == NotificationOutbox.tenant_id,
+                            Asset.id == NotificationOutbox.asset_id)).where(
+        NotificationOutbox.tenant_id == tenant_id, NotificationOutbox.id.in_(deliveries),
+    )).mappings()} if deliveries else {}
+    for row in events:
+        object_id = cast(UUID, row["object_id"])
+        action = str(row["action"])
+        if action.startswith("ASSET_"):
+            row.update(record_type="Device", record_label=asset_labels.get(object_id))
+        elif action.startswith("DEVICE_MODEL_"):
+            row.update(record_type="Device model", record_label=model_labels.get(object_id))
+        elif action.startswith("SITE_"):
+            row.update(record_type="Site", record_label=site_labels.get(object_id))
+        elif action.startswith("CUSTOMER_"):
+            row.update(record_type="Customer", record_label=customer if object_id == tenant_id else None)
+        elif action.startswith("WORKFLOW_"):
+            row.update(record_type="Device finding",
+                       **{k: v for k, v in workflow_details.get(object_id, {}).items() if k != "id"})
+        elif action.startswith("NOTIFICATION_"):
+            row.update(record_type="Notification",
+                       **{k: v for k, v in delivery_details.get(object_id, {}).items() if k != "id"})
+        elif action in {"LOGIN_SUCCEEDED", "LOGOUT_SUCCEEDED"}:
+            row.update(record_type="Session")
+        elif action == "FINDINGS_EXPORTED":
+            row.update(record_type="Findings export")

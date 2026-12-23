@@ -1,0 +1,40 @@
+[project]
+name = "beacon"
+version = "0.0.1"
+description = "Beacon vulnerability management application"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.16,<2",
+    "authlib>=1.9,<2",
+    "fastapi>=0.165.0",
+    "httpx>=0.28,<1",
+    "joserfc>=1.8,<2",
+    "psycopg[binary]>=3.2,<4",
+    "sqlalchemy>=2.0,<2.1",
+    "uvicorn>=0.54.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["fortiwatch"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requires a real PostgreSQL database"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "podman-compose>=1.6.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-authlib>=1.9,<2",
+]

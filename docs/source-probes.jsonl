@@ -1,0 +1,6 @@
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.589784+00:00", "url": "https://filestore.fortinet.com/fortiguard/rss/ir.xml"}
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.591293+00:00", "url": "https://fortiguard.fortinet.com/psirt"}
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.591426+00:00", "url": "https://www.fortiguard.com/psirt"}
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.591525+00:00", "url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-535"}
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.591622+00:00", "url": "https://fortiguard.fortinet.com/psirt/FG-IR-22-230"}
+{"error": "DNS_FAILURE", "observed_at": "2026-11-25T21:23:36.591718+00:00", "url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-423"}

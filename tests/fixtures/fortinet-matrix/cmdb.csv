@@ -1,0 +1,13 @@
+site_name,hostname,vendor,product,version,platform,edition,model
+Synthetic Fortinet Validation,gate-legacy.example,fortinet,fortios,v7.2.2.F-build1255,,,FG-60F
+Synthetic Fortinet Validation,gate-branch.example,fortinet,fortios,v7.4.13.M-build2933,,,FG-70G
+Synthetic Fortinet Validation,switch-legacy.example,fortinet,fortiswitchos,v7.0.0-build0022,,,
+Synthetic Fortinet Validation,switch-access.example,fortinet,fortiswitchos,v7.4.7-build0914,,,
+Synthetic Fortinet Validation,switch-dist.example,fortinet,fortiswitch,v7.4.8-build0929,,,
+Synthetic Fortinet Validation,switch-unknown-build.example,fortinet,fortiswitchos,v7.4.7-build9999,,,
+Synthetic Fortinet Validation,ap-legacy.example,fortinet,fortiap,v7.0.7-build0134,,,FAP-231F
+Synthetic Fortinet Validation,manager.example,fortinet,fortimanager,7.4.9,,,
+Synthetic Fortinet Validation,analyzer.example,fortinet,fortianalyzer,v7.4.11-build2804,,,
+Synthetic Fortinet Validation,authenticator.example,fortinet,fortiauthenticator,6.6.5,,,
+Synthetic Fortinet Validation,ems.example,fortinet,forticlient_ems,7.4.8,,,
+Synthetic Fortinet Validation,mail.example,fortinet,fortimail,7.4.4,,,

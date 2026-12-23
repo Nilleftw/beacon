@@ -1,0 +1,19 @@
+{
+  "schema": "fortiwatch.manual-evidence.v1",
+  "advisory_id": "FG-IR-24-032",
+  "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-032",
+  "observed_at": "2026-11-25T21:23:36.553137+00:00",
+  "provenance": "synthetic",
+  "evidence": {
+    "rows": [
+      [
+        "FortiOS 6.0",
+        "6.0 all versions",
+        "Migrate to a fixed release"
+      ]
+    ],
+    "notes": [
+      "Synthetic partial evidence fixture. Missing rows must remain unknown."
+    ]
+  }
+}

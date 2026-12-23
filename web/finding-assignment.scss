@@ -1,0 +1,13 @@
+@use '@carbon/react/scss/spacing' as s;
+
+.finding-assignee,.finding-assignee-actions {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: s.$spacing-02;
+ min-inline-size: 0;
+}
+.finding-assignee > span,.my-work-finding-label {
+ min-inline-size: 0;
+ overflow-wrap: anywhere;
+}

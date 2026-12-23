@@ -1,0 +1,13 @@
+[Unit]
+Description=Beacon optional Cisco first-fixed enrichment
+After=network-online.target
+ConditionPathExists=%h/.config/fortiwatch-checker/fw-cisco.cred
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/beacon
+EnvironmentFile=%h/.config/fortiwatch/worker.env
+ExecStart=%h/beacon/.venv/bin/python -m tools.run_cisco_checker
+LoadCredentialEncrypted=fw-cisco:%h/.config/fortiwatch-checker/fw-cisco.cred
+UMask=0077
+NoNewPrivileges=yes

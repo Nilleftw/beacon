@@ -1,0 +1,33 @@
+@use '@carbon/react/scss/spacing' as s;
+
+.app .inventory-catalog {
+ background: var(--cds-background);
+}
+.inventory-catalog-context {
+ margin-block: s.$spacing-05;
+}
+[data-fortiwatch-table="firmware-catalog"] {
+ .fw-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="open"],.fw-column-open {
+  padding-inline:0;text-align:center;vertical-align:middle;
+ }
+ .fw-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
+ td[data-table-column="source"] a {white-space:nowrap;}
+}
+[data-fortiwatch-table="model-catalogue"] {
+ .fw-column-action {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="action"],.fw-column-action {
+  padding-inline:0;text-align:center;vertical-align:middle;
+ }
+ .fw-column-action .cds--table-header-label {padding-inline:0;text-align:center;}
+}
+
+.model-lifecycle-summary {
+ display:inline-flex;
+ align-items:center;
+ flex-wrap:wrap;
+ column-gap:s.$spacing-03;
+ row-gap:s.$spacing-02;
+ time {white-space:nowrap;}
+ .cds--tag {margin:0;}
+}

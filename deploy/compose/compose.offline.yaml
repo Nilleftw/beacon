@@ -1,0 +1,27 @@
+# Optional: copy as compose.override.yaml to skip the public feeds and catalog.
+services:
+  web:
+    environment:
+      FW_FORTIOS_SYNC_DIR: ""
+      FW_KEV_SYNC_DIR: ""
+      FW_FORTINET_HISTORY_ENABLED: "0"
+  checker-plan:
+    profiles: [checker]
+  checker:
+    profiles: [checker]
+  recovery-mail:
+    profiles: [recovery]
+  smtp:
+    profiles: [smtp]
+  fortinet-history:
+    profiles: [enable-public-advisories]
+  fortinet:
+    profiles: [enable-public-advisories]
+  cisco:
+    profiles: [enable-public-advisories]
+  kev:
+    profiles: [enable-public-advisories]
+  fortios-catalog:
+    profiles: [enable-public-advisories]
+  fortinet-lifecycle:
+    profiles: [enable-public-advisories]

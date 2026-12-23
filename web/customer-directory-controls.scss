@@ -1,0 +1,23 @@
+@use '@carbon/react/scss/breakpoint' as b;
+@use '@carbon/react/scss/spacing' as s;
+
+.table-global-actions {
+ display:flex;
+ flex-wrap:wrap;
+ justify-content:flex-end;
+}
+@include b.breakpoint-down(md) {
+ .cds--table-toolbar:has(.table-global-actions),
+ .cds--toolbar-content:has(> .table-global-actions) {
+  block-size:auto;
+  min-block-size:s.$spacing-09;
+ }
+ .cds--toolbar-content:has(> .table-global-actions) {
+  flex-wrap:wrap;
+ }
+ .cds--toolbar-content:has(> .table-global-actions) > .table-search-actions {
+  display:flex;
+  justify-content:flex-end;
+  flex:1 0 100%;
+ }
+}

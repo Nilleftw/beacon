@@ -1,0 +1,70 @@
+@use '@carbon/react/scss/breakpoint' as b;
+@use '@carbon/react/scss/spacing' as s;
+@use '@carbon/react/scss/type';
+
+.vulnerability-overview-summary dl.live-overview-metrics {
+ grid-template-columns:repeat(4,minmax(0,1fr));
+ margin:0 0 s.$spacing-07;
+ > .overview-metric {
+  background:var(--cds-layer-01);
+  padding:s.$spacing-05;
+ }
+ @include b.breakpoint-down(md) {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:s.$spacing-03;
+ }
+}
+.live-priority-heading {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:s.$spacing-05;
+ margin-block-end:s.$spacing-03;
+ h2 {@include type.type-style('heading-compact-02');margin:0;}
+}
+
+// Same desktop column proportions as the approved matrix; allow real product and CVE names to wrap.
+@include b.breakpoint(lg) {
+ .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+  inline-size:100%;
+  min-inline-size:0;
+  table-layout:fixed;
+  .fw-column-cve {inline-size:max(11%, #{s.$spacing-13});}
+  .fw-column-advisory {inline-size:auto;}
+  .fw-column-severity {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-05});}
+  .fw-column-kev {inline-size:7%;}
+  .fw-column-vendor {inline-size:7%;}
+  .fw-column-product {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-09});}
+  .fw-column-work {inline-size:11%;}
+  .fw-column-completed {inline-size:9%;}
+  .fw-column-action {inline-size:5%;}
+  :is(th,td) {white-space:normal;overflow-wrap:anywhere;}
+  td[data-table-column="action"],th.fw-column-action {text-align:center;vertical-align:middle;}
+ }
+}
+.cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+ td[data-table-column="action"],th.fw-column-action {padding-inline:0;text-align:center;vertical-align:middle;}
+}
+@include b.breakpoint(lg) {
+ .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+  th {overflow-wrap:normal;}
+  th:has(> .cds--table-sort) {
+   padding-inline:0;
+   > .cds--table-sort {inline-size:100%;padding-inline:s.$spacing-05 s.$spacing-02;}
+   .cds--table-sort__flex {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:s.$spacing-02;
+    min-inline-size:0;
+   }
+   .cds--table-header-label {min-inline-size:0;padding:0;white-space:normal;overflow-wrap:normal;}
+   :is(.cds--table-sort__icon,.cds--table-sort__icon-unsorted) {margin-inline:0;inline-size:auto;min-inline-size:0;}
+  }
+ }
+}
+@include b.breakpoint(lg) {
+ .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+  .overview-priority-label {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-inline-size:100%;}
+  td[data-table-column="product"] > span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+ }
+}

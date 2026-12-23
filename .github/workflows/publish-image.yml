@@ -1,0 +1,158 @@
+name: Publish Docker image
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: beacon-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    # workflow_run has elevated permissions. Only consume successful push CI
+    # from this repository's trusted main branch, never PR artifacts.
+    # Public repositories require an explicit visibility choice; never change
+    # the package visibility from CI.
+    if: >-
+      github.repository == vars.BEACON_PUBLISH_REPOSITORY &&
+      github.event.repository.fork == false &&
+      ((github.event.repository.private &&
+        (vars.BEACON_PUBLISH_VISIBILITY == '' || vars.BEACON_PUBLISH_VISIBILITY == 'private')) ||
+       (!github.event.repository.private &&
+        (vars.BEACON_PUBLISH_VISIBILITY == 'private' || vars.BEACON_PUBLISH_VISIBILITY == 'public'))) &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    env:
+      SOURCE_REV: ${{ github.event.workflow_run.head_sha || github.sha }}
+      PUBLISH_VISIBILITY: ${{ vars.BEACON_PUBLISH_VISIBILITY || 'private' }}
+    steps:
+      - name: Require green CI on the current main revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$SOURCE_REV" =~ ^[0-9a-f]{40}$ ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$SOURCE_REV" && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo "A newer main revision superseded this run."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test "$current" = "$SOURCE_REV"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SOURCE_REV&event=push" \
+            --jq '.workflow_runs | sort_by(.id) | last | .conclusion' | grep -Fx success
+          # Use a fresh release package; do not expose the earlier private pilot package.
+          echo "PACKAGE=${GITHUB_REPOSITORY,,}-app" >> "$GITHUB_ENV"
+          echo "TAG=sha-${SOURCE_REV:0:12}" >> "$GITHUB_ENV"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        if: steps.revision.outputs.publish == 'true'
+        with:
+          ref: ${{ env.SOURCE_REV }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm expected package visibility
+        if: steps.revision.outputs.publish == 'true'
+        shell: bash
+        run: |
+          token=$(curl -fsS --get --data-urlencode "scope=repository:$PACKAGE:pull" https://ghcr.io/token | jq -r .token || true)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/tags/list")
+          case "$PUBLISH_VISIBILITY:$status" in
+            private:401|private:403|private:404|public:200) ;;
+            *) echo "Package visibility mismatch ($PUBLISH_VISIBILITY, HTTP $status)"; exit 1 ;;
+          esac
+      - name: Build and verify without using installation data
+        if: steps.revision.outputs.publish == 'true'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_REV"
+          dir="$RUNNER_TEMP/beacon-src"
+          mkdir "$dir"
+          git archive "$SOURCE_REV" | tar -xf - -C "$dir"
+          cd "$dir"
+          sed -i \
+            -e 's|^FROM docker.io/library/node:24-bookworm-slim |FROM docker.io/library/node@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0 |' \
+            -e 's|^FROM docker.io/library/python:3.12-slim-bookworm$|FROM docker.io/library/python@sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7|' Dockerfile
+          docker build --platform linux/amd64 \
+            --build-arg "BEACON_BUILD_REVISION=$SOURCE_REV" \
+            --label "org.opencontainers.image.revision=$SOURCE_REV" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "ghcr.io/$PACKAGE:$TAG" .
+          actual=$(docker run --rm --network none "ghcr.io/$PACKAGE:$TAG" \
+            python -c 'from fortiwatch.build_info import running_revision; print(running_revision())')
+          test "$actual" = "$SOURCE_REV"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("deploy/start.sh")
+          original = '  "$engine" build --tag "$image" .'
+          replacement = '  "$engine" tag "ghcr.io/$PACKAGE:$TAG" "$image"'
+          s = p.read_text()
+          assert s.count(original) == 1
+          p.write_text(s.replace(original, replacement))
+          PY
+          bash deploy/smoke.sh
+      - name: Publish to the container registry
+        if: steps.revision.outputs.publish == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          target="ghcr.io/$PACKAGE:$TAG"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker push "$target"
+          docker pull "$target"
+          pinned=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$target" | grep -Fxm1 "$(docker inspect --format '{{index .RepoDigests 0}}' "$target")")
+          case "$pinned" in "ghcr.io/$PACKAGE@sha256:"*) ;; *) exit 1 ;; esac
+          printf 'Image: `%s`\n' "$pinned" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published image: %s\n' "$pinned"
+          token=$(curl -fsS --get --data-urlencode "scope=repository:$PACKAGE:pull" https://ghcr.io/token | jq -r .token || true)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/manifests/$TAG")
+          case "$PUBLISH_VISIBILITY:$status" in
+            private:401|private:403|private:404) echo "Anonymous candidate download denied ($status)";;
+            public:200) echo "Anonymous candidate download permitted";;
+            *) echo "Package visibility mismatch ($PUBLISH_VISIBILITY, HTTP $status)"; exit 1;;
+          esac
+          printf 'Verified candidate: %s\n' "$pinned"
+      - name: Promote verified candidate to stable
+        if: steps.revision.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_REV"
+          target="ghcr.io/$PACKAGE:$TAG"
+          stable="ghcr.io/$PACKAGE:stable"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker pull "$target"
+          expected=$(docker inspect --format '{{index .RepoDigests 0}}' "$target")
+          docker tag "$target" "$stable"
+          docker push "$stable"
+          docker pull "$stable"
+          actual=$(docker inspect --format '{{index .RepoDigests 0}}' "$stable")
+          test "$actual" = "$expected"
+          test "$(docker run --rm --network none "$stable" python -c 'from fortiwatch.build_info import running_revision; print(running_revision())')" = "$SOURCE_REV"
+          token=$(curl -fsS --get --data-urlencode "scope=repository:$PACKAGE:pull" https://ghcr.io/token | jq -r .token || true)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/manifests/stable")
+          case "$PUBLISH_VISIBILITY:$status" in
+            private:401|private:403|private:404) echo "Anonymous stable download denied ($status)";;
+            public:200) echo "Anonymous stable download permitted";;
+            *) echo "Package visibility mismatch ($PUBLISH_VISIBILITY, HTTP $status)"; exit 1;;
+          esac
+          printf 'Stable image: `%s` (%s)\n' "$stable" "$actual" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Stable image digest: %s\n' "$actual"

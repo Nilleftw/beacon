@@ -1,0 +1,201 @@
+import {notes} from './fortios-fixture.mjs';
+import {expect,test} from '@playwright/test';
+
+const aid='FG-SYNTHETIC-GUIDE',vendor='fortinet',workspace='lab';
+const host='edge-lab-01',alternate='edge-lab-02',old='7.4.9',next='7.4.13';
+const entry={vendor,advisory_id:aid,title:'Fiktiv advisory för teknikerguiden',advisory_severity:'HIGH',
+ cisa_kev:false,affected_products:['FortiOS'],cves:['CVE-2099-32001'],published_date:'2026-12-01'};
+async function fixture(page,baseURL,{authenticated=true}={}){
+ const origin=new URL(baseURL).origin;
+ const base={tenant_id:workspace,site_id:'test-site',vendor,vendor_advisory_id:aid,product:'fortios',version:old,
+  model:'FortiGate 60F',match_state:'AFFECTED',workflow_state:'NEW',evaluation_stale:false,
+  latest_revision_sha256:'a'.repeat(64),latest_asset_fingerprint:'b'.repeat(64)};
+ const records=[{...base,asset_id:'patch',hostname:host},{...base,asset_id:'resolve',hostname:alternate},
+  {...base,asset_id:'unknown',hostname:'edge-lab-03',version:null,match_state:'UNKNOWN'}];
+ let history=[],patched=false,pendingReads=0;
+ const writes=[];
+ await page.route('**/*',r=>{
+  const q=r.request(),url=new URL(q.url());
+  if(url.origin!==origin)return r.abort();
+  const send=json=>r.fulfill({json});
+  const list=items=>send({items,has_more:false});
+  if(q.method()==='PATCH'&&url.pathname==='/api/assets/patch/version'){
+   writes.push(q.postDataJSON());patched=true;
+   records[0]={...records[0],version:'v7.4.13-build2933',evaluation_stale:true,workflow_state:'RECHECK_PENDING'};
+   return send({queued_jobs:1});
+  }
+  if(url.pathname==='/api/findings/resolve/fortinet/'+aid+'/workflow'){
+   if(q.method()==='GET')return list(history);
+   if(q.method()==='POST'){
+    const event=q.postDataJSON();writes.push(event);
+    records[1]={...records[1],workflow_state:event.state};
+    history=[{...event,id:'synthetic-event',actor_label:'Synthetic technician',created_at:'2026-12-15T10:00:00Z'}];
+    return send(history[0]);
+   }
+  }
+  if(q.method()!=='GET')return r.abort();
+  switch(url.pathname){
+   case '/api/fortios-releases':return list(notes);
+   case '/auth/session':return send({authenticated,auth_mode:'local'});
+   case '/api/context':return send({tenant_id:workspace,name:'Labbkund'});
+   case '/api/msp/workspaces':return list([{id:workspace,name:'Labbkund',can_record:true,can_manage:true}]);
+   case '/api/msp/overview':return list([{workspace_id:workspace,workspace:'Labbkund',site_id:'test-site',site:'Labbsite'}]);
+   case '/api/advisories':return list([entry]);
+   case '/api/msp/advisory-status':return list([{vendor,advisory_id:aid,open_decisions:2,unresolved_assets:2}]);
+   case '/api/findings':
+    if(patched&&pendingReads++>0)
+     records[0]={...records[0],evaluation_stale:false,workflow_state:'NEW',match_state:'NOT_AFFECTED',fixed_firmware_from:'7.4.13'};
+    return list(records);
+   default:return /^\/(api|auth)\//.test(url.pathname)?list([]):r.continue();
+  }
+ });
+ return writes;
+}
+
+for(const width of [1512,1065,390,320])test('guide links and documented workflows at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:width>=1065?982:844});
+ const writes=await fixture(page,baseURL);
+ const button=(name)=>page.getByRole('button',{name,exact:true});
+ await page.goto('/#/');
+ if(width>=1065)await page.getByRole('link',{name:'Help',exact:true}).press('Enter');
+ else{
+  await button('Open navigation').click();
+  await page.getByRole('navigation',{name:'Beacon navigation'}).getByRole('link',{name:'Help',exact:true}).click();
+ }
+ await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toBeVisible();
+ await expect(page.locator('article')).toHaveAttribute('lang','sv');
+ await expect(page.getByText('Beacon uppgraderar inte enheten.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Exempel: Labbrandväggen',{exact:false})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Underlag saknas → utred vidare',exact:true})).toBeVisible();
+ const guide=page.locator('article');
+ for(const label of ['Priority advisories','Assessment evidence','Select devices','Recovery email','Sign in with Microsoft','My work','Assign to me','Change assignee','Reassign','Change model','Save model','Change password','Import devices','Single sign-on','SMTP']){
+  await expect(guide.getByText(label,{exact:true}).first()).toBeVisible();
+ }
+ await expect(guide.getByText('All advisories',{exact:true})).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ const left=await page.locator('article').evaluate(article=>[...article.querySelectorAll('h1,h2')].map(heading=>heading.getBoundingClientRect().left));
+ expect(new Set(left).size).toBe(1);
+ await page.evaluate(()=>document.fonts.ready);
+ await page.screenshot({path:info.outputPath('guide.png'),animations:'disabled',fullPage:true});
+ const advisories=page.locator('article').getByRole('link',{name:'Advisories',exact:true});
+ if(width>=1065)await advisories.press('Enter');else await advisories.click();
+ await page.getByRole('link',{name:'Open '+aid,exact:true}).click();
+ const table=page.getByRole('table',{name:'Devices and customers',exact:true});
+ const row=name=>table.getByRole('button',{name:'Details for '+name,exact:true}).locator('xpath=ancestor::tr');
+ const expand=table.getByRole('button',{name:'Details for '+host,exact:true});
+ const filter=async name=>{
+  if(width<600){
+   const select=page.getByRole('combobox',{name:'Filter by device status',exact:true});
+   const value=await select.locator('option').filter({hasText:new RegExp('^'+name+' \\(')}).getAttribute('value');
+   await select.selectOption(value);
+  }else await page.getByRole('tab',{name:new RegExp('^'+name+' \\(')}).click();
+ };
+
+ await filter('Work remaining');
+ const patchStatus=row(host).getByRole('combobox',{name:'Change status for '+host});
+ await expect(patchStatus.locator('.cds--list-box__label')).toHaveText('Unresolved');
+ await expand.press('Enter');
+ await expect(table.getByRole('heading',{name:'Next step',exact:true})).toBeVisible();
+ await expect(table.getByRole('heading',{name:'Assessment evidence',exact:true})).toBeVisible();
+ await button('Actions for '+host).click();
+ await page.getByRole('menuitem',{name:'Change model',exact:true}).click();
+ const modelDialog=page.getByRole('dialog',{name:'Change model for '+host,exact:true});
+ await expect(modelDialog.getByRole('button',{name:'Save model',exact:true})).toBeVisible();
+ await modelDialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(modelDialog).toHaveCount(0);
+ await expect(button('Actions for '+host)).toBeFocused();
+ const selector=table.locator('tbody input[type=checkbox]:enabled').first();
+ const filters=button('Filter devices and customers');
+ await expect(selector).toHaveCount(0);
+ await button('Select devices').press('Enter');
+ await expect(filters).toHaveAttribute('aria-expanded','false');
+ await expect(selector).toBeFocused();
+ await selector.press('Space');
+ await button('Change status').click();
+ const batch=page.getByRole('dialog',{name:'Change status for '+host,exact:true});
+ await expect(batch).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(batch).toHaveCount(0);
+ await button('Done selecting devices').click();
+ await expect(selector).toHaveCount(0);
+ await button('Actions for '+host).click();
+ await page.getByRole('menuitem',{name:'Change firmware',exact:true}).click();
+ const firmware=page.getByRole('combobox',{name:'Installed firmware version'});
+ await firmware.fill(next);
+ await page.getByRole('option',{name:next+' · build 2933',exact:true}).click();
+ await button('Save firmware').click();
+ await expect(button('Save firmware')).toHaveCount(0);
+ await expect(row(host)).toContainText('Reassessment pending');
+ await expect(row(host).getByRole('combobox')).toHaveCount(0);
+ await button('Reload device status').click();
+ await filter('Completed');
+ await expect(row(host).getByText('Fixed',{exact:true})).toBeVisible();
+ await filter('Work remaining');
+ const resolution=row(alternate).getByRole('combobox',{name:'Change status for '+alternate});
+ await resolution.click();
+ await page.getByRole('option',{name:'Resolved',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Change status for '+alternate});
+ await dialog.getByLabel('Reason (required)').fill('Verifierade den fiktiva mitigeringen.');
+ await dialog.getByLabel('Change or ticket reference (optional)').fill('LAB-32');
+ await button('Save status').click();
+ await expect(dialog).toHaveCount(0);
+ await filter('Completed');
+ await expect(resolution.locator('.cds--list-box__label')).toHaveText('Resolved');
+ await table.getByRole('button',{name:'Details for '+alternate,exact:true}).press('Enter');
+ await button('Actions for '+alternate).press('Enter');
+ await page.getByRole('menuitem',{name:'View work history',exact:true}).press('Enter');
+ await expect(page.getByRole('dialog',{name:'Work history'}).getByText('Reference: LAB-32',{exact:true})).toBeVisible();
+ expect(writes).toHaveLength(2);
+ expect(writes[0]).toEqual({expected_version:old,new_version:'v7.4.13-build2933'});
+ expect(writes[1]).toMatchObject({state:'RESOLVED',ticket_reference:'LAB-32'});
+});
+
+test('direct guide link preserves the sign-in boundary',async({page,baseURL})=>{
+ await fixture(page,baseURL,{authenticated:false});
+ await page.goto('/#/help');
+ await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toHaveCount(0);
+});
+
+for(const width of [1512,1065,390,320])test('Help language stays local to the guide at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:width>=1065?982:844});
+ const writes=await fixture(page,baseURL);
+ await page.goto('/#/help');
+ const article=page.locator('article');
+ const picker=article.getByRole('combobox');
+ await expect(article).toHaveAttribute('lang','sv');
+ await expect(picker).toHaveAccessibleName('Språk');
+ if(width>=1065){
+  await picker.focus();
+  await picker.press('End');
+  await picker.press('Tab');
+ }else await picker.selectOption('en');
+ await expect(picker).toHaveValue('en');
+ await expect(picker).toHaveAccessibleName('Language');
+ await expect(article).toHaveAttribute('lang','en');
+ await expect(article.getByRole('heading',{name:'Quick guide for technicians',exact:true})).toBeVisible();
+ for(const label of ['My work','Assign to me','Change assignee','Reassign','Change model','Save model','Change password','Import devices','Single sign-on','SMTP'])
+  await expect(article.getByText(label,{exact:true}).first()).toBeVisible();
+ await expect(article.getByRole('heading',{name:'Missing evidence → Investigate further',exact:true})).toBeVisible();
+ await expect(article.getByText('Beacon does not upgrade the device.',{exact:true})).toBeVisible();
+ await expect(article.getByRole('link',{name:'Advisories',exact:true})).toHaveAttribute('href','#/advisories');
+ await expect(page.locator('html')).toHaveAttribute('lang','en');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.evaluate(()=>document.fonts.ready);
+ await page.screenshot({path:info.outputPath('guide-en.png'),animations:'disabled',fullPage:true});
+ if(width===1512||width===390){
+  await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await expect(page.locator('html')).toHaveClass(/cds--white/);
+  await page.screenshot({path:info.outputPath('guide-en-light.png'),animations:'disabled',fullPage:true});
+ }
+ await expect(article.getByRole('link',{name:'Back to Overview',exact:true}).locator('svg')).toHaveAttribute('aria-hidden','true');
+ await article.getByRole('link',{name:'Back to Overview',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Overview',exact:true})).toBeVisible();
+ await page.goto('/#/help');
+ await page.reload();
+ await expect(picker).toHaveValue('en');
+ await picker.selectOption('sv');
+ await expect(article.getByRole('heading',{name:'Snabbguide för tekniker',exact:true})).toBeVisible();
+ await expect(article.getByRole('link',{name:'Tillbaka till Overview',exact:true})).toBeVisible();
+ expect(writes).toEqual([]);
+});

@@ -1,0 +1,325 @@
+name: beacon
+# Normal install. The integration-only database lives in compose.test.yaml.
+# Docker Compose evaluates nested fallbacks eagerly. Keep both credential
+# spellings optional during interpolation; PostgreSQL and the setup/web
+# services validate required credentials and identities before serving traffic.
+x-app: &app
+  image: ${BEACON_IMAGE:-${FW_IMAGE:-beacon:local}}
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [database]
+
+x-runtime-env: &runtime-env
+  FW_APP_DB_PASSWORD: ${BEACON_APP_DB_PASSWORD:-${FW_APP_DB_PASSWORD:-}}
+  FW_TENANT_ID: ${BEACON_TENANT_ID:-${FW_TENANT_ID:-}}
+  FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+  FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+  FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+
+x-source: &source
+  <<: *app
+  networks: [database, egress]
+  depends_on:
+    setup:
+      condition: service_completed_successfully
+  environment:
+    FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+  volumes:
+    - source_archive:/var/lib/fortiwatch/sources
+
+services:
+  db:
+    image: docker.io/library/postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      POSTGRES_DB: fortiwatch
+      POSTGRES_USER: fortiwatch_owner
+      POSTGRES_PASSWORD: ${BEACON_OWNER_DB_PASSWORD:-${FW_OWNER_DB_PASSWORD:-}}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, fortiwatch_owner, -d, fortiwatch]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  setup:
+    <<: *app
+    restart: "no"
+    command: [python, -m, tools.compose_service, setup]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FW_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${FW_LOCAL_RECOVERY_ENABLED:-auto}}
+      <<: *runtime-env
+      FW_OWNER_DB_PASSWORD: ${BEACON_OWNER_DB_PASSWORD:-${FW_OWNER_DB_PASSWORD:-}}
+      FW_SMTP_DB_PASSWORD: ${BEACON_SMTP_DB_PASSWORD:-${FW_SMTP_DB_PASSWORD:-}}
+      FW_RECOVERY_MAIL_DB_PASSWORD: ${BEACON_RECOVERY_MAIL_DB_PASSWORD:-${FW_RECOVERY_MAIL_DB_PASSWORD:-}}
+      FW_RECOVERY_CLEANUP_DB_PASSWORD: ${BEACON_RECOVERY_CLEANUP_DB_PASSWORD:-${FW_RECOVERY_CLEANUP_DB_PASSWORD:-}}
+      FW_BIND_ADDRESS: ${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}
+      FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+      FW_OPERATOR_ID: ${BEACON_OPERATOR_ID:-${FW_OPERATOR_ID:-}}
+      FW_EVALUATOR_ID: ${BEACON_EVALUATOR_ID:-${FW_EVALUATOR_ID:-}}
+    volumes:
+      - tls:/run/fortiwatch/tls
+
+  web:
+    <<: *app
+    build: .
+    networks: [database, ingress]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_ENTRA_SETTINGS_DIR: /var/lib/fortiwatch/entra-settings
+      FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
+      FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
+      FW_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${FW_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
+      FW_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${FW_LOCAL_RECOVERY_ENABLED:-auto}}
+      FW_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${FW_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-8443}}}}}}
+      FW_KEV_SYNC_DIR: /var/lib/fortiwatch/kev-sync
+      FW_FORTIOS_SYNC_DIR: /var/lib/fortiwatch/fortios-sync
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      FW_CISCO_CHECKER_DIR: /var/lib/fortiwatch/checker-control
+      FW_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/fortiwatch/checker-credentials
+      FW_FORTINET_HISTORY_ENABLED: "${BEACON_FORTINET_HISTORY_ENABLED:-${FW_FORTINET_HISTORY_ENABLED:-1}}"
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
+      FORTIWATCH_LOCAL_SESSION_MINUTES: "${BEACON_LOCAL_SESSION_MINUTES-${FORTIWATCH_LOCAL_SESSION_MINUTES-480}}"
+      <<: *runtime-env
+      FW_OPERATOR_ID: ${BEACON_OPERATOR_ID:-${FW_OPERATOR_ID:-}}
+      FW_OPERATOR_NAME: ${BEACON_OPERATOR_NAME:-${FW_OPERATOR_NAME:-operator}}
+      FW_OPERATOR_HASH: ${BEACON_OPERATOR_HASH:-${FW_OPERATOR_HASH:-}}
+      FW_SESSION_KEY: ${BEACON_SESSION_KEY:-${FW_SESSION_KEY:-}}
+      FW_HTTPS_PORT: ${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-8443}}
+      FORTIWATCH_LOCAL_PROXY_ORIGIN: "${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-}}"
+      FW_BIND_ADDRESS: ${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}
+    ports:
+      - "${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-8443}}:8443"
+    volumes:
+      - smtp_settings:/var/lib/fortiwatch/smtp-settings
+      - smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat:ro
+      - entra_settings:/var/lib/fortiwatch/entra-settings
+      - tls:/run/fortiwatch/tls:ro
+      - checker_cache:/var/lib/fortiwatch/checker:ro
+      - checker_control:/var/lib/fortiwatch/checker-control
+      - checker_credentials:/var/lib/fortiwatch/checker-credentials
+      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
+      - kev_sync:/var/lib/fortiwatch/kev-sync
+      - fortios_sync:/var/lib/fortiwatch/fortios-sync
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+    healthcheck:
+      test: [CMD, python, -m, tools.compose_service, health]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  evaluator:
+    <<: *app
+    command: [python, -m, tools.compose_service, evaluator]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      <<: *runtime-env
+      FW_EVALUATOR_ID: ${BEACON_EVALUATOR_ID:-${FW_EVALUATOR_ID:-}}
+    volumes:
+      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+
+  fortios-catalog:
+    <<: *app
+    networks: [egress]
+    command: [python, -m, tools.run_fortios_catalog]
+    environment:
+      FW_FORTIOS_SYNC_DIR: /var/lib/fortiwatch/fortios-sync
+      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+    volumes:
+      - fortios_catalog:/var/lib/fortiwatch/fortios
+      - fortios_sync:/var/lib/fortiwatch/fortios-sync
+
+  fortinet:
+    <<: *source
+    command: [python, -m, tools.compose_service, fortinet]
+
+  fortinet-history:
+    <<: *source
+    command: [python, -m, tools.compose_service, fortinet-history]
+    restart: on-failure
+    environment:
+      FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+      FW_FORTINET_HISTORY_ENABLED: "${BEACON_FORTINET_HISTORY_ENABLED:-${FW_FORTINET_HISTORY_ENABLED:-1}}"
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
+
+  checker-plan:
+    <<: *app
+    networks: [database]
+    command: [python, -m, tools.compose_service, checker-plan]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      FW_CISCO_CHECKER_DIR: /var/lib/fortiwatch/checker-control
+      FW_APP_DB_PASSWORD: ${BEACON_APP_DB_PASSWORD:-${FW_APP_DB_PASSWORD:-}}
+      FW_TENANT_ID: ${BEACON_TENANT_ID:-${FW_TENANT_ID:-}}
+      FW_EVALUATOR_ID: ${BEACON_EVALUATOR_ID:-${FW_EVALUATOR_ID:-}}
+    volumes:
+      - checker_plan:/var/lib/fortiwatch/plan
+      - checker_cache:/var/lib/fortiwatch/checker:ro
+      - checker_control:/var/lib/fortiwatch/checker-control:ro
+
+
+  recovery-cleanup:
+    <<: *app
+    restart: unless-stopped
+    networks: [database]
+    entrypoint: [python, -m, tools.local_recovery_service]
+    command: [cleanup]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_RECOVERY_CLEANUP_DB_PASSWORD: ${BEACON_RECOVERY_CLEANUP_DB_PASSWORD:-${FW_RECOVERY_CLEANUP_DB_PASSWORD:-}}
+
+  recovery-mail:
+    <<: *app
+    restart: "on-failure:5"
+    networks: [database, egress]
+    entrypoint: [python, -m, tools.local_recovery_service]
+    command: [worker]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
+      FW_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${FW_LOCAL_RECOVERY_ENABLED:-auto}}
+      FW_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${FW_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-8443}}}}}}
+      FW_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${FW_SMTP_ENABLED:-0}}
+      FW_SMTP_HOST: ${BEACON_SMTP_HOST:-${FW_SMTP_HOST:-}}
+      FW_SMTP_PORT: ${BEACON_SMTP_PORT:-${FW_SMTP_PORT:-}}
+      FW_SMTP_TLS: ${BEACON_SMTP_TLS:-${FW_SMTP_TLS:-starttls}}
+      FW_SMTP_FROM: ${BEACON_SMTP_FROM:-${FW_SMTP_FROM:-}}
+      FW_SMTP_USERNAME: ${BEACON_SMTP_USERNAME:-${FW_SMTP_USERNAME:-}}
+      FW_SMTP_SECRET_PATH: /run/fortiwatch/smtp-password
+      FW_RECOVERY_MAIL_DB_PASSWORD: ${BEACON_RECOVERY_MAIL_DB_PASSWORD:-${FW_RECOVERY_MAIL_DB_PASSWORD:-}}
+    volumes:
+      - smtp_settings:/var/lib/fortiwatch/smtp-settings:ro
+      - type: bind
+        source: ${BEACON_SMTP_PASSWORD_FILE:-${FW_SMTP_PASSWORD_FILE:-/dev/null}}
+        target: /run/fortiwatch/smtp-password
+        read_only: true
+        bind:
+          create_host_path: false
+
+  smtp:
+    <<: *app
+    restart: "on-failure:5"
+    networks: [database, egress]
+    entrypoint: [python, -m, tools.smtp_delivery]
+    command: [worker]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
+      FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
+      FW_SMTP_DB_PASSWORD: ${BEACON_SMTP_DB_PASSWORD:-${FW_SMTP_DB_PASSWORD:-}}
+      FW_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${FW_SMTP_ENABLED:-0}}
+      FW_SMTP_HOST: ${BEACON_SMTP_HOST:-${FW_SMTP_HOST:-}}
+      FW_SMTP_PORT: ${BEACON_SMTP_PORT:-${FW_SMTP_PORT:-}}
+      FW_SMTP_TLS: ${BEACON_SMTP_TLS:-${FW_SMTP_TLS:-starttls}}
+      FW_SMTP_FROM: ${BEACON_SMTP_FROM:-${FW_SMTP_FROM:-}}
+      FW_SMTP_USERNAME: ${BEACON_SMTP_USERNAME:-${FW_SMTP_USERNAME:-}}
+      FW_SMTP_SECRET_PATH: /run/fortiwatch/smtp-password
+    volumes:
+      - smtp_settings:/var/lib/fortiwatch/smtp-settings:ro
+      - smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat
+      - type: bind
+        source: ${BEACON_SMTP_PASSWORD_FILE:-${FW_SMTP_PASSWORD_FILE:-/dev/null}}
+        target: /run/fortiwatch/smtp-password
+        read_only: true
+        bind:
+          create_host_path: false
+
+  checker:
+    <<: *app
+    networks: [egress]
+    command: [python, -m, tools.compose_service, checker]
+    depends_on: [checker-plan]
+    environment:
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      FW_CISCO_CHECKER_DIR: /var/lib/fortiwatch/checker-control
+      FW_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/fortiwatch/checker-credentials
+    volumes:
+      - checker_plan:/var/lib/fortiwatch/plan:ro
+      - checker_cache:/var/lib/fortiwatch/checker
+      - checker_control:/var/lib/fortiwatch/checker-control:ro
+      - checker_credentials:/var/lib/fortiwatch/checker-credentials:ro
+      - type: bind
+        source: ${BEACON_CISCO_CHECKER_FILE:-${FW_CISCO_CHECKER_FILE:-/dev/null}}
+        target: /run/fortiwatch/fw-cisco
+        read_only: true
+        bind:
+          create_host_path: false
+
+  cisco:
+    <<: *source
+    command: [python, -m, tools.compose_service, cisco]
+    environment:
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: ${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}
+      FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+    volumes:
+      - source_archive:/var/lib/fortiwatch/sources
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco
+
+  kev:
+    <<: *source
+    command: [python, -m, tools.compose_service, kev]
+    environment:
+      FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+      FW_KEV_SYNC_DIR: /var/lib/fortiwatch/kev-sync
+    volumes:
+      - source_archive:/var/lib/fortiwatch/sources
+      - kev_sync:/var/lib/fortiwatch/kev-sync
+
+  fortinet-lifecycle:
+    <<: *app
+    networks: [egress]
+    command: [python, -m, tools.run_fortinet_lifecycle]
+    environment:
+      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+    volumes:
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet
+
+networks:
+  database:
+    internal: true
+  ingress:
+  egress:
+
+volumes:
+  smtp_settings:
+  smtp_heartbeat:
+  entra_settings:
+  checker_plan:
+  checker_cache:
+  checker_control:
+  checker_credentials:
+  pgdata:
+  tls:
+  source_archive:
+  fortios_catalog:
+  fortios_sync:
+  kev_sync:
+  fortinet_lifecycle:
+  cisco_lifecycle:

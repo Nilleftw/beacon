@@ -1,0 +1,291 @@
+name: fortiwatch-quickstart
+
+x-app: &app
+  image: ghcr.io/nilleftw/fortiwatch-next-unraid:stable
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+
+x-run: &run
+  - python
+  - -c
+  - |
+    import json, os, sys
+    from pathlib import Path
+    values = json.loads(Path("/run/fortiwatch/config/service.json").read_text())
+    os.execve(sys.executable, [sys.executable, "-m", "tools.compose_service", sys.argv[1]], {**os.environ, **values})
+
+x-source: &source
+  <<: *app
+  networks: [database, egress]
+  entrypoint: *run
+  depends_on:
+    setup:
+      condition: service_completed_successfully
+  volumes:
+    - source_config:/run/fortiwatch/config:ro
+    - source_archive:/var/lib/fortiwatch/sources
+
+services:
+  initialize:
+    <<: *app
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    restart: "no"
+    environment:
+      FW_INITIAL_OPERATOR_PASSWORD: ${FW_INITIAL_OPERATOR_PASSWORD:-}
+      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
+      FW_HTTPS_PORT: ${FW_HTTPS_PORT:-19444}
+    volumes:
+      - bootstrap_config:/bootstrap
+      - database_config:/configs/db
+      - setup_config:/configs/setup
+      - web_config:/configs/web
+      - evaluator_config:/configs/evaluator
+      - source_config:/configs/source
+    command:
+      - python
+      - -c
+      - |
+        import fcntl, json, os, shlex, subprocess, sys
+        from pathlib import Path
+        from tools.compose_service import bind_address
+
+        os.umask(0o077)
+        bind_address()
+        if not 1024 <= int(os.environ["FW_HTTPS_PORT"]) <= 65535:
+            sys.exit("FW_HTTPS_PORT must be 1024–65535.")
+        password = os.environ.pop("FW_INITIAL_OPERATOR_PASSWORD", "")
+        master = Path("/bootstrap/installation.json")
+        targets = {
+            "setup": ("OWNER_DB_PASSWORD", "APP_DB_PASSWORD", "SOURCE_DB_PASSWORD", "TENANT_ID", "OPERATOR_ID", "EVALUATOR_ID"),
+            "web": ("APP_DB_PASSWORD", "TENANT_ID", "OPERATOR_ID", "OPERATOR_HASH", "SESSION_KEY"),
+            "evaluator": ("APP_DB_PASSWORD", "TENANT_ID", "EVALUATOR_ID"),
+            "source": ("SOURCE_DB_PASSWORD",),
+        }
+
+        def put(path, data, mode, uid=0):
+            temporary = path.with_suffix(".pending")
+            temporary.unlink(missing_ok=True)
+            with temporary.open("x") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fchmod(stream.fileno(), mode)
+                if uid:
+                    os.fchown(stream.fileno(), uid, uid)
+                os.fsync(stream.fileno())
+            temporary.replace(path)
+            fd = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+        with master.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if master.exists():
+                values = json.loads(master.read_text())
+            else:
+                if Path("/configs/db/password").exists() or any(
+                    Path("/configs", name, "service.json").exists() for name in targets
+                ):
+                    sys.exit("Bootstrap state is missing. Restore its volume; credentials were not replaced.")
+                if not 16 <= len(password) <= 1024 or any(c in password for c in "\r\n"):
+                    sys.exit("Set FW_INITIAL_OPERATOR_PASSWORD to 16–1024 characters in .env before first start.")
+                result = subprocess.run(
+                    [sys.executable, "-m", "tools.compose_service", "configure"],
+                    input=password + "\n", text=True, capture_output=True,
+                )
+                if result.returncode:
+                    sys.exit("Could not initialize installation credentials.")
+                values = {}
+                for line in result.stdout.splitlines():
+                    key, value = line.split("=", 1)
+                    values[key] = shlex.split(value)[0]
+                put(master, json.dumps(values), 0o600)
+            put(Path("/configs/db/password"), values["FW_OWNER_DB_PASSWORD"], 0o444)
+            for name, keys in targets.items():
+                env = {"FW_" + key: values["FW_" + key] for key in keys}
+                put(Path("/configs", name, "service.json"), json.dumps(env), 0o600, 10001)
+        print("FortiWatch installation credentials are ready.")
+
+  db:
+    image: docker.io/library/postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    restart: unless-stopped
+    networks: [database]
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: fortiwatch
+      POSTGRES_USER: fortiwatch_owner
+      POSTGRES_PASSWORD_FILE: /run/fortiwatch/database/password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - database_config:/run/fortiwatch/database:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, fortiwatch_owner, -d, fortiwatch]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  setup:
+    <<: *app
+    networks: [database]
+    restart: "no"
+    entrypoint: *run
+    command: [setup]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
+    volumes:
+      - setup_config:/run/fortiwatch/config:ro
+      - tls:/run/fortiwatch/tls
+
+  web:
+    <<: *app
+    networks: [database, ingress]
+    entrypoint: *run
+    command: [web]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      FORTIWATCH_LOCAL_SESSION_MINUTES: "${FORTIWATCH_LOCAL_SESSION_MINUTES-480}"
+      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
+      FW_HTTPS_PORT: ${FW_HTTPS_PORT:-19444}
+      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+    ports:
+      - "${FW_BIND_ADDRESS:-127.0.0.1}:${FW_HTTPS_PORT:-19444}:8443"
+    volumes:
+      - web_config:/run/fortiwatch/config:ro
+      - tls:/run/fortiwatch/tls:ro
+      - checker_cache:/var/lib/fortiwatch/checker:ro
+      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+    healthcheck:
+      test: [CMD, python, -m, tools.compose_service, health]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  evaluator:
+    <<: *app
+    networks: [database]
+    entrypoint: *run
+    command: [evaluator]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+    volumes:
+      - evaluator_config:/run/fortiwatch/config:ro
+      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+
+  fortinet:
+    <<: *source
+    command: [fortinet]
+
+  checker-plan:
+    <<: *app
+    profiles: [checker]
+    networks: [database]
+    entrypoint: *run
+    command: [checker-plan]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+    volumes:
+      - evaluator_config:/run/fortiwatch/config:ro
+      - checker_plan:/var/lib/fortiwatch/plan
+      - checker_cache:/var/lib/fortiwatch/checker:ro
+
+  checker:
+    <<: *app
+    profiles: [checker]
+    networks: [egress]
+    command: [python, -m, tools.compose_service, checker]
+    depends_on: [checker-plan]
+    environment:
+      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+    volumes:
+      - checker_plan:/var/lib/fortiwatch/plan:ro
+      - checker_cache:/var/lib/fortiwatch/checker
+      - type: bind
+        source: ${FW_CISCO_CHECKER_FILE:-/dev/null}
+        target: /run/fortiwatch/fw-cisco
+        read_only: true
+        bind:
+          create_host_path: false
+
+  cisco:
+    <<: *source
+    command: [cisco]
+    environment:
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: ${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}
+      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+    volumes:
+      - source_config:/run/fortiwatch/config:ro
+      - source_archive:/var/lib/fortiwatch/sources
+      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco
+
+  kev:
+    <<: *source
+    command: [kev]
+
+  fortios-catalog:
+    <<: *app
+    networks: [egress]
+    command: [python, -m, tools.run_fortios_catalog]
+    environment:
+      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+    volumes:
+      - fortios_catalog:/var/lib/fortiwatch/fortios
+
+  fortinet-lifecycle:
+    <<: *app
+    networks: [egress]
+    command: [python, -m, tools.run_fortinet_lifecycle]
+    environment:
+      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+    volumes:
+      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet
+
+networks:
+  database:
+    internal: true
+  ingress:
+  egress:
+
+volumes:
+  checker_plan:
+  checker_cache:
+  pgdata:
+  tls:
+  bootstrap_config:
+  database_config:
+  setup_config:
+  web_config:
+  evaluator_config:
+  source_config:
+  source_archive:
+  fortios_catalog:
+  fortinet_lifecycle:
+  cisco_lifecycle:

@@ -1,0 +1,118 @@
+import {expect,test} from '@playwright/test';
+import {notes} from './fortios-fixture.mjs';
+
+const asaSource='https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/release/notes/asarn916.html';
+const asa={vendor:'Cisco',product:'Cisco ASA',version:'9.16.4',build:'',models:['ASA5506-X'],kind:'standard',source:asaSource};
+const models=[
+ {id:'m1',vendor:'fortinet',family:'FortiGate',name:'FortiGate 90G',devices:2,
+  lifecycle:{state:'supported',end_of_support:'2030-07-14',support_source:'https://support.fortinet.com/rss/Software.xml',verified_release:'7.4.13',verified_release_source:notes[3].source}},
+ {id:'m2',vendor:'fortinet',family:'FortiGate',name:'FortiGate VM',devices:3},
+ {id:'m3',vendor:'cisco',family:'Cisco ASA',name:'ASA 5506-X',devices:4,
+  lifecycle:{state:'end_of_support',end_of_support:'2026-08-31',support_source:asaSource,last_train:'9.16',compatibility_source:asaSource}},
+ {id:'m4',vendor:'cisco',family:'Catalyst',name:'Catalyst 9300',devices:0},
+ {id:'m5',vendor:'fortinet',family:'FortiGate',name:'Synthetic chassis with an unusually long hardware model name',devices:0},
+];
+const device={vendor:'fortinet',product:'fortios',model:'FG-90G',tenant_id:'a',site_id:'hq',hostname:'synthetic.example.test'};
+const assets=[
+ {...device,id:'d1',version:'v7.4.13-build2933'},
+ {...device,id:'d2',version:'v7.4.9-build2800'},
+ {...device,id:'d3',version:'v7.4.12-build0001'},
+ {...device,id:'d4',vendor:'cisco',product:'asa',model:'ASA 5506-X',version:'9.16(4)103'},
+];
+async function prepare(page,{operator=true,empty=false}={}){
+ await page.clock.setFixedTime(new Date('2026-12-21T18:00:00Z'));
+ const writes=[];
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const request=route.request(),u=new URL(request.url());
+  if(request.method()!=='GET'){writes.push(request.method());return route.abort();}
+  const items=rows=>route.fulfill({json:{items:rows,has_more:false,total:rows.length}});
+  switch(u.pathname){
+   case '/auth/session':return route.fulfill({json:{authenticated:true,can_manage_accounts:operator}});
+   case '/api/msp/workspaces':return items([{id:'a',name:'Synthetic customer',can_manage:operator,can_record:operator}]);
+   case '/api/msp/overview':return items([{workspace_id:'a',workspace:'Synthetic customer',site_id:'hq',site:'Synthetic site',site_code:'LAB-HQ'}]);
+   case '/api/sites':return items([{id:'hq',name:'Synthetic site',site_code:'LAB-HQ'}]);
+   case '/api/assets':return items(empty?[]:assets);
+   case '/api/fortios-releases':return items(empty?[]:notes);
+   case '/api/product-releases':return items(empty?[]:[asa]);
+   case '/api/fortinet-lifecycle':return route.fulfill({json:{FortiOS:{'7.2':'2026-09-30','7.4':'2033-02-01'}}});
+   case '/api/model-catalogue':return items(empty?[]:models);
+   default:return items([]);
+  }
+ });
+ return writes;
+}
+const main=page=>page.getByRole('main');
+const widths=[1440,390];
+async function shot(page,info,name,width){
+ await page.evaluate(()=>document.fonts.ready);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath(name+'.png'),animations:'disabled'});
+}
+for(const width of widths)test('Inventory catalog uses actual lists, evidence and row controls at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ const writes=await prepare(page);
+ await page.goto('/#/assets/firmware');
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ const heading=main(page).getByRole('heading',{name:'Inventory',exact:true});
+ const table=main(page).getByRole('table',{name:'Firmware releases',exact:true});
+ await expect(heading).toBeVisible();
+ await expect(main(page).getByRole('link',{name:'Manage firmware sources',exact:true})).toHaveCount(0);
+ await expect(main(page).getByRole('navigation',{name:'Firmware catalog hierarchy'})).toHaveCount(0);
+ await expect(table.getByRole('link',{name:'Browse Cisco products',exact:true})).toBeVisible();
+ await shot(page,info,'01-firmware-vendors',width);
+ await table.getByRole('link',{name:'Browse Fortinet products',exact:true}).press('Enter');
+ await table.getByRole('link',{name:'Browse FortiOS branches',exact:true}).click();
+ await expect(table.getByRole('row').filter({has:page.getByRole('link',{name:'Browse FortiOS 7.4 releases'})})).toContainText('2033-02-01');
+ await shot(page,info,'02-firmware-branches',width);
+ await table.getByRole('link',{name:'Browse FortiOS 7.4 releases',exact:true}).press('Enter');
+ await expect(page.getByText('Branch 7.4',{exact:true})).toBeFocused();
+ const releaseRow=table.getByRole('row').filter({hasText:'7.4.13'});
+ await expect(releaseRow.getByRole('link',{name:'Release notes for FortiOS 7.4.13 · build 2933',exact:true})).toHaveAttribute('href',notes[3].source);
+ await expect(releaseRow.getByRole('link',{name:'1 installed device using FortiOS 7.4.13 · build 2933'})).toBeVisible();
+ await expect(table.getByText('Inventory only',{exact:true})).toBeVisible();
+ await expect(table.getByText('2033-02-01',{exact:true})).toHaveCount(0);
+ await shot(page,info,'03-firmware-releases',width);
+ const compatibility=main(page).getByRole('button',{name:'Supported models for FortiOS 7.4',exact:true});
+ await compatibility.press('Enter');
+ const dialog=page.getByRole('dialog');
+ await expect(dialog).toContainText('FG-60F, FG-90G');
+ await shot(page,info,'04-firmware-compatibility',width);
+ await page.keyboard.press('Escape');
+ await expect(compatibility).toBeFocused();
+ await main(page).getByRole('tab',{name:'Models',exact:true}).click();
+ const modelsTable=main(page).getByRole('table',{name:'Models',exact:true});
+ await expect(main(page).getByRole('heading',{name:'Inventory',exact:true})).toBeVisible();
+ await expect(main(page).getByRole('heading',{name:'Supported models',exact:true})).toHaveCount(0);
+ await expect(main(page).getByRole('region',{name:'Model catalog',exact:true})).toHaveAccessibleDescription(
+  'Device counts include all customers and decommissioned devices.');
+ await expect(modelsTable.locator('tbody tr')).toHaveCount(models.length);
+ await expect(modelsTable.getByRole('link',{name:'4 devices using ASA 5506-X'})).toBeVisible();
+ await shot(page,info,'05-model-catalog',width);
+ const filter=main(page).getByRole('button',{name:'Filter models',exact:true});
+ await filter.press('Enter');
+ const vendor=main(page).getByRole('checkbox',{name:'Cisco',exact:true});
+ await expect(vendor).toBeVisible();
+ await vendor.press('Space');
+ await expect(modelsTable.locator('tbody tr')).toHaveCount(2);
+ await shot(page,info,'06-model-filters',width);
+ await page.keyboard.press('Escape');
+ const modelAction=modelsTable.getByRole('button',{name:'Actions for ASA 5506-X',exact:true});
+ await modelAction.press('Enter');
+ await expect(page.getByRole('menuitem',{name:'Edit model',exact:true})).toBeVisible();
+ await shot(page,info,'07-model-actions',width);
+ await page.getByRole('menuitem',{name:'Replace model',exact:true}).press('Enter');
+ const replace=page.getByRole('dialog',{name:'Replace model',exact:true});
+ await expect(replace).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(modelAction).toBeFocused();
+ expect(writes).toEqual([]);
+});
+
+test('read-only and empty catalog stay explicit',async({page})=>{
+ await prepare(page,{operator:false,empty:true});
+ await page.goto('/#/assets/firmware');
+ await expect(main(page).getByText('No releases yet from vendor sources')).toBeVisible();
+ await expect(main(page).getByRole('tab',{name:'Models',exact:true})).toHaveCount(0);
+ await expect(main(page).getByRole('link',{name:'Devices',exact:true})).toHaveAttribute('href','#/assets');
+ await expect(main(page).getByRole('link',{name:'manage firmware sources',exact:true})).toHaveAttribute('href','#/settings/sources');
+});

@@ -1,0 +1,19 @@
+/* Shared, approved severity palette. See docs/PALETTE.md. */
+:root {
+  --severity-critical: #991B1B;
+  --severity-high: #A64B00;
+  --severity-medium: #795E00;
+  --severity-low: #525B61;
+  --severity-none: #596269;
+  --severity-unscored: #505050;
+  --severity-informational: #405D7A;
+}
+:root[data-theme="dark"], .cds--g100 {
+  --severity-critical: #FF6D7D;
+  --severity-high: #F98035;
+  --severity-medium: #D4AC3A;
+  --severity-low: #56ADE8;
+  --severity-informational: #9EA3AB;
+  --severity-none: #9FA0A8;
+  --severity-unscored: #9FA0A8;
+}

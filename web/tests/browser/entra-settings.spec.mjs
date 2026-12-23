@@ -1,0 +1,190 @@
+import {expect,test} from '@playwright/test';
+
+const tenant='12345678-1000-1000-1000-123456789abc';
+const client='abc12345-2000-2000-2000-123456789abc';
+const secret='synthetic-entra-value';
+const redirect='https://beacon.example.test/auth/callback';
+
+async function fixture(page,{operator=true,ssoOperator=operator,managed=false,available=true}={}){
+ let state={managed,available,active:managed,redirect_uri:redirect,draft:null};
+ const mutations=[];
+ await page.context().route(/\/(?:api|auth)\//,route=>{
+  const request=route.request(),{pathname}=new URL(request.url());
+  switch(pathname){
+   case '/auth/session':return route.fulfill({json:{authenticated:true,can_manage_accounts:operator,can_manage_sso:ssoOperator}});
+   case '/api/settings/entra':
+    if(request.method()==='PUT'){
+     const payload=request.postDataJSON();
+     expect(payload).toEqual({tenant_id:tenant,client_id:client,client_secret:secret,expected_revision:state.draft?.revision??null});
+     mutations.push('draft');state={...state,draft:{tenant_id:tenant,client_id:client,revision:'draft-1',tested:false}};
+    }
+    return route.fulfill({json:state});
+   case '/api/settings/entra/test':
+    expect(request.postDataJSON()).toEqual({revision:'draft-1'});mutations.push('test');
+    return route.fulfill({json:{url:'/auth/entra-test/start'}});
+   case '/auth/entra-test/start':
+    state={...state,draft:{...state.draft,tested:true}};
+    return route.fulfill({status:302,headers:{location:'/?entra-test=passed#/settings/sso'}});
+   case '/api/settings/entra/enable':
+    expect(state.draft.tested).toBe(true);
+    expect(request.postDataJSON()).toEqual({revision:'draft-1'});mutations.push('enable');
+    state={...state,active:true,active_config:{...state.draft},draft:null};
+    return route.fulfill({json:state});
+   case '/api/settings/entra/disable':
+    expect(request.postDataJSON()).toEqual({revision:'draft-1'});mutations.push('disable');
+    state={...state,active:false,active_config:null};
+    return route.fulfill({json:state});
+   default:return route.fulfill({json:{items:[],total:0,has_more:false}});
+  }
+ });
+ return mutations;
+}
+
+for(const width of [1512,390,320])test('Entra draft, explicit test and activation in dark mode at '+width,async({page},testInfo)=>{
+ await page.setViewportSize({width,height:960});
+ const mutations=await fixture(page);
+ await page.goto('/#/settings');
+ const main=page.getByRole('main');
+ const link=main.getByRole('link',{name:'Single sign-on',exact:true});
+ if(width===1512)await link.press('Enter');else await link.click();
+ await expect(page).toHaveURL(/#\/settings\/sso$/);
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ await expect(main.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'Single sign-on'})).toHaveAttribute('aria-current','page');
+ await expect(main.getByLabel('Redirect URI')).toHaveValue(redirect);
+ await expect(main.getByLabel('Redirect URI')).toHaveAttribute('readonly','');
+ const panel=main.getByRole('region',{name:'Microsoft Entra ID'});
+ await expect(panel).toBeVisible();
+ const inactiveTest=panel.getByRole('button',{name:'Test Microsoft sign-in',exact:true});
+ const saveDraft=panel.getByRole('button',{name:'Save draft',exact:true});
+ await expect(inactiveTest).toBeVisible();
+ await expect(inactiveTest).toBeDisabled();
+ await expect(inactiveTest).toHaveAttribute('type','button');
+ await expect(inactiveTest).toHaveClass(/cds--btn--secondary/);
+ await expect(saveDraft).toHaveAttribute('type','submit');
+ const alignment=await saveDraft.evaluate(save=>{
+  const actions=save.parentElement;
+  const [a,b]=[save,save.nextElementSibling].map(button=>button.getBoundingClientRect());
+  return {sameHeight:a.height===b.height, sameRow:a.y===b.y,fits:b.right<=actions.getBoundingClientRect().right+1};
+ });
+ expect(alignment.sameHeight).toBe(true);
+ expect(alignment.sameRow).toBe(width===1512);
+ expect(alignment.fits).toBe(true);
+ await saveDraft.focus();
+ await page.keyboard.press('Tab');
+ await expect(inactiveTest).not.toBeFocused();
+ expect(mutations).toEqual([]);
+ await main.screenshot({path:testInfo.outputPath('entra-draft-dark.png'),animations:'disabled'});
+ await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await expect(page.locator('html')).toHaveClass('cds--white');
+ await expect(inactiveTest).toBeDisabled();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await main.screenshot({path:testInfo.outputPath('entra-draft-light.png'),animations:'disabled'});
+ await page.getByRole('button',{name:'Dark mode',exact:true}).click();
+ await panel.getByLabel('Directory (tenant) ID',{exact:true}).fill(tenant);
+ await panel.getByLabel('Application (client) ID',{exact:true}).fill(client);
+ await panel.getByLabel('Client secret',{exact:true}).fill(secret);
+ await expect(inactiveTest).toBeDisabled();
+ expect(mutations).toEqual([]);
+ await panel.getByRole('button',{name:'Save draft'}).press('Enter');
+ await expect(panel).toContainText('Draft saved.');
+ await expect(panel.getByLabel('Client secret',{exact:true})).toHaveCount(0);
+ await expect(panel.getByRole('button',{name:'Enable Microsoft sign-in'})).toHaveCount(0);
+ expect(mutations).toEqual(['draft']);
+ await panel.getByRole('button',{name:'Edit draft'}).click();
+ await panel.getByLabel('Client secret',{exact:true}).fill(secret);
+ await expect(inactiveTest).toBeDisabled();
+ expect(mutations).toEqual(['draft']);
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(inactiveTest).toBeEnabled();
+ const popup=page.waitForEvent('popup');
+ await panel.getByRole('button',{name:'Test Microsoft sign-in'}).click();
+ const tab=await popup;
+ await expect(tab.getByText('Microsoft test sign-in passed.')).toBeVisible();
+ expect(await tab.evaluate(()=>window.opener===null)).toBe(true);
+ const closed=tab.waitForEvent('close');
+ await tab.getByRole('button',{name:'Close test tab'}).click().catch(error=>{
+  if(!tab.isClosed()||!String(error).includes('Target page, context or browser has been closed'))throw error;
+ });
+ await closed;
+ if(await panel.getByRole('button',{name:'Check test result'}).isVisible()){
+  await panel.getByRole('button',{name:'Check test result'}).click();
+ }
+ await expect(panel.getByRole('button',{name:'Enable Microsoft sign-in'})).toBeVisible();
+ expect(mutations).toEqual(['draft','test']);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await main.screenshot({path:testInfo.outputPath('entra-settings.png'),animations:'disabled'});
+ await panel.getByRole('button',{name:'Enable Microsoft sign-in'}).click();
+ await expect(panel).toContainText('Microsoft sign-in is enabled.');
+ await expect(panel.getByLabel('Active directory (tenant) ID')).toHaveValue(tenant);
+ const disable=panel.getByRole('button',{name:'Disable Microsoft sign-in'});
+ await disable.click();
+ const dialog=page.getByRole('dialog',{name:'Disable Microsoft sign-in?'});
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Cancel'}).press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect(disable).toBeFocused();
+ expect(mutations).toEqual(['draft','test','enable']);
+ await disable.press('Enter');
+ await dialog.getByRole('button',{name:'Disable Microsoft sign-in'}).click();
+ await expect(panel).toContainText('Microsoft sign-in is disabled.');
+ expect(mutations).toEqual(['draft','test','enable','disable']);
+});
+
+test('Installation-managed setup is read-only and unauthorized users see no settings',async({page,context})=>{
+ await fixture(page,{managed:true});
+ await page.goto('/#/settings/sso');
+ const main=page.getByRole('main');
+ await expect(main).toContainText('Microsoft sign-in is configured on the Beacon server and cannot be changed here.');
+ await expect(main.getByRole('button',{name:'Save draft'})).toHaveCount(0);
+ const viewer=await context.newPage();
+ await context.unrouteAll();
+ const mutations=await fixture(viewer,{operator:false});
+ await viewer.goto('/#/settings/sso');
+ await expect(viewer.getByRole('main')).toContainText('Your account does not have permission to manage single sign-on.');
+ await expect(viewer.getByRole('link',{name:'Single sign-on'})).toHaveCount(0);
+ expect(mutations).toEqual([]);
+});
+
+test('Legacy emergency Operator can manage SSO without access to account management',async({page})=>{
+ await fixture(page,{operator:false,ssoOperator:true});
+ await page.goto('/#/settings');
+ const main=page.getByRole('main');
+ await expect(main.getByRole('link',{name:'Users & roles'})).toHaveCount(0);
+ await main.getByRole('link',{name:'Single sign-on'}).press('Enter');
+ await expect(main.getByRole('button',{name:'Save draft'})).toBeVisible();
+ await expect(main.getByRole('link',{name:'Users & roles'})).toHaveCount(0);
+});
+
+test('Failed Microsoft callback explains how to return without activating',async({page})=>{
+ const mutations=await fixture(page);
+ await page.goto('/?entra-test=failed#/settings/sso');
+ const main=page.getByRole('main');
+ await expect(main.getByText('Microsoft test sign-in did not pass.')).toBeVisible();
+ await expect(main.getByRole('button',{name:'Close test tab'})).toBeVisible();
+ await expect(main.getByRole('button',{name:'Enable Microsoft sign-in'})).toHaveCount(0);
+ expect(mutations).toEqual([]);
+});
+
+test('Microsoft sign-in uses the trusted HTTPS origin supplied by the session',async({page})=>{
+ await page.route('/auth/session',route=>route.fulfill({json:{authenticated:false,auth_mode:'entra',local_available:true,
+  microsoft_login_url:'https://beacon.example.test:19443/auth/login'}}));
+ await page.goto('/');
+ await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Sign in with Microsoft'})).toHaveAttribute('href','https://beacon.example.test:19443/auth/login');
+});
+
+for(const width of [1512,390])test(`Unassigned Microsoft user gets role-specific recovery guidance at ${width}px`,async({page},testInfo)=>{
+ await page.setViewportSize({width,height:900});
+ const mutations=await fixture(page);
+ await page.goto('/?entra-test=missing-role#/settings/sso');
+ const main=page.getByRole('main');
+ await expect(main.getByText('Microsoft sign-in worked, but no Beacon role is assigned.')).toBeVisible();
+ await expect(main).toContainText('Assign Beacon.Viewer, Beacon.Technician or Beacon.Operator');
+ await expect(main.getByRole('button',{name:'Enable Microsoft sign-in'})).toHaveCount(0);
+ await expect(main.getByRole('button',{name:'Close test tab'})).toBeVisible();
+ await main.getByRole('button',{name:'Close test tab'}).focus();
+ await expect(main.getByRole('button',{name:'Close test tab'})).toBeFocused();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await main.screenshot({path:testInfo.outputPath('entra-missing-role.png'),animations:'disabled'});
+ expect(mutations).toEqual([]);
+});

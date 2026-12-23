@@ -1,0 +1,35 @@
+{
+  "document": {
+    "title": "Synthetic advisory example FG-IR-26-188",
+    "category": "Fortinet PSIRT Advisories",
+    "csaf_version": "2.0",
+    "publisher": {
+      "name": "Fortinet PSIRT",
+      "category": "vendor",
+      "namespace": "https://fortiguard.fortinet.com/psirt"
+    },
+    "tracking": {
+      "id": "FG-IR-26-188",
+      "current_release_date": "2026-11-18T00:00:00",
+      "initial_release_date": "2026-11-02T00:00:00",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2026-11-02T00:00:00",
+          "summary": "Synthetic revision entry"
+        }
+      ],
+      "status": "final",
+      "version": "0"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Fortinet PSIRT",
+        "branches": []
+      }
+    ]
+  }
+}

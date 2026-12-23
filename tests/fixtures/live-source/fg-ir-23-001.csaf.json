@@ -1,0 +1,954 @@
+{
+  "document": {
+    "title": "Synthetic advisory example FG-IR-23-001",
+    "category": "Fortinet PSIRT Advisories",
+    "csaf_version": "2.0",
+    "publisher": {
+      "name": "Fortinet PSIRT",
+      "category": "vendor",
+      "namespace": "https://fortiguard.fortinet.com/psirt"
+    },
+    "tracking": {
+      "id": "FG-IR-23-001",
+      "current_release_date": "2025-07-23T00:00:00",
+      "initial_release_date": "2023-03-07T00:00:00",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2023-03-07T00:00:00",
+          "summary": "Synthetic revision entry"
+        }
+      ],
+      "status": "final",
+      "version": "0"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Fortinet PSIRT",
+        "branches": [
+          {
+            "category": "product",
+            "name": "FortiAnalyzer",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiAnalyzer/7.2.0",
+                "product": {
+                  "product_id": "FortiAnalyzer 7.2.0",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=7.0.0|<=7.0.4",
+                "product": {
+                  "product_id": "FortiAnalyzer >=7.0.0|<=7.0.4",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=6.4.0|<=6.4.11",
+                "product": {
+                  "product_id": "FortiAnalyzer >=6.4.0|<=6.4.11",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=6.2.0|<=6.2.10",
+                "product": {
+                  "product_id": "FortiAnalyzer >=6.2.0|<=6.2.10",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=6.0.0|<=6.0.11",
+                "product": {
+                  "product_id": "FortiAnalyzer >=6.0.0|<=6.0.11",
+                  "name": "FortiAnalyzer"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiManager",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiManager/7.2.0",
+                "product": {
+                  "product_id": "FortiManager 7.2.0",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=7.0.0|<=7.0.4",
+                "product": {
+                  "product_id": "FortiManager >=7.0.0|<=7.0.4",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=6.4.0|<=6.4.11",
+                "product": {
+                  "product_id": "FortiManager >=6.4.0|<=6.4.11",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=6.2.0|<=6.2.10",
+                "product": {
+                  "product_id": "FortiManager >=6.2.0|<=6.2.10",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=6.0.0|<=6.0.11",
+                "product": {
+                  "product_id": "FortiManager >=6.0.0|<=6.0.11",
+                  "name": "FortiManager"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiOS",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/>=7.2.0|<=7.2.3",
+                "product": {
+                  "product_id": "FortiOS >=7.2.0|<=7.2.3",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/>=7.0.0|<=7.0.9",
+                "product": {
+                  "product_id": "FortiOS >=7.0.0|<=7.0.9",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/>=6.4.0|<=6.4.11",
+                "product": {
+                  "product_id": "FortiOS >=6.4.0|<=6.4.11",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/>=6.2.0|<=6.2.12",
+                "product": {
+                  "product_id": "FortiOS >=6.2.0|<=6.2.12",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/6.0 all versions (special note for fortios in additional note section)",
+                "product": {
+                  "product_id": "FortiOS 6.0 all versions (special note for fortios in additional note section)",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/5.6 all versions (special note for fortios in additional note section)",
+                "product": {
+                  "product_id": "FortiOS 5.6 all versions (special note for fortios in additional note section)",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/5.4 all versions (special note for fortios in additional note section)",
+                "product": {
+                  "product_id": "FortiOS 5.4 all versions (special note for fortios in additional note section)",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/5.2 all versions (special note for fortios in additional note section)",
+                "product": {
+                  "product_id": "FortiOS 5.2 all versions (special note for fortios in additional note section)",
+                  "name": "FortiOS"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS/5.0 all versions (special note for fortios in additional note section)",
+                "product": {
+                  "product_id": "FortiOS 5.0 all versions (special note for fortios in additional note section)",
+                  "name": "FortiOS"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiOS-6K7K",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/7.0.5",
+                "product": {
+                  "product_id": "FortiOS-6K7K 7.0.5",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/6.4.10",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.4.10",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/6.4.8",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.4.8",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/6.4.6",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.4.6",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/6.4.2",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.4.2",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS-6K7K/>=6.2.9|<=6.2.12",
+                "product": {
+                  "product_id": "FortiOS-6K7K >=6.2.9|<=6.2.12",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS-6K7K/>=6.2.6|<=6.2.7",
+                "product": {
+                  "product_id": "FortiOS-6K7K >=6.2.6|<=6.2.7",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "FortiOS-6K7K/6.2.4",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.2.4",
+                  "name": "FortiOS-6K7K"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiOS-6K7K/6.0 all versions",
+                "product": {
+                  "product_id": "FortiOS-6K7K 6.0 all versions",
+                  "name": "FortiOS-6K7K"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiProxy",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiProxy/>=7.2.0|<=7.2.2",
+                "product": {
+                  "product_id": "FortiProxy >=7.2.0|<=7.2.2",
+                  "name": "FortiProxy"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiProxy/>=7.0.0|<=7.0.8",
+                "product": {
+                  "product_id": "FortiProxy >=7.0.0|<=7.0.8",
+                  "name": "FortiProxy"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiProxy/2.0 all versions",
+                "product": {
+                  "product_id": "FortiProxy 2.0 all versions",
+                  "name": "FortiProxy"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiProxy/1.2 all versions",
+                "product": {
+                  "product_id": "FortiProxy 1.2 all versions",
+                  "name": "FortiProxy"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiProxy/1.1 all versions",
+                "product": {
+                  "product_id": "FortiProxy 1.1 all versions",
+                  "name": "FortiProxy"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiSwitch",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitch/ 7.4 all versions",
+                "product": {
+                  "product_id": "FortiSwitch/ 7.4 all versions",
+                  "name": "FortiSwitch"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitch/>=7.2.0|<=7.2.3",
+                "product": {
+                  "product_id": "FortiSwitch >=7.2.0|<=7.2.3",
+                  "name": "FortiSwitch"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitch/>=7.0.0|<=7.0.6",
+                "product": {
+                  "product_id": "FortiSwitch >=7.0.0|<=7.0.6",
+                  "name": "FortiSwitch"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitch/6.4 all versions",
+                "product": {
+                  "product_id": "FortiSwitch 6.4 all versions",
+                  "name": "FortiSwitch"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitch/ 6.2 all versions",
+                "product": {
+                  "product_id": "FortiSwitch/ 6.2 all versions",
+                  "name": "FortiSwitch"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiSwitchManager",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitchManager/>=7.2.0|<=7.2.1",
+                "product": {
+                  "product_id": "FortiSwitchManager >=7.2.0|<=7.2.1",
+                  "name": "FortiSwitchManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSwitchManager/>=7.0.0|<=7.0.1",
+                "product": {
+                  "product_id": "FortiSwitchManager >=7.0.0|<=7.0.1",
+                  "name": "FortiSwitchManager"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiWeb",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=7.2.0|<=7.2.1",
+                "product": {
+                  "product_id": "FortiWeb >=7.2.0|<=7.2.1",
+                  "name": "FortiWeb"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=7.0.0|<=7.0.6",
+                "product": {
+                  "product_id": "FortiWeb >=7.0.0|<=7.0.6",
+                  "name": "FortiWeb"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=6.4.0|<=6.4.2",
+                "product": {
+                  "product_id": "FortiWeb >=6.4.0|<=6.4.2",
+                  "name": "FortiWeb"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=6.3.0|<=6.3.22",
+                "product": {
+                  "product_id": "FortiWeb >=6.3.0|<=6.3.22",
+                  "name": "FortiWeb"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=6.2.0|<=6.2.7",
+                "product": {
+                  "product_id": "FortiWeb >=6.2.0|<=6.2.7",
+                  "name": "FortiWeb"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiWeb/>=6.1.0|<=6.1.3",
+                "product": {
+                  "product_id": "FortiWeb >=6.1.0|<=6.1.3",
+                  "name": "FortiWeb"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiAnalyzer - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiAnalyzer"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiAnalyzer 7.2.0",
+          "FortiAnalyzer >=7.0.0|<=7.0.4",
+          "FortiAnalyzer >=6.4.0|<=6.4.11",
+          "FortiAnalyzer >=6.2.0|<=6.2.10",
+          "FortiAnalyzer >=6.0.0|<=6.0.11"
+        ],
+        "known_not_affected": [
+          "FortiAnalyzer-7.2.1",
+          "FortiAnalyzer-7.0.5",
+          "FortiAnalyzer-6.4.12",
+          "FortiAnalyzer-6.2.11",
+          "FortiAnalyzer-6.0.12"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiAnalyzer 7.2: Upgrade to 7.2.1 or above\nFortiAnalyzer 7.0: Upgrade to 7.0.5 or above\nFortiAnalyzer 6.4: Upgrade to 6.4.12 or above\nFortiAnalyzer 6.2: Upgrade to 6.2.11 or above\nFortiAnalyzer 6.0: Upgrade to 6.0.12 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiAnalyzer"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiManager - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiManager"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiManager 7.2.0",
+          "FortiManager >=7.0.0|<=7.0.4",
+          "FortiManager >=6.4.0|<=6.4.11",
+          "FortiManager >=6.2.0|<=6.2.10",
+          "FortiManager >=6.0.0|<=6.0.11"
+        ],
+        "known_not_affected": [
+          "FortiManager-7.2.1",
+          "FortiManager-7.0.5",
+          "FortiManager-6.4.12",
+          "FortiManager-6.2.11",
+          "FortiManager-6.0.12"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiManager 7.2: Upgrade to 7.2.1 or above\nFortiManager 7.0: Upgrade to 7.0.5 or above\nFortiManager 6.4: Upgrade to 6.4.12 or above\nFortiManager 6.2: Upgrade to 6.2.11 or above\nFortiManager 6.0: Upgrade to 6.0.12 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiManager"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiOS - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiOS"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiOS >=7.2.0|<=7.2.3",
+          "FortiOS >=7.0.0|<=7.0.9",
+          "FortiOS >=6.4.0|<=6.4.11",
+          "FortiOS >=6.2.0|<=6.2.12",
+          "FortiOS 6.0 all versions (special note for fortios in additional note section)",
+          "FortiOS 5.6 all versions (special note for fortios in additional note section)",
+          "FortiOS 5.4 all versions (special note for fortios in additional note section)",
+          "FortiOS 5.2 all versions (special note for fortios in additional note section)",
+          "FortiOS 5.0 all versions (special note for fortios in additional note section)"
+        ],
+        "known_not_affected": [
+          "FortiOS-7.2.4",
+          "FortiOS-7.0.10",
+          "FortiOS-6.4.12",
+          "FortiOS-6.2.13"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiOS 7.2: Upgrade to 7.2.4 or above\nFortiOS 7.0: Upgrade to 7.0.10 or above\nFortiOS 6.4: Upgrade to 6.4.12 or above\nFortiOS 6.2: Upgrade to 6.2.13 or above\nFortiOS 6.0: Migrate to a fixed release\nFortiOS 5.6: Migrate to a fixed release\nFortiOS 5.4: Migrate to a fixed release\nFortiOS 5.2: Migrate to a fixed release\nFortiOS 5.0: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiOS"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiOS-6K7K - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiOS-6K7K"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiOS-6K7K 7.0.5",
+          "FortiOS-6K7K 6.4.10",
+          "FortiOS-6K7K 6.4.8",
+          "FortiOS-6K7K 6.4.6",
+          "FortiOS-6K7K 6.4.2",
+          "FortiOS-6K7K >=6.2.9|<=6.2.12",
+          "FortiOS-6K7K >=6.2.6|<=6.2.7",
+          "FortiOS-6K7K 6.2.4",
+          "FortiOS-6K7K 6.0 all versions"
+        ],
+        "known_not_affected": [
+          "FortiOS-6K7K-7.0.10",
+          "FortiOS-6K7K-6.4.12",
+          "FortiOS-6K7K-6.4.12",
+          "FortiOS-6K7K-6.4.12",
+          "FortiOS-6K7K-6.4.12",
+          "FortiOS-6K7K-6.2.13",
+          "FortiOS-6K7K-6.2.13",
+          "FortiOS-6K7K-6.2.13"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiOS-6K7K 7.0: Upgrade to 7.0.10 or above\nFortiOS-6K7K 6.4: Upgrade to 6.4.12 or above\nFortiOS-6K7K 6.4: Upgrade to 6.4.12 or above\nFortiOS-6K7K 6.4: Upgrade to 6.4.12 or above\nFortiOS-6K7K 6.4: Upgrade to 6.4.12 or above\nFortiOS-6K7K 6.2: Upgrade to 6.2.13 or above\nFortiOS-6K7K 6.2: Upgrade to 6.2.13 or above\nFortiOS-6K7K 6.2: Upgrade to 6.2.13 or above\nFortiOS-6K7K 6.0: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiOS-6K7K"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiProxy - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiProxy"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiProxy >=7.2.0|<=7.2.2",
+          "FortiProxy >=7.0.0|<=7.0.8",
+          "FortiProxy 2.0 all versions",
+          "FortiProxy 1.2 all versions",
+          "FortiProxy 1.1 all versions"
+        ],
+        "known_not_affected": [
+          "FortiProxy-7.2.3",
+          "FortiProxy-7.0.9"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiProxy 7.2: Upgrade to 7.2.3 or above\nFortiProxy 7.0: Upgrade to 7.0.9 or above\nFortiProxy 2.0: Migrate to a fixed release\nFortiProxy 1.2: Migrate to a fixed release\nFortiProxy 1.1: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiProxy"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiSwitchManager - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiSwitchManager"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiSwitchManager >=7.2.0|<=7.2.1",
+          "FortiSwitchManager >=7.0.0|<=7.0.1"
+        ],
+        "known_not_affected": [
+          "FortiSwitchManager-7.2.2",
+          "FortiSwitchManager-7.0.2"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiSwitchManager 7.2: Upgrade to 7.2.2 or above\nFortiSwitchManager 7.0: Upgrade to 7.0.2 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiSwitchManager"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2023-25610",
+      "cwe": {
+        "id": "CWE-124",
+        "name": "Buffer Underwrite ('Buffer Underflow')"
+      },
+      "title": "FortiWeb - CRITICAL - FG-IR-23-001",
+      "scores": [
+        {
+          "products": [
+            "FortiWeb"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 9.3,
+            "baseSeverity": "CRITICAL",
+            "temporalScore": 9.3,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:U/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic summary of software applicability for parser testing."
+        },
+        {
+          "category": "general",
+          "title": "Additional info",
+          "text": "Synthetic supplemental note for parser testing."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiWeb >=7.2.0|<=7.2.1",
+          "FortiWeb >=7.0.0|<=7.0.6",
+          "FortiWeb >=6.4.0|<=6.4.2",
+          "FortiWeb >=6.3.0|<=6.3.22",
+          "FortiWeb >=6.2.0|<=6.2.7",
+          "FortiWeb >=6.1.0|<=6.1.3"
+        ],
+        "known_not_affected": [
+          "FortiWeb-7.2.2",
+          "FortiWeb-7.0.7",
+          "FortiWeb-6.4.3",
+          "FortiWeb-6.3.23",
+          "FortiWeb-6.2.8",
+          "FortiWeb-6.1.4"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Execute unauthorized code or commands"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiWeb 7.2: Upgrade to 7.2.2 or above\nFortiWeb 7.0: Upgrade to 7.0.7 or above\nFortiWeb 6.4: Upgrade to 6.4.3 or above\nFortiWeb 6.3: Upgrade to 6.3.23 or above\nFortiWeb 6.2: Upgrade to 6.2.8 or above\nFortiWeb 6.1: Upgrade to 6.1.4 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiWeb"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-23-001",
+          "summary": "Synthetic reference text for testing selected vulnerability evidence."
+        }
+      ]
+    }
+  ]
+}

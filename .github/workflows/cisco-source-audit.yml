@@ -1,0 +1,52 @@
+name: Cisco public source audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Public source sample
+        type: choice
+        options:
+          - general
+          - meraki
+          - firewall-ios
+        default: general
+      offset:
+        description: Per-group offset for firewall-ios only
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify bounded public CSAF sample
+        env:
+          AUDIT_SCOPE: ${{ inputs.scope }}
+          AUDIT_OFFSET: ${{ inputs.offset }}
+        run: |
+          if [ "$AUDIT_SCOPE" = meraki ]; then
+            python -m tools.audit_cisco_sources "${RUNNER_TEMP}/cisco-source-audit" --meraki
+          elif [ "$AUDIT_SCOPE" = firewall-ios ]; then
+            python -m tools.audit_cisco_sources "${RUNNER_TEMP}/cisco-source-audit" --cisco-coverage --offset "${AUDIT_OFFSET:-0}"
+          else
+            python -m tools.audit_cisco_sources "${RUNNER_TEMP}/cisco-source-audit"
+          fi
+      - name: Retain public source evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: cisco-source-audit
+          path: ${{ runner.temp }}/cisco-source-audit/
+          retention-days: 7
+          if-no-files-found: warn

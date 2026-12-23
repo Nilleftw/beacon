@@ -1,0 +1,483 @@
+"""Configure and run one service in a dedicated Beacon Compose database."""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import os
+import re
+import secrets
+import ssl
+import subprocess
+import sys
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import psycopg
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from psycopg import sql
+from sqlalchemy import create_engine
+
+from fortiwatch.local_auth import hash_password
+from fortiwatch.production_guard import verify_production_database
+
+TLS = Path("/run/fortiwatch/tls")
+SOURCE_DIR = "/var/lib/fortiwatch/sources"
+ENTRA_SECRET = Path("/app/fortiwatch-secrets/entra-client")
+DB_NAME = "fortiwatch"
+OWNER = "fortiwatch_owner"
+APP = "fortiwatch_app"
+SOURCE = "fortiwatch_ingest"
+SMTP = "fortiwatch_smtp"
+SMTP_GRANTS = ("USAGE ON SCHEMA public", "SELECT, INSERT, UPDATE ON smtp_test_outbox")
+RECOVERY_MAIL = "fortiwatch_recovery_mail"
+RECOVERY_CLEANUP = "fortiwatch_recovery_cleanup"
+RECOVERY_MAIL_GRANTS = (
+    "EXECUTE ON FUNCTION public.claim_account_security_notice()",
+    "USAGE ON SCHEMA public",
+    "EXECUTE ON FUNCTION public.claim_local_reset_mail(text)",
+    "EXECUTE ON FUNCTION public.finish_local_reset_mail(uuid,text,text)",
+    "EXECUTE ON FUNCTION public.claim_local_enrollment_mail(text)",
+    "EXECUTE ON FUNCTION public.finish_local_enrollment_mail(uuid,text,text)",
+    "EXECUTE ON FUNCTION public.resolve_local_reset_intake()",
+    "EXECUTE ON FUNCTION public.signal_local_recovery_worker(text)",
+    "EXECUTE ON FUNCTION public.claim_bootstrap_enrollment_mail(text)",
+    "EXECUTE ON FUNCTION public.finish_bootstrap_enrollment_mail(uuid,text,text)",
+    "EXECUTE ON FUNCTION public.resolve_bootstrap_reset_intake()",
+    "EXECUTE ON FUNCTION public.claim_bootstrap_reset_mail(text)",
+    "EXECUTE ON FUNCTION public.finish_bootstrap_reset_mail(uuid,text,text)",
+    "EXECUTE ON FUNCTION public.signal_bootstrap_recovery_worker(text)",
+)
+RECOVERY_CLEANUP_GRANTS = (
+    "EXECUTE ON FUNCTION public.prune_account_security_notices()",
+    "USAGE ON SCHEMA public", "EXECUTE ON FUNCTION public.prune_local_recovery()",
+    "EXECUTE ON FUNCTION public.prune_local_recovery_intake()",
+    "EXECUTE ON FUNCTION public.cleanup_bootstrap_recovery()",
+    "EXECUTE ON FUNCTION public.prune_bootstrap_reset_mail()",
+)
+RECOVERY_APP_GRANTS = (
+    "SELECT, INSERT, UPDATE ON local_recovery_rate_windows",
+    "INSERT ON local_reset_intake",
+    "SELECT, INSERT, UPDATE ON local_enrollment_mail_jobs",
+    "SELECT, INSERT, UPDATE ON local_recovery_addresses",
+    "SELECT, INSERT, UPDATE, DELETE ON local_recovery_challenges",
+    "EXECUTE ON FUNCTION public.local_recovery_worker_ready(text)",
+    "EXECUTE ON FUNCTION public.bootstrap_recovery_worker_ready(text)",
+    "EXECUTE ON FUNCTION public.submit_bootstrap_reset_intake(uuid,text,uuid,uuid,text,text,text)",
+    "EXECUTE ON FUNCTION public.queue_bootstrap_enrollment(uuid,uuid,text,text,text,text,text,text,uuid)",
+    "EXECUTE ON FUNCTION public.confirm_bootstrap_recovery_email(uuid,uuid,text,text,text,text,text)",
+    "EXECUTE ON FUNCTION public.probe_bootstrap_recovery_reset(uuid,uuid,text,text,text,text)",
+    "EXECUTE ON FUNCTION public.redeem_bootstrap_recovery_reset(uuid,uuid,text,text,text,text,text,text)",
+)
+LOCK = 1198874301
+
+APP_GRANTS = (
+    "USAGE ON SCHEMA public",
+    "SELECT ON tenants, principal_grants, msp_grants, sites, assets, alembic_version",
+    "SELECT, INSERT, DELETE ON team_registry",
+    "UPDATE (name) ON team_registry",
+    "SELECT, INSERT, UPDATE, DELETE ON user_team_memberships",
+    "SELECT ON bootstrap_local_credential, local_recovery_addresses",
+    "EXECUTE ON FUNCTION public.change_operator_password(uuid,uuid,text,text,text,text,text,text,text)",
+    "EXECUTE ON FUNCTION public.lock_operator_login_credential(uuid,uuid,text,text,text,text)",
+    "EXECUTE ON FUNCTION public.request_smtp_test(uuid,text)",
+    "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
+    "SELECT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
+    " fortinet_rating_evidence, ingestion_runs, kev_snapshots, kev_entries, epss_snapshots, epss_scores",
+    "SELECT ON findings, evaluation_history, audit_events, asset_observations",
+    "INSERT ON sites, assets, evaluation_history, audit_events, asset_observations",
+    "SELECT, INSERT ON workflow_events, finding_assignment_events, managed_local_roles",
+    "SELECT, INSERT, UPDATE ON entra_assignment_profiles",
+    "SELECT, INSERT, UPDATE ON findings, notification_outbox, evaluation_jobs, local_login_attempts, "
+    "local_login_rate_windows,"
+    " managed_local_accounts",
+    "SELECT, INSERT, UPDATE, DELETE ON auth_sessions, device_models, device_model_names",
+    "UPDATE ON assets",
+    "UPDATE (name, retired_at, site_code) ON sites",
+    "UPDATE (name, customer_code, cmdb_id, responsible_team, retired_at, deleted_at) ON tenants",
+    "INSERT (id, name, customer_code, cmdb_id) ON tenants",
+    "DELETE ON sites, assets",
+)
+SOURCE_GRANTS = (
+    "USAGE ON SCHEMA public",
+    "SELECT, INSERT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
+    " fortinet_rating_evidence, kev_snapshots, kev_entries",
+    "SELECT, INSERT, UPDATE ON ingestion_runs",
+)
+SOURCE_COMMANDS = {
+    "fortinet": ("tools.run_fortinet_source_worker", "FORTIWATCH_ENABLE_SOURCE_WORKER"),
+    "fortinet-history": ("tools.run_fortinet_history_worker", "FORTIWATCH_ENABLE_HISTORY_WORKER"),
+    "cisco": ("tools.run_cisco_source_worker", "FORTIWATCH_ENABLE_CISCO_WORKER"),
+    "kev": ("tools.run_kev_source_worker", "FORTIWATCH_ENABLE_KEV_WORKER"),
+}
+
+
+def secret(key: str) -> str:
+    value = os.environ.get(key, "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", value):
+        raise ValueError(f"{key} must be a generated URL-safe secret")
+    return value
+
+
+def db_url(role: str, password: str, *, driver: bool = True) -> str:
+    scheme = "postgresql+psycopg" if driver else "postgresql"
+    return f"{scheme}://{role}:{password}@db:5432/{DB_NAME}"
+
+
+def bind_address() -> ipaddress.IPv4Address:
+    address = ipaddress.IPv4Address(os.environ.get("FW_BIND_ADDRESS", "127.0.0.1"))
+    if address != ipaddress.IPv4Address("127.0.0.1") and not any(
+        address in ipaddress.IPv4Network(network)
+        for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    ):
+        raise ValueError("FW_BIND_ADDRESS must be loopback or a private LAN IPv4 address")
+    return address
+
+
+def initialize_tls() -> None:
+    key_path, cert_path = TLS / "server.key", TLS / "server.crt"
+    if key_path.exists() != cert_path.exists():
+        raise ValueError("Incomplete TLS volume; restore the key and certificate before starting")
+    address = bind_address()
+    addresses = {address, ipaddress.IPv4Address("127.0.0.1")}
+    if key_path.exists():
+        certificate = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        try:
+            names = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        except x509.ExtensionNotFound as exc:
+            raise ValueError("Existing TLS certificate is missing IP identities") from exc
+        if not addresses.issubset(names.value.get_values_for_type(x509.IPAddress)):
+            raise ValueError("Existing TLS certificate does not cover the configured address")
+        return
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(address))])
+    now = datetime.now(UTC)
+    identities = x509.SubjectAlternativeName([x509.IPAddress(value) for value in sorted(addresses)])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=365))
+            .add_extension(identities, critical=False)
+            .sign(key, hashes.SHA256()))
+    fd = os.open(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                       serialization.NoEncryption()))
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def provision_role(conn: psycopg.Connection, name: str, password: str, grants: tuple[str, ...]) -> None:
+    role = conn.execute(
+        "SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin,"
+        " EXISTS (SELECT 1 FROM pg_auth_members WHERE member = pg_roles.oid)"
+        " FROM pg_roles WHERE rolname = %s", (name,),
+    ).fetchone()
+    if role is None:
+        conn.execute(sql.SQL("CREATE ROLE {} LOGIN NOINHERIT PASSWORD {}").format(
+            sql.Identifier(name), sql.Literal(password)))
+    elif role != (False, False, False, False, False, True, False):
+        raise RuntimeError(f"Existing role {name} has unexpected privileges")
+    # Keep configured credentials stable; do not silently rotate a running install's passwords.
+    for grant in grants:
+        conn.execute(sql.SQL("GRANT " + grant + " TO {}").format(sql.Identifier(name)))
+
+
+def provision_recovery_roles(conn: psycopg.Connection, reserved: set[str]) -> None:
+    specs = (
+        (RECOVERY_MAIL, "FW_RECOVERY_MAIL_DB_PASSWORD", RECOVERY_MAIL_GRANTS),
+        (RECOVERY_CLEANUP, "FW_RECOVERY_CLEANUP_DB_PASSWORD", RECOVERY_CLEANUP_GRANTS),
+    )
+    configured = [spec for spec in specs if os.environ.get(spec[1])]
+    if not configured:
+        return
+    if len(configured) != len(specs):
+        raise ValueError("Configure both recovery delivery and cleanup database credentials")
+    for role, setting, grants in configured:
+        password = secret(setting)
+        if password in reserved:
+            raise ValueError("Use separate recovery service database credentials")
+        reserved.add(password)
+        provision_role(conn, role, password, grants)
+        unsafe = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','f') "
+            "AND has_table_privilege(%s, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) "
+            "OR has_schema_privilege(%s, 'public', 'CREATE')",
+            (role, role),
+        ).fetchone()
+        if unsafe != (False,):
+            raise RuntimeError("Recovery service has unexpected database access")
+
+
+def auth_mode() -> str:
+    mode = os.environ.get("FW_AUTH_MODE", "local")
+    if mode not in {"local", "oidc"}:
+        raise ValueError("FW_AUTH_MODE must be local or oidc")
+    return mode
+
+
+def entra_test_viewer(tenant: UUID, operator: UUID, evaluator: UUID) -> UUID | None:
+    if auth_mode() == "local":
+        return None
+    viewer = UUID(os.environ["FW_ENTRA_TEST_VIEWER_ID"])
+    if viewer in {tenant, operator, evaluator, UUID(int=0)}:
+        raise ValueError("Entra test viewer must be a distinct Entra user object ID")
+    return viewer
+
+
+def web_auth_env(port: int) -> dict[str, str]:
+    mode = auth_mode()
+    operator = {
+        "FORTIWATCH_LOCAL_USERNAME": os.environ.get("FW_OPERATOR_NAME", "operator"),
+        "FORTIWATCH_LOCAL_PASSWORD_HASH": os.environ["FW_OPERATOR_HASH"],
+        "FORTIWATCH_BOOTSTRAP_DATABASE_CREDENTIAL": os.environ.get("FW_BOOTSTRAP_DATABASE_CREDENTIAL", "0"),
+        "FORTIWATCH_LOCAL_PRINCIPAL_ID": os.environ["FW_OPERATOR_ID"],
+        "FORTIWATCH_LOCAL_CUSTOMER_TENANT_ID": os.environ["FW_TENANT_ID"],
+    }
+    if mode == "local":
+        return {
+            "FORTIWATCH_AUTH_MODE": "local",
+            "FORTIWATCH_PUBLIC_ORIGIN": f"https://{bind_address()}:{port}",
+            **operator,
+        }
+    with ENTRA_SECRET.open("rb") as stream:
+        raw = stream.read(4099)
+    credential = raw.decode("utf-8").rstrip("\r\n")
+    if len(raw) > 4098 or not 32 <= len(credential) <= 4096 or "\n" in credential or "\r" in credential:
+        raise ValueError("Invalid Entra client secret file")
+    return {
+        **operator,
+        "FORTIWATCH_AUTH_MODE": "oidc",
+        "FORTIWATCH_ENTRA_VIEWER_ID": os.environ["FW_ENTRA_TEST_VIEWER_ID"],
+        "FORTIWATCH_PUBLIC_ORIGIN": os.environ["FW_ENTRA_PUBLIC_ORIGIN"],
+        "FORTIWATCH_ENTRA_TENANT_ID": str(UUID(os.environ["FW_ENTRA_TENANT_ID"])),
+        "FORTIWATCH_ENTRA_CLIENT_ID": str(UUID(os.environ["FW_ENTRA_CLIENT_ID"])),
+        "FORTIWATCH_ENTRA_CLIENT_SECRET": credential,
+        "FORTIWATCH_ENTRA_DEFAULT_WORKSPACE_ID": str(UUID(os.environ["FW_TENANT_ID"])),
+    }
+
+
+def setup() -> None:
+    owner_password, app_password, source_password = (
+        secret("FW_OWNER_DB_PASSWORD"), secret("FW_APP_DB_PASSWORD"), secret("FW_SOURCE_DB_PASSWORD"),
+    )
+    if len({owner_password, app_password, source_password}) != 3:
+        raise ValueError("Use separate credentials for owner, app and ingestion")
+    tenant, operator, evaluator = (UUID(os.environ[key]) for key in ("FW_TENANT_ID", "FW_OPERATOR_ID",
+                                                                     "FW_EVALUATOR_ID"))
+    if len({tenant, operator, evaluator, UUID(int=0)}) != 4:
+        raise ValueError("Installation identities must be distinct, nonzero UUIDs")
+    viewer = entra_test_viewer(tenant, operator, evaluator)
+    with psycopg.connect(db_url(OWNER, owner_password, driver=False), autocommit=True) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK,))
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True,
+                       env={**os.environ, "FORTIWATCH_DATABASE_URL": db_url(OWNER, owner_password)})
+        with conn.transaction():
+            provision_role(conn, APP, app_password, APP_GRANTS)
+            recovery_mode = os.environ.get("FW_LOCAL_RECOVERY_ENABLED", "0")
+            recovery_credentials = all(os.environ.get(key) for key in
+                                       ("FW_RECOVERY_MAIL_DB_PASSWORD", "FW_RECOVERY_CLEANUP_DB_PASSWORD"))
+            if recovery_mode == "1" and not recovery_credentials:
+                raise ValueError("Recovery HTTP requires the isolated delivery and cleanup roles")
+            if recovery_mode in {"auto", "1"} and recovery_credentials:
+                provision_role(conn, APP, app_password, RECOVERY_APP_GRANTS)
+            provision_role(conn, SOURCE, source_password, SOURCE_GRANTS)
+            if os.environ.get("FW_SMTP_DB_PASSWORD"):
+                smtp_password = secret("FW_SMTP_DB_PASSWORD")
+                if smtp_password in {owner_password, app_password, source_password}:
+                    raise ValueError("Use a separate SMTP queue database credential")
+                provision_role(conn, SMTP, smtp_password, SMTP_GRANTS)
+                unsafe_smtp = conn.execute(
+                    "SELECT EXISTS(SELECT 1 FROM pg_tables WHERE schemaname = 'public' "
+                    "AND tablename <> 'smtp_test_outbox' AND "
+                    "has_table_privilege(%s, format('%%I.%%I', schemaname, tablename), "
+                    "'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) "
+                    "OR has_schema_privilege(%s, 'public', 'CREATE')",
+                    (SMTP, SMTP),
+                ).fetchone()
+                if unsafe_smtp != (False,):
+                    raise RuntimeError("SMTP worker has unexpected database access")
+            provision_recovery_roles(conn, {
+                owner_password, app_password, source_password, os.environ.get("FW_SMTP_DB_PASSWORD", ""),
+            })
+            installed = conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM tenants),"
+                " EXISTS(SELECT 1 FROM msp_grants WHERE principal_id = %s AND role = 'admin'),"
+                " EXISTS(SELECT 1 FROM msp_grants WHERE principal_id = %s AND role = 'analyst')",
+                (operator, evaluator),
+            ).fetchone()
+            if installed == (False, False, False):
+                conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
+                             (tenant, "Beacon workspace"))
+                for principal, role in ((operator, "admin"), (evaluator, "analyst")):
+                    conn.execute(
+                        "INSERT INTO principal_grants (tenant_id, principal_id, role) VALUES (%s, %s, %s)",
+                        (tenant, principal, role),
+                    )
+                    conn.execute("INSERT INTO msp_grants (principal_id, role) VALUES (%s, %s)",
+                                 (principal, role))
+                if "FW_SEED_HASH" in os.environ or "FW_INITIAL_KEY" in os.environ:
+                    if "FW_INITIAL_KEY" in os.environ:
+                        from tools.initial_password import derive_password
+
+                        nonce = secrets.token_bytes(32)
+                        conn.execute("INSERT INTO public.bootstrap_password_nonce (nonce) VALUES (%s)",
+                                     (nonce,))
+                        seed = hash_password(derive_password(secret("FW_INITIAL_KEY"), nonce))
+                    else:
+                        seed = os.environ["FW_SEED_HASH"]
+                    conn.execute(
+                        "INSERT INTO public.bootstrap_local_credential "
+                        "(singleton,principal_id,workspace_id,username,auth_mode,state,password_hash,"
+                        "tombstone_hash,activated_at,initial_hash,initial_expires_at) "
+                        "VALUES (true,%s,%s,'operator',%s,'ACTIVE',%s,%s,clock_timestamp(),%s,"
+                        "CASE WHEN %s THEN clock_timestamp() + interval '1 hour' END)",
+                        (operator, tenant, "hybrid" if viewer else "local", seed,
+                         os.environ["FW_OPERATOR_HASH"], seed if "FW_INITIAL_KEY" in os.environ else None,
+                         "FW_INITIAL_KEY" in os.environ),
+                    )
+                if viewer is not None:
+                    conn.execute(
+                        "INSERT INTO principal_grants (tenant_id, principal_id, role) "
+                        "VALUES (%s, %s, 'viewer')",
+                        (tenant, viewer),
+                    )
+            elif installed != (True, True, True) or not conn.execute(
+                "SELECT 1 FROM principal_grants WHERE tenant_id = %s AND principal_id = %s "
+                "AND role = 'admin'",
+                (tenant, operator),
+            ).fetchone():
+                raise RuntimeError("Configuration does not match the database; no accounts changed")
+            elif viewer is not None and not conn.execute(
+                "SELECT 1 FROM principal_grants WHERE tenant_id = %s AND principal_id = %s "
+                "AND role = 'viewer' AND NOT EXISTS (SELECT 1 FROM msp_grants WHERE principal_id = %s)",
+                (tenant, viewer, viewer),
+            ).fetchone():
+                raise RuntimeError("Entra test setup requires a fresh stack or a pre-existing Viewer grant")
+            if digest := os.environ.get("FW_CHANGE_DIGEST"):
+                conn.execute(
+                    "UPDATE public.bootstrap_local_credential SET change_key_digest=decode(%s,'hex') "
+                    "WHERE principal_id=%s AND workspace_id=%s AND state='ACTIVE' "
+                    "AND change_key_digest IS NULL", (digest, operator, tenant),
+                )
+        engine = create_engine(db_url(APP, app_password))
+        try:
+            verify_production_database(engine, manage_local_accounts=True)
+        finally:
+            engine.dispose()
+        with psycopg.connect(db_url(SOURCE, source_password, driver=False)) as source:
+            unsafe = source.execute(
+                "SELECT has_table_privilege(current_user, 'public.assets', 'SELECT,INSERT,UPDATE,DELETE')"
+                " OR has_table_privilege(current_user, 'public.msp_grants', 'SELECT,INSERT,UPDATE,DELETE')"
+            ).fetchone()
+            if unsafe != (False,):
+                raise RuntimeError("Source worker has access to tenant tables")
+    initialize_tls()
+    print("Database migration and service accounts verified.")
+
+
+def exec_python(module: str, *args: str, env: dict[str, str]) -> None:
+    os.execve(sys.executable, [sys.executable, "-m", module, *args], {**os.environ, **env})
+
+
+def web() -> None:
+    port = int(os.environ.get("FW_HTTPS_PORT", "8443"))
+    if not 1024 <= port <= 65535:
+        raise ValueError("FW_HTTPS_PORT must be 1024–65535")
+    auth = web_auth_env(port)
+    recovery = os.environ.get("FW_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
+    redact_access = (auth["FORTIWATCH_AUTH_MODE"] == "oidc" or recovery
+                     or os.environ.get("FW_ENTRA_SETTINGS_DIR"))
+    logging = ("--no-access-log",) if redact_access else ()
+    exec_python("uvicorn", "fortiwatch.web_app:create_app", "--factory", "--host", "0.0.0.0",
+                "--port", "8443", "--ssl-keyfile", str(TLS / "server.key"),
+                "--ssl-certfile", str(TLS / "server.crt"), "--no-proxy-headers", *logging, env={
+                    "FORTIWATCH_ENV": "production",
+                    "FORTIWATCH_WEB_VARIANT": "web",
+                    "FORTIWATCH_ENABLE_PRODUCTION_API": "1",
+                    # This launcher disables Uvicorn proxy headers; the recovery limiter uses its socket peer.
+                    "FORTIWATCH_RECOVERY_SOCKET_PEER": "1",
+                    "FORTIWATCH_DATABASE_URL": db_url(APP, secret("FW_APP_DB_PASSWORD")),
+                    "FORTIWATCH_SESSION_KEY": secret("FW_SESSION_KEY"),
+                    **auth,
+                })
+
+
+def evaluator(module: str = "tools.run_prod_worker") -> None:
+    exec_python(module, env={
+        "FORTIWATCH_ENV": "production",
+        "FORTIWATCH_ENABLE_PRODUCTION_WORKER": "1",
+        "FORTIWATCH_DATABASE_URL": db_url(APP, secret("FW_APP_DB_PASSWORD")),
+        "FORTIWATCH_WORKER_TENANT_ID": os.environ["FW_TENANT_ID"],
+        "FORTIWATCH_WORKER_PRINCIPAL_ID": os.environ["FW_EVALUATOR_ID"],
+        "FORTIWATCH_WORKER_ALL_AUTHORIZED_CUSTOMERS": "1",
+    })
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    services = ("configure", "setup", "web", "evaluator", "health", *SOURCE_COMMANDS)
+    services += ("checker-plan", "checker", "checker-status")
+    parser.add_argument("service", choices=services)
+    service = parser.parse_args().service
+    if service == "configure":
+        password = sys.stdin.readline(1026).rstrip("\n")
+        for key in (
+            "FW_OWNER_DB_PASSWORD", "FW_APP_DB_PASSWORD", "FW_SOURCE_DB_PASSWORD",
+            "FW_SMTP_DB_PASSWORD", "FW_RECOVERY_MAIL_DB_PASSWORD",
+            "FW_RECOVERY_CLEANUP_DB_PASSWORD", "FW_SESSION_KEY",
+        ):
+            print(f"{key}={secrets.token_urlsafe(48)}")
+        for key in ("FW_TENANT_ID", "FW_OPERATOR_ID", "FW_EVALUATOR_ID"):
+            print(f"{key}={uuid4()}")
+        print(f"FW_OPERATOR_HASH='{hash_password(password)}'")
+    elif service == "setup":
+        setup()
+    elif service == "web":
+        web()
+    elif service == "evaluator":
+        evaluator()
+    elif service == "checker-plan":
+        evaluator("tools.compose_checker")
+    elif service in ("checker", "checker-status"):
+        exec_python("tools.compose_checker", service, env={})
+    elif service == "health":
+        context = ssl.create_default_context(cafile=str(TLS / "server.crt"))
+        with urllib.request.urlopen("https://127.0.0.1:8443/health/ready", context=context, timeout=2):
+            pass
+    else:
+        module, flag = SOURCE_COMMANDS[service]
+        archive = SOURCE_DIR
+        options: tuple[str, ...] = ()
+        if service == "cisco":
+            options = ("--supported-families", "--include-history")
+        elif service == "fortinet-history":
+            enabled = os.environ.get("FW_FORTINET_HISTORY_ENABLED", "0")
+            if enabled not in {"0", "1"}:
+                raise ValueError("FW_FORTINET_HISTORY_ENABLED must be 0 or 1")
+            if enabled == "0":
+                print("Fortinet historical sync is disabled.")
+                return
+            archive += "/fortinet-history"
+            options = ("--limit", "20", "--interval-seconds", "180", "--refresh-seconds", "604800")
+        exec_python(module, archive, *options, env={
+            flag: "1",
+            "FORTIWATCH_DATABASE_URL": db_url(SOURCE, secret("FW_SOURCE_DB_PASSWORD")),
+        })
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError, psycopg.Error) as exc:
+        # Connection errors may include installation details; do not echo raw exceptions.
+        if isinstance(exc, (ValueError, KeyError, RuntimeError)):
+            print(str(exc), file=sys.stderr)
+        else:
+            print(f"Compose service failed: {type(exc).__name__}", file=sys.stderr)
+        raise SystemExit(1) from None

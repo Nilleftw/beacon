@@ -1,0 +1,201 @@
+{
+  "document": {
+    "csaf_version": "2.0",
+    "tracking": {
+      "id": "cisco-sa-synthetic-ms-hardening",
+      "status": "final"
+    },
+    "title": "Synthetic MS advisory",
+    "notes": [
+      {},
+      {
+        "title": "Vulnerable Products",
+        "text": "Synthetic Meraki MS Series Switches regardless of device configuration"
+      },
+      {},
+      {},
+      {},
+      {
+        "title": "Fixed Software",
+        "text": "Synthetic Cisco Meraki MS Series Switch Software Release First Fixed Release 17.2 18.1.9 18.1 18.1.9"
+      }
+    ]
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "name": "Cisco",
+        "category": "vendor",
+        "branches": [
+          {
+            "name": "Cisco Meraki MR Wireless Access Points Software",
+            "category": "product_family",
+            "product": {
+              "name": "Cisco Meraki MR Wireless Access Points Software ",
+              "product_id": "CSAFPID-204723"
+            }
+          },
+          {
+            "name": "Cisco Meraki MX Firmware",
+            "category": "product_family",
+            "product": {
+              "name": "Cisco Meraki MX Firmware ",
+              "product_id": "CSAFPID-204724"
+            }
+          },
+          {
+            "name": "Cisco Meraki MV Firmware",
+            "category": "product_family",
+            "product": {
+              "name": "Cisco Meraki MV Firmware ",
+              "product_id": "CSAFPID-305284"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-76463",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76464",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724",
+          "CSAFPID-204723"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76467",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76468",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76469",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76470",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-76472",
+      "product_status": {
+        "known_affected": [
+          "CSAFPID-305284",
+          "CSAFPID-204724"
+        ]
+      },
+      "scores": [
+        {
+          "products": [
+            "CSAFPID-204723"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseSeverity": "CRITICAL"
+          }
+        }
+      ]
+    }
+  ]
+}

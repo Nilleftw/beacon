@@ -1,0 +1,538 @@
+{
+  "document": {
+    "title": "Synthetic RADIUS certificate validation example",
+    "category": "Fortinet PSIRT Advisories",
+    "csaf_version": "2.0",
+    "publisher": {
+      "name": "Fortinet PSIRT",
+      "category": "vendor",
+      "namespace": "https://fortiguard.fortinet.com/psirt"
+    },
+    "tracking": {
+      "id": "FG-IR-26-247",
+      "current_release_date": "2026-11-16T00:00:00",
+      "initial_release_date": "2026-11-10T00:00:00",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2026-11-10T00:00:00",
+          "summary": "Synthetic revision entry"
+        }
+      ],
+      "status": "final",
+      "version": "0"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Fortinet PSIRT",
+        "branches": [
+          {
+            "category": "product",
+            "name": "FortiAnalyzer",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=8.0.0|<=8.0.1",
+                "product": {
+                  "product_id": "FortiAnalyzer >=8.0.0|<=8.0.1",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=7.6.0|<=7.6.7",
+                "product": {
+                  "product_id": "FortiAnalyzer >=7.6.0|<=7.6.7",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=7.4.0|<=7.4.11",
+                "product": {
+                  "product_id": "FortiAnalyzer >=7.4.0|<=7.4.11",
+                  "name": "FortiAnalyzer"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer/>=7.2.0|<=7.2.13",
+                "product": {
+                  "product_id": "FortiAnalyzer >=7.2.0|<=7.2.13",
+                  "name": "FortiAnalyzer"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiAnalyzer Cloud",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiAnalyzer Cloud/8.0.1",
+                "product": {
+                  "product_id": "FortiAnalyzer Cloud 8.0.1",
+                  "name": "FortiAnalyzer Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer Cloud/>=7.6.0|<=7.6.7",
+                "product": {
+                  "product_id": "FortiAnalyzer Cloud >=7.6.0|<=7.6.7",
+                  "name": "FortiAnalyzer Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer Cloud/>=7.4.1|<=7.4.11",
+                "product": {
+                  "product_id": "FortiAnalyzer Cloud >=7.4.1|<=7.4.11",
+                  "name": "FortiAnalyzer Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiAnalyzer Cloud/>=7.2.1|<=7.2.13",
+                "product": {
+                  "product_id": "FortiAnalyzer Cloud >=7.2.1|<=7.2.13",
+                  "name": "FortiAnalyzer Cloud"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiManager",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=8.0.0|<=8.0.1",
+                "product": {
+                  "product_id": "FortiManager >=8.0.0|<=8.0.1",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=7.6.0|<=7.6.7",
+                "product": {
+                  "product_id": "FortiManager >=7.6.0|<=7.6.7",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=7.4.0|<=7.4.11",
+                "product": {
+                  "product_id": "FortiManager >=7.4.0|<=7.4.11",
+                  "name": "FortiManager"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager/>=7.2.0|<=7.2.13",
+                "product": {
+                  "product_id": "FortiManager >=7.2.0|<=7.2.13",
+                  "name": "FortiManager"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiManager Cloud",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "FortiManager Cloud/8.0.1",
+                "product": {
+                  "product_id": "FortiManager Cloud 8.0.1",
+                  "name": "FortiManager Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager Cloud/>=7.6.0|<=7.6.7",
+                "product": {
+                  "product_id": "FortiManager Cloud >=7.6.0|<=7.6.7",
+                  "name": "FortiManager Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager Cloud/>=7.4.1|<=7.4.11",
+                "product": {
+                  "product_id": "FortiManager Cloud >=7.4.1|<=7.4.11",
+                  "name": "FortiManager Cloud"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiManager Cloud/>=7.2.1|<=7.2.13",
+                "product": {
+                  "product_id": "FortiManager Cloud >=7.2.1|<=7.2.13",
+                  "name": "FortiManager Cloud"
+                }
+              }
+            ]
+          },
+          {
+            "category": "product",
+            "name": "FortiSASE-Sovereign",
+            "branches": [
+              {
+                "category": "product_version_range",
+                "name": "FortiSASE-Sovereign/26.2 all versions",
+                "product": {
+                  "product_id": "FortiSASE-Sovereign 26.2 all versions",
+                  "name": "FortiSASE-Sovereign"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSASE-Sovereign/25.4 all versions",
+                "product": {
+                  "product_id": "FortiSASE-Sovereign 25.4 all versions",
+                  "name": "FortiSASE-Sovereign"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSASE-Sovereign/25.3 all versions",
+                "product": {
+                  "product_id": "FortiSASE-Sovereign 25.3 all versions",
+                  "name": "FortiSASE-Sovereign"
+                }
+              },
+              {
+                "category": "product_version_range",
+                "name": "FortiSASE-Sovereign/25 all versions",
+                "product": {
+                  "product_id": "FortiSASE-Sovereign 25 all versions",
+                  "name": "FortiSASE-Sovereign"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-126232",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiAnalyzer - HIGH - FG-IR-26-247",
+      "scores": [
+        {
+          "products": [
+            "FortiAnalyzer"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "vectorString": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic RADIUS certificate validation example for parser verification."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiAnalyzer >=8.0.0|<=8.0.1",
+          "FortiAnalyzer >=7.6.0|<=7.6.7",
+          "FortiAnalyzer >=7.4.0|<=7.4.11",
+          "FortiAnalyzer >=7.2.0|<=7.2.13"
+        ],
+        "known_not_affected": [
+          "FortiAnalyzer-8.0.2",
+          "FortiAnalyzer-7.6.8",
+          "FortiAnalyzer-7.4.12",
+          "FortiAnalyzer-upcoming  7.2.14"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Improper access control"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiAnalyzer 8.0: Upgrade to 8.0.2 or above\nFortiAnalyzer 7.6: Upgrade to 7.6.8 or above\nFortiAnalyzer 7.4: Upgrade to 7.4.12 or above\nFortiAnalyzer 7.2: Upgrade to upcoming  7.2.14 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiAnalyzer"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-247",
+          "summary": "Synthetic RADIUS reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-126232",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiAnalyzer Cloud - HIGH - FG-IR-26-247",
+      "scores": [
+        {
+          "products": [
+            "FortiAnalyzer Cloud"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "vectorString": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic RADIUS certificate validation example for parser verification."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiAnalyzer Cloud 8.0.1",
+          "FortiAnalyzer Cloud >=7.6.0|<=7.6.7",
+          "FortiAnalyzer Cloud >=7.4.1|<=7.4.11",
+          "FortiAnalyzer Cloud >=7.2.1|<=7.2.13"
+        ],
+        "known_not_affected": [
+          "FortiAnalyzer Cloud-8.0.2",
+          "FortiAnalyzer Cloud-7.6.8",
+          "FortiAnalyzer Cloud-7.4.12",
+          "FortiAnalyzer Cloud-upcoming  7.2.14"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Improper access control"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiAnalyzer Cloud 8.0: Upgrade to 8.0.2 or above\nFortiAnalyzer Cloud 7.6: Upgrade to 7.6.8 or above\nFortiAnalyzer Cloud 7.4: Upgrade to 7.4.12 or above\nFortiAnalyzer Cloud 7.2: Upgrade to upcoming  7.2.14 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiAnalyzer Cloud"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-247",
+          "summary": "Synthetic RADIUS reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-126232",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiManager - HIGH - FG-IR-26-247",
+      "scores": [
+        {
+          "products": [
+            "FortiManager"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "vectorString": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic RADIUS certificate validation example for parser verification."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiManager >=8.0.0|<=8.0.1",
+          "FortiManager >=7.6.0|<=7.6.7",
+          "FortiManager >=7.4.0|<=7.4.11",
+          "FortiManager >=7.2.0|<=7.2.13"
+        ],
+        "known_not_affected": [
+          "FortiManager-8.0.2",
+          "FortiManager-7.6.8",
+          "FortiManager-7.4.12",
+          "FortiManager-upcoming  7.2.14"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Improper access control"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiManager 8.0: Upgrade to 8.0.2 or above\nFortiManager 7.6: Upgrade to 7.6.8 or above\nFortiManager 7.4: Upgrade to 7.4.12 or above\nFortiManager 7.2: Upgrade to upcoming  7.2.14 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiManager"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-247",
+          "summary": "Synthetic RADIUS reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-126232",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiManager Cloud - HIGH - FG-IR-26-247",
+      "scores": [
+        {
+          "products": [
+            "FortiManager Cloud"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "vectorString": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic RADIUS certificate validation example for parser verification."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiManager Cloud 8.0.1",
+          "FortiManager Cloud >=7.6.0|<=7.6.7",
+          "FortiManager Cloud >=7.4.1|<=7.4.11",
+          "FortiManager Cloud >=7.2.1|<=7.2.13"
+        ],
+        "known_not_affected": [
+          "FortiManager Cloud-8.0.2",
+          "FortiManager Cloud-7.6.8",
+          "FortiManager Cloud-7.4.12",
+          "FortiManager Cloud-upcoming  7.2.14"
+        ]
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Improper access control"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiManager Cloud 8.0: Upgrade to 8.0.2 or above\nFortiManager Cloud 7.6: Upgrade to 7.6.8 or above\nFortiManager Cloud 7.4: Upgrade to 7.4.12 or above\nFortiManager Cloud 7.2: Upgrade to upcoming  7.2.14 or above",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiManager Cloud"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-247",
+          "summary": "Synthetic RADIUS reference text for testing selected vulnerability evidence."
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-126232",
+      "cwe": {
+        "id": "CWE-295",
+        "name": "Improper Certificate Validation"
+      },
+      "title": "FortiSASE-Sovereign - HIGH - FG-IR-26-247",
+      "scores": [
+        {
+          "products": [
+            "FortiSASE-Sovereign"
+          ],
+          "cvss_v3": {
+            "version": "3.1",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "vectorString": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "category": "summary",
+          "title": "Summary",
+          "text": "Synthetic RADIUS certificate validation example for parser verification."
+        }
+      ],
+      "product_status": {
+        "known_affected": [
+          "FortiSASE-Sovereign 26.2 all versions",
+          "FortiSASE-Sovereign 25.4 all versions",
+          "FortiSASE-Sovereign 25.3 all versions",
+          "FortiSASE-Sovereign 25 all versions"
+        ],
+        "known_not_affected": []
+      },
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Improper access control"
+        }
+      ],
+      "remediations": [
+        {
+          "details": "FortiSASE-Sovereign 25.4: Migrate to a fixed release\nFortiSASE-Sovereign 25.3: Migrate to a fixed release\nFortiSASE-Sovereign 25: Migrate to a fixed release",
+          "category": "vendor_fix",
+          "product_ids": [
+            "FortiSASE-Sovereign"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-247",
+          "summary": "Synthetic RADIUS reference text for testing selected vulnerability evidence."
+        }
+      ]
+    }
+  ]
+}

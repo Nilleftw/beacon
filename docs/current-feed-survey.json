@@ -1,0 +1,97 @@
+{
+  "observed_at": "2026-11-25T22:18:26.980734+00:00",
+  "rss_url": "https://filestore.fortinet.com/fortiguard/rss/ir.xml",
+  "feed_sha256": "85c3fb3a18e030d89428643aa8fc8cb075fa2c421713402af54368330abebdd0",
+  "discovered": 50,
+  "attempted": 50,
+  "archived": 50,
+  "failures": [],
+  "normalization_counts": {
+    "advisories": 50,
+    "entries": 120,
+    "missing_vulnerabilities": 4,
+    "issues": 411,
+    "known_affected_PARSED_SYNTAX": 232,
+    "known_not_affected_PARSED_SYNTAX": 231,
+    "known_affected_UNKNOWN": 198,
+    "known_not_affected_UNKNOWN": 209
+  },
+  "parsed_product_counts": {
+    "fortianalyzer": 136,
+    "fortimanager": 171,
+    "fortios": 44,
+    "fortimail": 92,
+    "fortiauthenticator": 20
+  },
+  "leading_unknown_id_prefixes": [
+    [
+      "FortiManager",
+      161
+    ],
+    [
+      "FortiAnalyzer",
+      132
+    ],
+    [
+      "FortiSASE",
+      34
+    ],
+    [
+      "FortiSASE-Sovereign",
+      16
+    ],
+    [
+      "FortiPAM",
+      11
+    ],
+    [
+      "FortiManager-upcoming",
+      9
+    ],
+    [
+      "FortiRecorder",
+      6
+    ],
+    [
+      "FortiRecorder-upcoming",
+      6
+    ],
+    [
+      "FortiMail",
+      6
+    ],
+    [
+      "FortiAnalyzer-upcoming",
+      6
+    ],
+    [
+      "FortiMail-upcoming",
+      5
+    ],
+    [
+      "FortiVoice",
+      4
+    ],
+    [
+      "FortiVoice-upcoming",
+      4
+    ],
+    [
+      "FortiAnalyzer-BigData",
+      3
+    ],
+    [
+      "FortiAnalyzer-BigData-upcoming",
+      3
+    ]
+  ],
+  "note_categories": {
+    "summary": 120,
+    "general": 28
+  },
+  "limits": [
+    "Current RSS snapshot only; no historical coverage claim.",
+    "Parsed syntax is not an applicability decision.",
+    "Archive bytes held outside repository at /tmp/fortiwatch-current-50."
+  ]
+}

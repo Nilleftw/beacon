@@ -1,0 +1,208 @@
+{
+  "observed_at_utc": "2026-11-25",
+  "source": "https://fortiguard.fortinet.com/psirt",
+  "rows": [
+    {
+      "page": 1,
+      "count": 15,
+      "first": "FG-IR-26-247",
+      "last": "FG-IR-26-275",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 2,
+      "count": 15,
+      "first": "FG-IR-26-223",
+      "last": "FG-IR-26-251",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 3,
+      "count": 15,
+      "first": "FG-IR-26-231",
+      "last": "FG-IR-26-222",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 4,
+      "count": 15,
+      "first": "FG-IR-26-142",
+      "last": "FG-IR-26-163",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 5,
+      "count": 15,
+      "first": "FG-IR-26-160",
+      "last": "FG-IR-24-452",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 6,
+      "count": 15,
+      "first": "FG-IR-25-545",
+      "last": "FG-IR-26-122",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 7,
+      "count": 15,
+      "first": "FG-IR-26-109",
+      "last": "FG-IR-26-091",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 8,
+      "count": 15,
+      "first": "FG-IR-26-085",
+      "last": "FG-IR-25-739",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 9,
+      "count": 15,
+      "first": "FG-IR-25-454",
+      "last": "FG-IR-25-684",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 10,
+      "count": 15,
+      "first": "FG-IR-24-228",
+      "last": "FG-IR-24-364",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 11,
+      "count": 15,
+      "first": "FG-IR-24-042",
+      "last": "FG-IR-24-544",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 12,
+      "count": 15,
+      "first": "FG-IR-24-472",
+      "last": "FG-IR-24-453",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 13,
+      "count": 15,
+      "first": "FG-IR-24-435",
+      "last": "FG-IR-24-311",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 14,
+      "count": 15,
+      "first": "FG-IR-24-147",
+      "last": "FG-IR-24-143",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 15,
+      "count": 15,
+      "first": "FG-IR-24-097",
+      "last": "FG-IR-23-258",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 16,
+      "count": 15,
+      "first": "FG-IR-24-091",
+      "last": "FG-IR-24-116",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 17,
+      "count": 15,
+      "first": "FG-IR-24-099",
+      "last": "FG-IR-22-445",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 18,
+      "count": 15,
+      "first": "FG-IR-23-467",
+      "last": "FG-IR-24-060",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 19,
+      "count": 15,
+      "first": "FG-IR-23-419",
+      "last": "FG-IR-23-119",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 20,
+      "count": 15,
+      "first": "FG-IR-23-385",
+      "last": "FG-IR-23-139",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 21,
+      "count": 15,
+      "first": "FG-IR-19-039",
+      "last": "FG-IR-23-015",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 22,
+      "count": 15,
+      "first": "FG-IR-23-001",
+      "last": "FG-IR-22-363",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 23,
+      "count": 15,
+      "first": "FG-IR-22-432",
+      "last": "FG-IR-22-257",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 24,
+      "count": 15,
+      "first": "FG-IR-22-048",
+      "last": "FG-IR-22-377",
+      "duplicates": [],
+      "total_label": 370
+    },
+    {
+      "page": 25,
+      "count": 10,
+      "first": "FG-IR-22-158",
+      "last": "FG-IR-21-165",
+      "duplicates": [],
+      "total_label": 370
+    }
+  ],
+  "unique_count": 370,
+  "failures": []
+}

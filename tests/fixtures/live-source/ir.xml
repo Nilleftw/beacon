@@ -1,0 +1,306 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:csaf="https://fortiguard.fortinet.com/rss/ns/csaf" version="2.0">
+  <channel>
+    <title>Synthetic PSIRT fixture</title>
+    <item>
+      <title>Synthetic example FG-IR-26-247</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-26-247</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_improper-certificate-validation-in-radius-protocol_fg-ir-26-247.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-001</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-001</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-001.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-002</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-002</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-002.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-003</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-003</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-003.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-004</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-004</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-004.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-005</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-005</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-005.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-006</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-006</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-006.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-007</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-007</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-007.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-008</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-008</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-008.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-009</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-009</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-009.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-010</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-010</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-010.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-011</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-011</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-011.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-012</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-012</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-012.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-013</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-013</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-013.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-014</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-014</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-014.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-015</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-015</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-015.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-016</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-016</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-016.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-017</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-017</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-017.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-018</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-018</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-018.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-019</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-019</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-019.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-020</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-020</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-020.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-021</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-021</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-021.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-022</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-022</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-022.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-023</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-023</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-023.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-024</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-024</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-024.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-025</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-025</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-025.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-026</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-026</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-026.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-027</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-027</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-027.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-028</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-028</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-028.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-029</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-029</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-029.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-030</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-030</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-030.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-031</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-031</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-031.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-032</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-032</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-032.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-033</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-033</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-033.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-034</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-034</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-034.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-035</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-035</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-035.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-036</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-036</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-036.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-037</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-037</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-037.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-038</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-038</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-038.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-039</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-039</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-039.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-040</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-040</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-040.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-041</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-041</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-041.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-042</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-042</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-042.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-043</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-043</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-043.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-044</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-044</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-044.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-045</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-045</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-045.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-046</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-046</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-046.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-047</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-047</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-047.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-048</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-048</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-048.json</csaf:link>
+    </item>
+    <item>
+      <title>Synthetic example FG-IR-99-049</title>
+      <link>https://fortiguard.fortinet.com/psirt/FG-IR-99-049</link>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 +0000</pubDate>
+      <csaf:link>https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic-fixture_fg-ir-99-049.json</csaf:link>
+    </item>
+  </channel>
+</rss>

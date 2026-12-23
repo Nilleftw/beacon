@@ -1,0 +1,1 @@
+export const recordedStatusLabels={INVESTIGATING:'Investigating',PLANNED:'Planned',RESOLVED:'Resolved',ACCEPTED_RISK:'Risk accepted',NOT_APPLICABLE:'Not applicable',AWAITING_VERIFICATION:'Awaiting verification'};

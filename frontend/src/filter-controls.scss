@@ -1,0 +1,71 @@
+// Use IBM's component styles, not Carbon's global reset or font loader.
+@use '@carbon/react/scss/theme';
+@use '@carbon/react/scss/themes';
+@use '@carbon/styles/scss/layout';
+@use '@carbon/react/scss/components/button';
+@use '@carbon/react/scss/components/checkbox';
+@use '@carbon/react/scss/components/combo-box';
+@use '@carbon/react/scss/components/dropdown';
+@use '@carbon/react/scss/components/form';
+@use '@carbon/react/scss/components/radio-button';
+@use '@carbon/react/scss/components/search';
+@use '@carbon/react/scss/components/text-input';
+@use '@carbon/react/scss/components/tag';
+@use '@carbon/react/scss/components/tooltip';
+@use '@carbon/ibm-products/scss/components/SidePanel';
+
+.fw-carbon-kev-theme {
+  @include theme.theme(themes.$white);
+  display: inline-flex;
+  vertical-align: middle;
+}
+:root[data-theme='dark'] .fw-carbon-kev-theme {
+  @include theme.theme(themes.$g100);
+}
+.fw-carbon-kev-theme .cds--tag { margin: 0; white-space: nowrap; }
+
+.fw-carbon-filter-theme {
+  @include theme.theme(themes.$white);
+}
+:root[data-theme='dark'] .fw-carbon-filter-theme {
+  @include theme.theme(themes.$g100);
+}
+// Map Carbon component roles to Beacon's existing palette, locally only.
+:root:is([data-theme], :not([data-theme])) .fw-carbon-filter-theme {
+  --cds-background: var(--surface);
+  --cds-layer: var(--surface);
+  --cds-layer-01: var(--surface);
+  --cds-layer-02: var(--surface-subtle);
+  --cds-layer-hover: var(--interaction-surface);
+  --cds-layer-hover-01: var(--interaction-surface);
+  --cds-layer-selected: var(--interaction-surface);
+  --cds-field: var(--surface-subtle);
+  --cds-field-01: var(--surface-subtle);
+  --cds-border-strong: var(--control-border);
+  --cds-border-strong-01: var(--control-border);
+  --cds-border-subtle-01: var(--border);
+  --cds-text-primary: var(--text);
+  --cds-text-secondary: var(--text-secondary);
+  --cds-text-inverse: var(--on-brand);
+  --cds-icon-primary: var(--text);
+  --cds-icon-inverse: var(--on-brand);
+  --cds-focus: var(--focus);
+  --cds-button-primary: var(--brand);
+  --cds-button-primary-hover: var(--accent-hover);
+  --cds-button-primary-active: var(--accent-pressed);
+  --cds-button-secondary: var(--surface-subtle);
+  --cds-button-secondary-hover: var(--interaction-surface);
+  --cds-button-secondary-active: var(--interaction-surface);
+  --cds-text-on-color: var(--on-brand);
+  --cds-text-on-color-disabled: var(--text-secondary);
+  --cds-link-primary: var(--text);
+}
+.fw-carbon-filter-panel .cds--btn--secondary { color: var(--text); }
+.fw-carbon-filter-panel .column-filter-fields {
+  display: grid;
+  gap: var(--space-16);
+  min-inline-size: 0;
+}
+.fw-carbon-filter-panel .cds--form-item { min-inline-size: 0; }
+.fw-carbon-filter-panel .cds--checkbox-label-text { overflow-wrap: anywhere; }
+.fw-carbon-filter-panel .column-filter-options { margin-block-start: var(--space-08); }

@@ -1,0 +1,38 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+
+data/
+frontend/node_modules
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+
+# Local project artifacts
+.codex-attachments/
+fortiwatch-codex.zip
+FortiWatch-projektpresentation.pdf
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Never version credential files or database/export artifacts.
+.venv
+*.cred
+*.dump
+*.sqlite
+*.sqlite3
+*.backup
+fortiwatch-cmdb/
+
+# Local static demo output
+/web/pages-dist/

@@ -1,0 +1,119 @@
+import test from 'node:test';
+import {firmwareReleases as examples} from './lab-firmware.mjs';
+import assert from 'node:assert/strict';
+import {firmwareReleases,installedFirmware,versionsForProduct,catalogRelease,deviceFirmwareVersions,firmwareLabel,loadFortios,recordedFirmwareBranch,recordedFirmwareIdentity,recordedFirmwareOptions} from './firmware-releases.mjs';
+
+test('model, product, build and raw observations remain distinct across refreshes',()=>{
+ assert.deepEqual(firmwareReleases,[]);
+ const row={version:'7.4.13',build:'2933',models:['FG-60F'],kind:'standard'};
+ const snapshot=[row,{...row,build:'0071',kind:'special',models:['FG-60F','FG-60F-POE']}];
+ const options=model=>deviceFirmwareVersions('Fortinet','FortiOS',model);
+ const label=value=>firmwareLabel('Fortinet','FortiOS',value,'FG-60F');
+ for(let i=0;i<2;i++){
+  loadFortios(snapshot);
+  assert.equal(firmwareReleases.length,2);
+  assert.deepEqual(options('FortiGate 60F'),['v7.4.13-build2933','v7.4.13-build0071']);
+  assert.deepEqual(options('60F-POE'),['v7.4.13-build0071']);
+  for(const unknown of [null,'FG-60','FG-60F-DSL','FGR-60F'])assert.deepEqual(options(unknown),[]);
+  assert.deepEqual(deviceFirmwareVersions('Cisco','FortiOS','FG-60F'),[]);
+  assert.deepEqual(deviceFirmwareVersions('Fortinet','FortiManager','FG-60F'),[]);
+  assert.equal(catalogRelease('Fortinet','FortiOS','7.4.13','FG-60F'),null);
+  assert.equal(catalogRelease('Fortinet','FortiOS','v7.4.13-build2933','FG-60F-POE'),null);
+  assert.equal(label('v7.4.13-build0000'),'7.4.13 · build 0000');
+  assert.equal(label('7.4.13'),'7.4.13');
+  assert.deepEqual(recordedFirmwareOptions('v7.4.13.M-build2933',options('60F'),label),
+   ['v7.4.13.M-build2933','v7.4.13-build0071']);
+ }
+});
+
+test('lab examples preserve installed labels and lifecycle scope without seeding live choices',()=>{
+ const models={ap231f:'FAP-231F',switch248e:'FS-248E-FPOE',catalyst9200l:'C9200L-24T-4G',
+  catalyst9120:'C9120AXI-E',asr1001x:'ASR1001-X'};
+ assert.equal(examples.length,32);
+ assert.equal(examples.filter(row=>row.inventoryOnly).length,6);
+ for(const {vendor,product,version,scope,branch} of examples){
+  const model=models[scope];
+  assert.deepEqual(installedFirmware(vendor,product,version,model),{vendor,product,version,branch});
+  assert.equal(catalogRelease(vendor,product,version,model),null);
+  assert.deepEqual(versionsForProduct(vendor,product,model),[]);
+  if(scope)assert.equal(installedFirmware(vendor,product,version,'other'),null);
+ }
+ const image='asr1001x-universalk9.16.06.04.SPA.bin';
+ assert.equal(firmwareLabel('Cisco','ios_xe',image,'ASR1001-X'),'16.6.4');
+ assert.equal(firmwareLabel('Cisco','ios_xe',image,'other'),'Unrecognized');
+ assert.equal(firmwareLabel('Cisco','ios_xe','17.03.04','C9200L-24T-4G'),'17.3.4');
+ assert.equal(installedFirmware('Fortinet','FortiClient EMS','7.4.2'),null);
+ assert.equal(installedFirmware('Fortinet','FortiManager','7.4.9.2776').version,'7.4.9');
+ assert.equal(installedFirmware('Fortinet','FortiManager','7.4.9.2776.123'),null);
+ loadFortios([]);
+ assert.deepEqual(firmwareReleases,[]);
+});
+
+test('additional catalogs scope picker choices without making family-only evidence a model match',async()=>{
+ const {loadProductReleases}=await import('./firmware-releases.mjs');
+ loadProductReleases([
+  {product:'FortiAnalyzer',version:'7.2.4',build:'1460',models:['FAZ-300F'],kind:'standard'},
+  {product:'FortiAnalyzer',version:'7.2.4',build:'6042',models:['FAZ-810G'],kind:'special'},
+  {product:'FortiClient EMS',version:'7.4.8',build:'2245',models:[],kind:'family'},
+ ]);
+ assert.equal(firmwareReleases.length,3);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiAnalyzer','FortiAnalyzer 300F'),['v7.2.4-build1460']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiAnalyzer','FAZ-810G'),['v7.2.4-build6042']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiAnalyzer','FAZ-999G'),[]);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiClient EMS','VM'),[]);
+ assert.equal(firmwareLabel('Fortinet','FortiClient EMS','v7.4.8-build2245'),'7.4.8 · build 2245');
+ loadProductReleases([]);
+});
+
+test('Cisco ASA choices respect exact chassis and do not mix software families',async()=>{
+ const {loadProductReleases}=await import('./firmware-releases.mjs');
+ loadProductReleases([
+  {vendor:'Cisco',product:'Cisco ASA',version:'9.16.4.103',build:'',models:['ASA5506-X'],kind:'standard'},
+ ]);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco ASA','5506-X'),['9.16.4.103']);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco FTD','5506-X'),[]);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco ASA','ASA5505'),[]);
+ assert.equal(catalogRelease('Cisco','Cisco ASA','9.16(4)103','ASA 5506-X').version,'9.16.4.103');
+ assert.equal(firmwareLabel('Cisco','Cisco ASA','9.16(4)103','ASA 5506-X'),'9.16.4.103');
+ assert.equal(firmwareLabel('Cisco','Cisco ASA','9.12(4)67','unlisted model'),'9.12.4.67');
+ assert.equal(firmwareLabel('Cisco','Cisco ASA','9.12(4)67',null),'9.12.4.67');
+ loadProductReleases([]);
+});
+
+test('FTD catalog builds remain reference data and never change recorded assessment input',async()=>{
+ const {loadProductReleases}=await import('./firmware-releases.mjs');
+ loadProductReleases([
+  {vendor:'Cisco',product:'Cisco FTD',version:'7.6.10',build:'30',models:['FPR1010'],kind:'standard',
+   published_at:'2026-03-01'},
+ ]);
+ assert.equal(firmwareReleases[0].build,'30');
+ assert.equal(firmwareReleases[0].published_at,'2026-03-01');
+ assert.deepEqual(versionsForProduct('Cisco','Cisco FTD','FPR-1010'),[]);
+ assert.equal(catalogRelease('Cisco','Cisco FTD','7.6.10','FPR-1010'),null);
+ loadProductReleases([]);
+});
+
+test('recorded branch evidence does not require the exact build to exist in the catalog',()=>{
+ assert.equal(recordedFirmwareBranch('cisco','asa','9.16(4)103'),'9.16');
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ASA','9.20.4.11'),'9.20');
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco FTD','7.6.10.30'),'7.6');
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco FTD','9.16(4)103'),null);
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ASA','9.16 unknown'),null);
+ assert.equal(recordedFirmwareBranch('Fortinet','FortiOS','v7.4.99-build0000'),'7.4');
+ assert.equal(recordedFirmwareBranch('Fortinet','FortiManager','7.6.8'),'7.6');
+ assert.equal(recordedFirmwareBranch('Fortinet','Cisco ASA','9.16.4.103'),null);
+ assert.equal(recordedFirmwareBranch('Fortinet','FortiOS','unknown'),null);
+});
+
+
+test('inventory identity preserves significant build digits and special tags',()=>{
+ assert.deepEqual(recordedFirmwareIdentity('Cisco','Cisco ASA','9.16(4)103'),
+  recordedFirmwareIdentity('Cisco','Cisco ASA','9.16.4.103'));
+ assert.notDeepEqual(recordedFirmwareIdentity('Cisco','Cisco ASA','9.16(4)103'),
+  recordedFirmwareIdentity('Cisco','Cisco ASA','9.16.4'));
+ assert.deepEqual(recordedFirmwareIdentity('Fortinet','FortiOS','v7.4.13-build0071'),
+  {version:'7.4.13',build:'0071',branch:'7.4'});
+ assert.notDeepEqual(recordedFirmwareIdentity('Fortinet','FortiOS','v7.4.13.M-build0071'),
+  recordedFirmwareIdentity('Fortinet','FortiOS','v7.4.13-build0071'));
+ assert.deepEqual(recordedFirmwareIdentity('Cisco','Cisco ASA','unknown'),{version:'Unknown',branch:'Unknown'});
+});

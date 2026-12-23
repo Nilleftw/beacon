@@ -1,0 +1,49 @@
+{
+  "name": "beacon-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:lab": "vite build --outDir lab-dist",
+    "preview": "vite preview --outDir lab-dist --host 127.0.0.1",
+    "test:review": "node review-test.cjs",
+    "test:scenarios": "node scenario-review.cjs",
+    "test:megatable": "node megatable-review.cjs",
+    "test:home": "node home-review.cjs",
+    "test:archive": "node archive-review.cjs",
+    "test:navigation": "node navigation-review.cjs",
+    "test:inventory": "node inventory-review.cjs",
+    "test:firmware": "node firmware-review.cjs",
+    "test:tables": "node data-table-review.cjs && node column-filters-review.cjs",
+    "build": "vite build --config vite.app.config.mjs",
+    "test:browser": "playwright test --config playwright.config.mjs",
+    "preview:app": "vite preview --config vite.app.config.mjs --host 127.0.0.1",
+    "test:workspace": "node workspace-ux-review.cjs",
+    "dev:ui-reference": "vite ui-reference --host 127.0.0.1 --strictPort",
+    "build:ui-reference": "vite build ui-reference",
+    "test:ui-reference": "node ui-reference/review.cjs"
+  },
+  "dependencies": {
+    "@carbon/charts-react": "1.27.28",
+    "@carbon/ibm-products": "2.104.0",
+    "@carbon/react": "1.122.1",
+    "@carbon/styles": "1.121.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.10.1",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "sass": "1.108.2",
+    "typescript": "6.0.2",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.3.8"
+  }
+}
