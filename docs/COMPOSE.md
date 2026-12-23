@@ -10,8 +10,8 @@ PostgreSQL. No reverse proxy is included. The separate `compose.test.yaml` and
 
 ## Where Beacon stores data
 
-The installation directory holds `compose.yaml`, overlays and the protected
-`.env`. Docker-managed named volumes hold the PostgreSQL database (`pgdata`),
+The installation directory holds `compose.yaml` and any optional overlays or
+protected `.env`. Docker-managed named volumes hold the PostgreSQL database (`pgdata`),
 generated installation credentials and service configuration, TLS keys,
 source archives, catalogs and integration settings. To locate them, run
 `docker compose ls` and use the actual project name in the filter below.
@@ -41,8 +41,10 @@ cannot add activity tracking; verify the running image supports this setting.
 
 ## Prebuilt Docker install
 
-Download and extract `beacon-compose.zip` from the [latest release](https://github.com/Nilleftw/beacon/releases/latest),
-or use `deploy/compose` from the corresponding source tag. Run commands in the
+Download [compose.yaml](https://github.com/Nilleftw/beacon/releases/latest/download/compose.yaml)
+from the latest release, or use `deploy/compose` from the corresponding source tag.
+The full `beacon-compose.zip` from the [release page](https://github.com/Nilleftw/beacon/releases/latest)
+contains the optional overlays and a sample `.env`. Run commands in the
 directory containing `compose.yaml` with Docker Engine and Compose v2 on an
 amd64 Linux host. No host Python, Node.js or build is needed. Match the directory
 to the image revision when evaluating a particular release. A newer checkout
@@ -51,10 +53,12 @@ A local pilot can also have its own overrides; those are not shipped here.
 
 1. The public image `ghcr.io/nilleftw/beacon-app:stable` can be pulled anonymously.
    No GitHub account, registry login or personal access token is required.
-2. In your installation directory, run `umask 077; cp -n .env.example .env; chmod 600 .env`.
-   Keep an existing `.env`; do not recreate it on upgrade.
-   Set a private LAN address in `BEACON_BIND_ADDRESS` if another device must
-   reach the app. Leave `BEACON_INITIAL_OPERATOR_PASSWORD` blank or omit it.
+2. No `.env` file is required for a default installation. For LAN access, create
+   a protected `.env` containing `BEACON_BIND_ADDRESS=192.168.1.10` (replace with
+   the actual server address). Optionally extract `.env.example` from the full
+   release bundle and run `umask 077; cp -n .env.example .env; chmod 600 .env`.
+   Keep any existing `.env` on upgrade. Leave `BEACON_INITIAL_OPERATOR_PASSWORD`
+   blank or omit it.
 3. From this same directory, run `docker compose up -d`, or point
    Compose Manager Plus **Indirect Path** here (rather than pasting a copy)
    and use **Compose Up**. See Updates below for later releases.

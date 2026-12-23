@@ -25,41 +25,22 @@ Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL
 is included and stays on a private network.
 
 No GitHub account, personal access token or registry login is required.
-Download `beacon-compose.zip` from the [latest release](https://github.com/Nilleftw/beacon/releases/latest)
-and extract it into a new installation directory. On Linux, with `curl` and `unzip` installed:
 
-```sh
-mkdir beacon
-cd beacon
-curl -fLO https://github.com/Nilleftw/beacon/releases/latest/download/beacon-compose.zip
-unzip beacon-compose.zip
-umask 077
-cp -n .env.example .env
-chmod 600 .env
-```
+1. Download [compose.yaml](https://github.com/Nilleftw/beacon/releases/latest/download/compose.yaml)
+   into a new directory.
+2. From that directory, start Beacon:
 
-Use the matching release files instead of an arbitrary checkout of `main`.
+   ```sh
+   docker compose up -d
+   ```
 
-Leave `BEACON_INITIAL_OPERATOR_PASSWORD` blank for automatic generation.
-Choose the address and port in `.env` **before the first start**.
+3. Open `https://127.0.0.1:19444` on the Docker host. For access from another
+   computer, set `BEACON_BIND_ADDRESS` to the server's private IP address in an
+   optional `.env` file **before starting**. See the [installation guide](docs/COMPOSE.md)
+   for network access, custom ports and optional overlays.
 
-| Where you open Beacon | Settings | Browser URL |
-| --- | --- | --- |
-| On the Docker host | Keep the defaults | `https://127.0.0.1:19444` |
-| From another computer on the LAN | Set `BEACON_BIND_ADDRESS` to the server's private IPv4 address, for example `192.168.1.10` | `https://192.168.1.10:19444` |
-
-Replace the example address with the actual server address. If port 19444 is
-busy, set `BEACON_HTTPS_PORT` to an unused port from 1024 to 65535 and use
-that port in the URL. Loopback is accessible only on the host. For LAN access,
-allow only trusted clients through the firewall. Start the stack and check readiness.
-
-```sh
-docker compose up -d
-docker compose ps -a
-```
-
-Wait for `setup` to exit successfully and `web` to become healthy. Verify the
-HTTPS certificate at the chosen URL. From the same directory on the Docker
+Check readiness with `docker compose ps -a` if needed. Verify the HTTPS
+certificate at the chosen URL. From the same directory on the Docker
 host, display the generated password in a private, unrecorded terminal.
 
 ```sh

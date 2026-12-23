@@ -65,7 +65,8 @@ network rules or restore on the intended host.
    Verify the public package can be pulled anonymously. CI never changes package
    visibility itself. Keep public publishing deliberately enabled for `beacon-app`.
 4. Create a new version tag and GitHub release for the exact tested revision.
-   Attach `beacon-compose.zip` with matching Compose files and `.env.example`;
+   Attach standalone `compose.yaml` and `beacon-compose.zip` with matching Compose
+   files and `.env.example`;
    never include generated credentials, inventory or local configuration.
    Record the immutable image digest and known limitations in the release notes.
    Do not move an existing release tag or claim production approval without
