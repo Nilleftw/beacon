@@ -8,8 +8,8 @@ const guideLabels={
 };
 
 function savedLanguage(){
- try{return localStorage.getItem(languageKey)==='en'?'en':'sv';}
- catch{return 'sv';}
+ try{return localStorage.getItem(languageKey)==='sv'?'sv':'en';}
+ catch{return 'en';}
 }
 
 export function QuickStart({Page}) {
@@ -79,8 +79,8 @@ function SwedishGuide(){
        <h2 id="help-batch">4. Ändra status eller ansvarig för flera enheter</h2>
        <Stack gap={3}>
         <p>Under <strong lang="en">Devices</strong>, välj <strong lang="en">Select devices</strong> i tabellens verktygsrad. Är valet inte tillgängligt kan du sakna behörighet att ändra status eller tilldelning.</p>
-        <p>Markera enheter från samma kund och välj <strong lang="en">Change status</strong>. Välj en status som gäller för alla markerade enheter och skriv varför. Kontrollera listan innan du sparar.</p>
-        <p>Välj <strong lang="en">Change assignee</strong> för att tilldela upp till 25 enheter från samma kund. Välj en tillgänglig kollega eller <strong lang="en">Assign to me</strong> och spara med <strong lang="en">Assign</strong>. Med Microsoft-inloggning kan du tilldela dig själv; andra Microsoft-konton kan saknas i listan. Välj <strong lang="en">Done selecting devices</strong> när du vill lämna urvalsläget.</p>
+        <p>Markera enheter, även från olika kunder, och välj <strong lang="en">Change status</strong>. Välj en status som gäller för alla markerade enheter och skriv varför. Kontrollera listan innan du sparar.</p>
+        <p>Välj <strong lang="en">Change assignee</strong> för att tilldela upp till 25 enheter, även från olika kunder. Välj en tillgänglig kollega eller <strong lang="en">Assign to me</strong> och spara med <strong lang="en">Assign</strong>. Med Microsoft-inloggning kan du tilldela dig själv; andra Microsoft-konton kan saknas i listan. Välj <strong lang="en">Done selecting devices</strong> när du vill lämna urvalsläget.</p>
        </Stack>
       </section>
       <section aria-labelledby="help-account">
@@ -147,8 +147,8 @@ function EnglishGuide(){
        <h2 id="help-batch">4. Change status or assignee for several devices</h2>
        <Stack gap={3}>
         <p>Under <strong>Devices</strong>, choose <strong>Select devices</strong> in the table toolbar. If this option is unavailable, you may not have permission to change status or assignments.</p>
-        <p>Select devices from the same customer and choose <strong>Change status</strong>. Choose a status that applies to all selected devices and enter a reason. Check the list before saving.</p>
-        <p>Choose <strong>Change assignee</strong> to assign up to 25 devices from the same customer. Choose an eligible colleague or <strong>Assign to me</strong>, then select <strong>Assign</strong>. With Microsoft sign-in you can assign devices to yourself; other Microsoft accounts may be missing from the list. Choose <strong>Done selecting devices</strong> to exit selection mode.</p>
+        <p>Select devices, including across customers, and choose <strong>Change status</strong>. Choose a status that applies to all selected devices and enter a reason. Check the list before saving.</p>
+        <p>Choose <strong>Change assignee</strong> to assign up to 25 devices, including across customers. Choose an eligible colleague or <strong>Assign to me</strong>, then select <strong>Assign</strong>. With Microsoft sign-in you can assign devices to yourself; other Microsoft accounts may be missing from the list. Choose <strong>Done selecting devices</strong> to exit selection mode.</p>
        </Stack>
       </section>
       <section aria-labelledby="help-account">

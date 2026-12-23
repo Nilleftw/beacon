@@ -62,6 +62,8 @@ for(const width of [1512,1065,390,320])test('guide links and documented workflow
   await button('Open navigation').click();
   await page.getByRole('navigation',{name:'Beacon navigation'}).getByRole('link',{name:'Help',exact:true}).click();
  }
+ await expect(page.getByRole('heading',{name:'Quick guide for technicians'})).toBeVisible();
+ await page.locator('article').getByRole('combobox').selectOption('sv');
  await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toBeVisible();
  await expect(page.locator('article')).toHaveAttribute('lang','sv');
  await expect(page.getByText('Beacon uppgraderar inte enheten.',{exact:true})).toBeVisible();
@@ -154,6 +156,7 @@ test('direct guide link preserves the sign-in boundary',async({page,baseURL})=>{
  await fixture(page,baseURL,{authenticated:false});
  await page.goto('/#/help');
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Quick guide for technicians'})).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toHaveCount(0);
 });
 
@@ -163,6 +166,9 @@ for(const width of [1512,1065,390,320])test('Help language stays local to the gu
  await page.goto('/#/help');
  const article=page.locator('article');
  const picker=article.getByRole('combobox');
+ await expect(article).toHaveAttribute('lang','en');
+ await expect(picker).toHaveAccessibleName('Language');
+ await picker.selectOption('sv');
  await expect(article).toHaveAttribute('lang','sv');
  await expect(picker).toHaveAccessibleName('Språk');
  if(width>=1065){

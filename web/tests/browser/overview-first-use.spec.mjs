@@ -51,7 +51,7 @@ for(const width of [1512,1065,390,320])test('Overview setup and Help link at '+w
  const help=page.getByRole('link',{name:'Help',exact:true});
  if(width>=1056){await help.hover();await expect(page.getByRole('tooltip',{name:'Help',exact:true})).toBeVisible();await help.press('Enter');}
  else await help.click();
- await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Quick guide for technicians'})).toBeVisible();
  if(width>=1056){await expect(help).toHaveAttribute('aria-current','page');await expect(page.locator('#main-content')).toBeFocused();}
  await page.screenshot({path:info.outputPath('help.png'),animations:'disabled'});
  await page.getByRole('link',{name:'Overview',exact:true}).filter({visible:true}).last().click();
