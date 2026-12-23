@@ -1,0 +1,12 @@
+Beacon
+Copyright 2026 Beacon contributors
+
+This product includes software developed by the Beacon project
+(https://github.com/Nilleftw/beacon).
+
+Third-party material remains subject to its own applicable licenses and notices.
+The IBM Plex fonts distributed with this project are licensed under the SIL Open
+Font License 1.1; see frontend/public/licenses/IBM-Plex-OFL.txt.
+
+The frontend dependency notices are available at
+frontend/public/licenses/WEB-THIRD-PARTY-NOTICES.txt.
