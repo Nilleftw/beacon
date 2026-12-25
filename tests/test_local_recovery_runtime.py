@@ -84,7 +84,7 @@ def test_auto_worker_waits_for_gui_then_stops_when_disabled(monkeypatch, tmp_pat
     delivered = []
     for name in ("deliver_managed_enrollment_one", "deliver_managed_reset_one",
                  "deliver_bootstrap_enrollment_one", "deliver_bootstrap_reset_one",
-                 "deliver_account_security_notice_one"):
+                 "deliver_account_security_notice_one", "deliver_invitation_one"):
         monkeypatch.setattr(runtime, name, lambda *args, **kw: delivered.append(kw["settings"]))
     configuration = {"enabled": True, "host": "smtp.example.test", "port": 587,
                      "tls": "starttls", "sender": "beacon@example.test", "username": "", "password": ""}
@@ -97,11 +97,11 @@ def test_auto_worker_waits_for_gui_then_stops_when_disabled(monkeypatch, tmp_pat
             assert not delivered
             _write(tmp_path / "settings.json", configuration)
         elif waits == 2:
-            assert len(delivered) == 5
+            assert len(delivered) == 6
             assert all(item.host == "smtp.example.test" for item in delivered)
             _write(tmp_path / "settings.json", {**configuration, "enabled": False})
         else:
-            assert len(delivered) == 5
+            assert len(delivered) == 6
             raise KeyboardInterrupt
 
     monkeypatch.setattr(runtime.time, "sleep", sleep)

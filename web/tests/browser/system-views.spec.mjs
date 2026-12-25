@@ -228,6 +228,10 @@ for(const width of [1512,390,320]){
   await accountTrigger.press('Enter');
   await expect(button(account,'Recovery email')).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(button(account,'Advisory notifications')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button(account,'Assignment notifications')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(button(account,'Log out')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();

@@ -18,6 +18,10 @@ from uuid import uuid4
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from fortiwatch.assignment_notifications import deliver_assignment_notice_one
+from fortiwatch.external_contacts import deliver_external_alert_one, deliver_verification_one
+from fortiwatch.finding_alerts import deliver_finding_alert_one
+from fortiwatch.personal_advisories import deliver_entra_code_one, deliver_personal_advisory_one
 from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError
 from fortiwatch.smtp_settings import load_smtp_settings
 from fortiwatch.smtp_test_queue import enqueue_test, process_test_one, queue_counts
@@ -29,7 +33,7 @@ CONFIG = Path("/run/fortiwatch/smtp-config/service.json")
 @contextmanager
 def _deadline(seconds: float) -> Iterator[None]:
     def expire(_signum: int, _frame: FrameType | None) -> None:
-        raise SMTPDeliveryError("SMTP_TIMEOUT")
+        raise SMTPDeliveryError("SMTP_TIMEOUT", outcome="uncertain")
 
     previous = signal.signal(signal.SIGALRM, expire)
     signal.setitimer(signal.ITIMER_REAL, seconds)
@@ -85,7 +89,22 @@ def main() -> int:
                         settings = None
                 with _deadline(30):
                     completed = process_test_one(engine, settings)
-                if completed is None:
+                    origin = os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", "")
+                    contact_completed = (None if completed is not None
+                                         else deliver_verification_one(engine, settings, origin))
+                    alert_completed = (None if completed is not None or contact_completed is not None
+                                       else deliver_finding_alert_one(engine, settings))
+                    external_completed = (None if any((completed, contact_completed, alert_completed))
+                                          else deliver_external_alert_one(engine, settings, origin))
+                    personal_completed = (None if any((completed, contact_completed, alert_completed,
+                                                      external_completed))
+                                          else (deliver_entra_code_one(engine, settings, origin)
+                                                or deliver_personal_advisory_one(engine, settings, origin)))
+                    assignment_completed = (None if any((completed,contact_completed,alert_completed,
+                                                         external_completed,personal_completed))
+                                            else deliver_assignment_notice_one(engine,settings,origin))
+                if not any((completed, contact_completed, alert_completed, external_completed,
+                            personal_completed, assignment_completed)):
                     time.sleep(2)
         finally:
             engine.dispose()

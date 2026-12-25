@@ -67,7 +67,7 @@ for(const width of [1512,390,320]){
   if(width!==1512)await expect(action(page,'Open navigation')).toHaveAttribute('aria-expanded','false');
   await expect(main.getByRole('heading',{level:2})).toHaveText(['Access','Integrations','Operations']);
   await expect(main.getByRole('link')).toHaveText([
-   'Teams','Users & roles','Single sign-on','Sources','SMTP','System status','Audit log','Region settings',
+   'Teams','Users & roles','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings',
   ]);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const rows=main.locator('.settings-directory li');
@@ -83,14 +83,21 @@ for(const width of [1512,390,320]){
   }
   await page.screenshot({path:testInfo.outputPath('hub-dark.png'),animations:'disabled'});
   await link(main,'Teams').press('Enter');
-  const field=page.getByRole('textbox',{name:'Team name'});
-  const create=action(page,'Create team');
+  const launch=action(page,'Create team');
   const list=page.getByRole('region',{name:'Teams',exact:true});
-  await expect(create).toBeDisabled();
+  await expect(launch).toBeEnabled();
+  await expect(page.getByRole('textbox',{name:'Team name'})).toHaveCount(0);
   if(width!==1512){
    await expect(list).toContainText('No teams have been created.');
    await page.screenshot({path:testInfo.outputPath('teams-empty-dark.png'),animations:'disabled'});
-  }else{
+  }
+  if(width===1512)await launch.press('Enter');else await launch.click();
+  const dialog=page.getByRole('dialog',{name:'Create team',exact:true});
+  const field=dialog.getByRole('textbox',{name:'Team name'});
+  const create=dialog.getByRole('button',{name:'Create team',exact:true});
+  await expect(field).toBeFocused();
+  await expect(create).toBeDisabled();
+  if(width===1512){
    await field.fill(exists.toLowerCase());
    await field.press('Enter');
    await expect(page.getByText('A team with this name already exists.')).toBeVisible();
@@ -103,7 +110,8 @@ for(const width of [1512,390,320]){
   await expect(list).toContainText(created);
   expect(api.writes.at(-1)).toBe(created);
   await expect(page.getByText('Team created.')).toBeVisible();
-  await expect(field).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await expect(launch).toBeFocused();
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await page.screenshot({path:testInfo.outputPath('teams-created-dark.png'),animations:'disabled'});
   if(width===1512){
@@ -122,6 +130,31 @@ for(const width of [1512,390,320]){
   await expect(page.getByRole('option',{name:created,exact:true})).toBeVisible();
  });
 }
+for(const width of [1512,1065,660,390,320])test('Teams shares Settings page width with Users & roles at '+width+'px',async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ await fixture(page,{initial:[exists,longName]});
+ await page.goto('/#/settings/teams');
+ const nav=page.getByRole('navigation',{name:'Settings navigation'});
+ const list=page.getByRole('region',{name:'Teams',exact:true});
+ const create=action(page,'Create team');
+ await expect(list).toBeVisible();
+ const teamsNav=await nav.boundingBox();
+ const teamsList=await list.boundingBox();
+ const teamButton=await create.boundingBox();
+ expect(Math.abs(teamsList.x-teamsNav.x)).toBeLessThan(2);
+ expect(Math.abs(teamsList.width-teamsNav.width)).toBeLessThan(2);
+ if(width>=1065)expect(Math.abs(teamButton.x+teamButton.width-teamsNav.x-teamsNav.width)).toBeLessThan(2);
+ await expect(page.getByRole('textbox',{name:'Team name'})).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('teams-width-dark.png'),animations:'disabled'});
+ await nav.getByRole('link',{name:'Users & roles',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Users & roles',exact:true})).toBeVisible();
+ const other=await nav.boundingBox();
+ expect(Math.abs(teamsNav.x-other.x)).toBeLessThan(2);
+ expect(Math.abs(teamsNav.width-other.width)).toBeLessThan(2);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('users-width-dark.png'),animations:'disabled'});
+});
+
 test('non-Operators keep status and audit but cannot open team management',async({page})=>{
  const api=await fixture(page,{operator:false});
  await page.goto('/#/settings');
@@ -169,7 +202,7 @@ for(const width of [1512,390,320]){
   await page.screenshot({path:testInfo.outputPath('team-delete-blocked-dark.png'),animations:'disabled'});
   await page.keyboard.press('Escape');
   await expect(old).toBeDisabled();
-  await expect(page.getByRole('textbox',{name:'Team name'})).toBeFocused();
+  await expect(action(page,'Create team')).toBeFocused();
   if(width===1512)await unused.press('Enter');else await unused.click();
   await expect(confirm()).toBeFocused();
   await expect(action(dialog,'Delete team')).toBeDisabled();
@@ -178,7 +211,7 @@ for(const width of [1512,390,320]){
   if(width===1512)await action(dialog,'Delete team').press('Enter');else await action(dialog,'Delete team').click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Team deleted.')).toBeVisible();
-  await expect(page.getByRole('textbox',{name:'Team name'})).toBeFocused();
+  await expect(action(page,'Create team')).toBeFocused();
   await expect(old).toBeVisible();
   await expect(unused).toHaveCount(0);
   if(width===1512)await expect(picker).toContainText('All teams');

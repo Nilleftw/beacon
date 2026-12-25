@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Engine, select, tuple_
+from sqlalchemy import Engine, func, select, tuple_
 
 from fortiwatch.cisco_matching import cisco_finding_metadata, cisco_matched_cve_indices, cisco_matched_cvss
 from fortiwatch.csaf import normalize_csaf
@@ -101,7 +101,7 @@ def _asset_priority(vendor: str, advisory: str, raw: bytes, source: str, product
 def action_notices(
     engine: Engine, principal: TrustedPrincipal, tenant_id: UUID,
     site_id: UUID | None = None, team: str | None = None, customer: str | None = None,
-    *, now: datetime | None = None,
+    *, now: datetime | None = None, servers: bool | None = None,
 ) -> dict[str, object]:
     current = now or datetime.now(UTC)
     earliest = current - LOOKBACK
@@ -114,6 +114,8 @@ def action_notices(
             raise PermissionError("action notices require analyst grant")
         scope_conditions = [Asset.tenant_id == scope.tenant_id, Asset.retired_at.is_(None),
                             *team_scope_conditions(team, scope.tenant_id)]
+        if servers is not None:
+            scope_conditions.append((func.lower(Asset.vendor) == "microsoft") == servers)
         if site_id is not None:
             scope_conditions.append(Asset.site_id == site_id)
         if customer is not None:
@@ -147,13 +149,17 @@ def action_notices(
             return {"items": [], "truncated": False}
         # Bound details and source parsing; report incomplete slices instead of unqualified totals.
         keys = candidates[:CANDIDATE_LIMIT]
+        from fortiwatch.msrc import evidence_context
+
+        windows = evidence_context(connection, any(key[1] == "microsoft" for key in keys))
         rows = list(connection.execute(select(
             Asset.id, Asset.hostname, Asset.site_id, Site.name.label("site_name"),
             Asset.customer_name, effective_team(scope.tenant_id).label("effective_team"),
             Asset.vendor, Asset.product, Asset.version,
-            Asset.platform, Asset.edition, Asset.model, Finding.vendor.label("finding_vendor"),
+            Asset.platform, Asset.edition, Asset.model, Asset.last_verified_at,
+            Finding.vendor.label("finding_vendor"),
             Finding.vendor_advisory_id, Finding.latest_revision_sha256, Finding.latest_asset_fingerprint,
-            Finding.evidence_pointers, _latest_revision_hash().label("current_revision"),
+            Finding.evidence_pointers, Finding.reason, _latest_revision_hash().label("current_revision"),
         ).join(Finding, (Finding.tenant_id == Asset.tenant_id) & (Finding.asset_id == Asset.id))
         .join(Site, (Site.tenant_id == Asset.tenant_id) & (Site.id == Asset.site_id))
         .where(*scope_conditions, Finding.match_state == "AFFECTED",
@@ -161,7 +167,10 @@ def action_notices(
         rows = [row for row in rows if row.current_revision == row.latest_revision_sha256
                 and _assessment_fingerprint(
                     dict(row), row.vendor_advisory_id, row.latest_revision_sha256,
-                ) == row.latest_asset_fingerprint]
+                    reason=row.reason, windows=windows,
+                ) == row.latest_asset_fingerprint
+                and (row.finding_vendor != "microsoft" or not (windows.source_stale(row.vendor_advisory_id)
+                    or windows.observation_stale(row.last_verified_at)))]
         active = {(row.id, row.finding_vendor, row.vendor_advisory_id): row for row in rows}
         workflow = latest_workflow_for_assets(connection, scope.tenant_id, {row.id for row in rows})
         source_keys = {(key[1], key[2], row.latest_revision_sha256) for key, row in active.items()}

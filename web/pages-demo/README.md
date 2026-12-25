@@ -1,6 +1,6 @@
 # Beacon interactive demo
 
-This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. Assignment and finding status changes are simulated and reset on reload. Administrative integrations and other unsupported writes are disabled. The demo does not represent actual vulnerability assessments.
+This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic `demo-operator` sees Operator menus and both work areas. Assignment, finding status and selected notification preferences (including Microsoft advisory-email approval/revocation) are simulated and reset on reload; Reports & export renders synthetic snapshots. Other administrative writes, credential handling, mail, backup requests, CSV uploads and external integrations are disabled. Use fictional information only. The demo does not represent actual vulnerability assessments.
 
 From `web`, install the locked dependencies with `pnpm install --frozen-lockfile`, then run:
 
@@ -8,11 +8,14 @@ From `web`, install the locked dependencies with `pnpm install --frozen-lockfile
 pnpm exec vite build --config vite.pages.config.mjs
 ```
 
-The build uses relative asset URLs so it works from a local server or any GitHub Pages project path. Preview it locally with `python3 -m http.server 4188 --bind 127.0.0.1 --directory pages-dist` and open `http://127.0.0.1:4188/`. Before publishing, verify that `.nojekyll` exists at the generated site root. Publish only that directory as the site artifact. The main Beacon image and deployment are unaffected. Review the public release and all bundled notices before enabling Pages or making the repository public.
+The build uses relative asset URLs so it works from a local server or any GitHub Pages project path. Preview it locally with `python3 -m http.server 4188 --bind 127.0.0.1 --directory pages-dist` and open `http://127.0.0.1:4188/`. Before publishing, verify that `.nojekyll` exists at the generated site root. Publish only that directory as the site artifact. The main Beacon image and deployment are unaffected. Review the intended released revision and all bundled notices before updating Pages.
 
 Verify the static build with `node pages-demo/review.mjs` from `web`. The review
 uses a temporary loopback HTTP server, checks desktop and mobile layouts,
-keyboard assignment, status changes, reload reset, SMTP disabled, and rejects
+keyboard assignment, status changes, reload reset, models and lifecycle,
+read-only Maintenance (no Create backup action), workspace Help,
+notification preference previews, server inventory/builds/
+reports, disabled real integrations, and rejects
 any request outside the static Pages path. No production service is touched.
 
 ## Publish after public-release approval

@@ -58,9 +58,12 @@ RESTRICTED_IOS_ADVISORY_IDS = frozenset({
     "cisco-sa-ios-invalid-url-dos-nvxszf6u",
     # Cisco Software Checker is release-wide, not hardware-specific.
     "cisco-sa-9800cl-openscep-sb4xtxzp",
+    "cisco-sa-sisf-dos-zgwt4ddy",
+    "cisco-sa-vlan-dos-27pur5rt",
     "cisco-sa-asr903-rsp3-arp-dos-wmfzdvjz",
     "cisco-sa-cat9k-acl-l4k7vxgd",
     "cisco-sa-nbar-dos-lavwtmet",
+    "cisco-sa-wlc-file-uplpd-rhzg9ufc",
     "cisco-sa-wlc-wncd-hfgmsfsd",
     "cisco-sa-wlc-wncd-p6gvt6hl",
     "cisco-sa-xe-secureboot-bypass-b6uyxysz",
@@ -68,8 +71,56 @@ RESTRICTED_IOS_ADVISORY_IDS = frozenset({
 # The PROFINET advisory has hardware restrictions outside its product tree.
 # The reviewed combinations are an independently documented subset, not a range.
 PROFINET_COMMON = frozenset({"15.2(5)E2", "15.2(5)E2c", "15.2(7)E"})
+# Scope changes must invalidate only decisions for these specific advisories.
+CATALYST_PORT_ADVISORY = "cisco-sa-cat9k-PtmD7bgy"
+WLC_DOS_ADVISORY = "cisco-sa-wlc-dos-hnX5KGOm"
+UPDATED_XE_SCOPES = frozenset({
+    CATALYST_PORT_ADVISORY.casefold(), WLC_DOS_ADVISORY.casefold(), "cisco-sa-wlc-file-uplpd-rhzg9ufc",
+})
+EXPANDED_XE_SCOPES = frozenset({
+    "cisco-sa-wlc-file-uplpd-rhzg9ufc", "cisco-sa-xe-secureboot-bypass-b6uyxysz",
+    "cisco-sa-sisf-dos-zgwt4ddy", "cisco-sa-vlan-dos-27pur5rt",
+})
+# Only concrete model PIDs listed in the matching vendor branch release notes.
+# 17.12 controller release notes list the full hardware/cloud PIDs; 17.9
+# Catalyst 9200 release notes list the hardware models and ordering variants.
+_WLC_1712 = ("C9800-CL-K9", "C9800-80-K9", "C9800-40-K9", "C9800-L-C-K9", "C9800-L-F-K9")
+_C9200_179 = (
+    "C9200-24T", "C9200-48T", "C9200-24P", "C9200-48P",
+    "C9200L-24P-4G", "C9200L-24P-4X", "C9200L-24T-4G", "C9200L-24T-4X",
+    "C9200L-48P-4G", "C9200L-48P-4X", "C9200L-48T-4G", "C9200L-48T-4X",
+)
+# Explicit non-vulnerable hardware identified by these exact vendor revisions.
+# C9300 switches may run an embedded WLC; a switch PID alone cannot exclude it.
+REVIEWED_IOS_XE_EXCLUDED_MODELS = {
+    ("cisco-sa-wlc-file-uplpd-rHZG9UfC",
+     "2d2243f7a97017adacd8ff6c3818d3c2d7f32a585673c33075fe85e85f67813c"): frozenset(
+        model + variant for model in _C9200_179 for variant in ("", "-A", "-E")
+    ),
+    ("cisco-sa-xe-secureboot-bypass-B6uYxYSZ",
+     "ff602fd51c363791599a3dbaf89fb05a9d6425b6778a73f365ba7bec1368fe9f"): frozenset(_WLC_1712),
+}
 REVIEWED_IOS_MODEL_SCOPES = {
-    ("cisco-sa-cat9k-PtmD7bgy",
+    ("cisco-sa-wlc-file-uplpd-rHZG9UfC",
+     "2d2243f7a97017adacd8ff6c3818d3c2d7f32a585673c33075fe85e85f67813c"): frozenset(
+        ("ios_xe", model, release)
+        for model in _WLC_1712 for release in ("17.12.1", "17.12.2", "17.12.3")
+    ),
+    ("cisco-sa-xe-secureboot-bypass-B6uYxYSZ",
+     "ff602fd51c363791599a3dbaf89fb05a9d6425b6778a73f365ba7bec1368fe9f"): frozenset(
+        ("ios_xe", model + variant, release)
+        for model in _C9200_179 for variant in ("", "-A", "-E")
+        for release in ("17.9.1", "17.9.1a", "17.9.2", "17.9.3", "17.9.4", "17.9.4a",
+                        "17.9.5", "17.9.5b", "17.9.6", "17.9.6a")
+    ),
+    (WLC_DOS_ADVISORY,
+     "4dc7bec6876dae8397280389f79634075d1d3f3720211e79fcb08ce9d56a556e"): frozenset(
+        ("ios_xe", model, release)
+        for model in ("CW9800H", "CW9800M")
+        for release in ("17.14.1", "17.15.1", "17.15.2", "17.15.2b", "17.15.3", "17.15.4",
+                        "17.15.4d", "17.16.1", "17.17.1", "17.18.1")
+    ),
+    (CATALYST_PORT_ADVISORY,
      "d706f4d9ca00514b53972dc66191c4fd005722e39d47b35d0479e3e36d3d12fa"): frozenset({
         ("ios_xe", "C9300-48P", "17.9.1"),
     }),

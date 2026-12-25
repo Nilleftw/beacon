@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 from sqlalchemy import insert, select
+from test_personal_advisories import publish
 from test_tenant_isolation import tenant_context  # noqa: F401
 
 from fortiwatch.api import ProductionApiSettings
@@ -22,6 +23,7 @@ from fortiwatch.entra_assignment_profiles import profile_scope
 from fortiwatch.local_auth import LocalAuthSettings, hash_password
 from fortiwatch.production import create_production_app
 from fortiwatch.sessions import COOKIE_NAME, CSRF_COOKIE_NAME
+from tests.test_smtp_delivery import tls_config  # noqa: F401
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://beacon-entra.example.test"
@@ -30,7 +32,218 @@ SECRET = "synthetic-app-secret-never-returned-01"
 PATH = "/api/settings/entra"
 
 
-def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):  # noqa: F811
+def check_subscription(context, external, headers, directory, person, monkeypatch, tls_config,  # noqa: F811
+                       admin, op_csrf, callback):
+    import re
+    import ssl
+    from email import policy
+    from email.parser import BytesParser
+
+    from sqlalchemy import create_engine, event, text
+
+    from fortiwatch import personal_advisories
+    from fortiwatch.findings import evaluate_asset
+    from fortiwatch.inventory import AssetInput, create_asset, create_site
+    from fortiwatch.personal_advisories import (
+        deliver_entra_code_one,
+        deliver_personal_advisory_one,
+        stage_personal_advisories,
+    )
+    from tests.test_smtp_delivery import _relay, _settings
+    from tools.compose_service import ENTRA_SYNC_GRANTS, SMTP_GRANTS
+
+    owner, app, workspace, other, operator, _ = context
+    path = "/api/account/advisory-subscription"
+    mailbox = path + "/mailbox"
+    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    permission = f"/api/system/microsoft-accounts/{person}/advisory-mail"
+
+    status = external.get(path).json()
+    assert status["reason"] == "ENTRA_SYNC_REQUIRED" and not status["available"] and not status["enabled"]
+    assert external.post(mailbox, headers=headers, json={"email": "no@example.test"}).status_code == 422
+    assert external.put(path, headers=headers, json={"enabled": True,"vendors": ["cisco"]}).status_code == 422
+    rows = admin.get("/api/system/team-memberships").json()["items"]
+    assert next(row["advisory_mail"] for row in rows if row["id"] == str(person)) is None
+    with owner.connect() as conn:
+        row = conn.execute(text("SELECT recipient,revision FROM entra_advisory_accounts WHERE object_id=:id"),
+                           {"id": person}).one()
+    grant = {"approved": True, "revision": str(row.revision)}
+    assert external.put(permission, headers=headers, json=grant).status_code == 403
+    assert admin.put(permission, json=grant).status_code == 403
+    assert admin.put(permission, headers=op_csrf, json=grant).status_code == 409
+    role = "entra_worker_" + uuid4().hex[:12]
+    sync_role = "entra_graph_" + uuid4().hex[:12]
+    with owner.begin() as conn:
+        conn.execute(text(f"CREATE ROLE {role} NOLOGIN"))
+        conn.execute(text(f"CREATE ROLE {sync_role} NOLOGIN"))
+        for privilege in ENTRA_SYNC_GRANTS:
+            conn.execute(text(f"GRANT {privilege} TO {sync_role}"))
+        for privilege in SMTP_GRANTS:
+            conn.execute(text(f"GRANT {privilege} TO {role}"))
+        # Even if an old/manual grant, mailbox proof, and pending code were
+        # somehow present, database recipient/claim/dispatch checks must refuse.
+        conn.execute(text("""UPDATE entra_advisory_accounts SET approved=true,eligible=true,
+            mailbox='proof@example.test',verified_at=now(),pending='pending@example.test',requested_at=now()
+            WHERE recipient=:recipient"""), {"recipient": row.recipient})
+        conn.execute(text("""INSERT INTO personal_advisory_subscriptions
+            (principal_id,generation,verified_at,enabled,vendors)
+            SELECT recipient,gen_random_uuid(),verified_at,true,ARRAY['cisco']
+            FROM entra_advisory_accounts WHERE recipient=:recipient"""), {"recipient": row.recipient})
+        assert not conn.scalar(text("SELECT EXISTS(SELECT 1 FROM personal_advisory_recipient(:recipient))"),
+                               {"recipient": row.recipient})
+    worker = create_engine(owner.url)
+    graph = create_engine(owner.url)
+
+    @event.listens_for(worker, "connect")
+    def restrict(dbapi, _):
+        dbapi.execute(f"SET ROLE {role}")
+        dbapi.commit()
+
+    @event.listens_for(graph, "connect")
+    def graph_restrict(dbapi, _):
+        dbapi.execute(f"SET ROLE {sync_role}")
+        dbapi.commit()
+
+    graph_path = PATH + "/advisory-sync"
+    payload = {"client_id":str(uuid4()),"client_secret":"synthetic-graph-secret-do-not-return-"+uuid4().hex,
+               "revision":None}
+    assert external.put(graph_path,headers=headers,json=payload).status_code == 403
+    assert admin.put(graph_path,json=payload).status_code == 403
+    saved = admin.put(graph_path,headers=op_csrf,json=payload)
+    assert saved.status_code == 200 and payload["client_secret"] not in saved.text
+    revision = saved.json()["draft"]["revision"]
+    assert saved.json()["enabled"] is False
+    assert admin.post(graph_path+"/enable",headers=op_csrf,json={"revision":revision}).status_code == 409
+    args = {"revision":revision,"person":str(person)}
+    assert admin.post(graph_path+"/test",headers=op_csrf,json=args).status_code == 200
+    with graph.begin() as conn:
+        target = conn.execute(text("SELECT * FROM claim_entra_graph_test(:revision)"), args).one()
+        assert conn.scalar(text("SELECT finish_entra_graph_test(:revision,:activation,:lease,'UNAVAILABLE')"),
+                           {"revision":revision,"activation":target.activation,"lease":target.lease})
+    assert admin.post(graph_path+"/enable",headers=op_csrf,json={"revision":revision}).status_code == 409
+    assert admin.post(graph_path+"/test",headers=op_csrf,json=args).status_code == 200
+    with graph.begin() as conn:
+        target = conn.execute(text("SELECT * FROM claim_entra_graph_test(:revision)"), args).one()
+        assert not conn.scalar(text("SELECT finish_entra_graph_test(:revision,:activation,:lease,'ALLOWED')"),
+                               {"revision":uuid4(),"activation":target.activation,"lease":target.lease})
+        assert conn.scalar(text("SELECT finish_entra_graph_test(:revision,:activation,:lease,'ALLOWED')"),
+                           {"revision":revision,"activation":target.activation,"lease":target.lease})
+    enabled = admin.post(graph_path+"/enable",headers=op_csrf,json={"revision":revision})
+    assert enabled.status_code == 200 and enabled.json()["enabled"] is True
+
+    def prove(outcome, dispatch=False):
+        with graph.begin() as conn:
+            conn.execute(text("SELECT entra_graph_heartbeat(:revision)"),{"revision":revision})
+            target = conn.execute(text("SELECT * FROM claim_entra_graph_target(:revision)"),
+                                  {"revision":revision}).one()
+            assert target.person == person and target.directory == directory
+            assert bool(target.request) == dispatch
+            assert conn.scalar(text("SELECT finish_entra_graph_target("
+                                    ":revision,:id,:lease,:request,:outcome)"),
+                               {"revision":revision,"id": target.recipient,"lease": target.lease,
+                                "request": target.request,"outcome": outcome})
+
+    server, client = tls_config
+    try:
+        with monkeypatch.context() as patch, _relay("starttls", server) as relay:
+            patch.setattr(ssl, "create_default_context", lambda: client)
+            settings = _settings(relay.server_address[1])
+            assert deliver_entra_code_one(worker, settings, ORIGIN) is None
+            assert deliver_personal_advisory_one(worker,settings,ORIGIN) is None
+            assert not relay.messages
+            # A user opts in; only the narrow sync role can establish fresh proof.
+            with owner.begin() as conn:
+                conn.execute(text("SELECT stop_entra_mail(:id,false)"), {"id": row.recipient})
+            pending = external.post(path + "/sync", headers=headers, json={}).json()
+            assert pending["reason"] == "ENTRA_SYNC_PENDING"
+            for db in (app,worker):
+                with db.connect() as conn:
+                    assert not conn.scalar(text("SELECT has_function_privilege(current_user,"
+                                                "'claim_entra_sync_target()','EXECUTE')"))
+            with graph.connect() as conn:
+                assert not conn.scalar(text("SELECT has_table_privilege(current_user,"
+                                            "'entra_advisory_accounts','SELECT,UPDATE')"))
+            prove("ALLOWED")
+            assert external.get(path).json()["reason"] == "ENTRA_VERIFY"
+            with owner.begin() as conn:
+                conn.execute(text("UPDATE entra_advisory_accounts SET requested_at=NULL WHERE object_id=:id"),
+                             {"id": person})
+            mail = external.post(mailbox, headers=headers, json={"email": "proof@example.test"}).json()
+            assert mail["pending"]
+            assert deliver_entra_code_one(worker, settings, ORIGIN) == "ACCEPTED"
+            plain = BytesParser(policy=policy.default).parsebytes(relay.messages[-1]).get_body(
+                preferencelist=("plain",)).get_content()
+            code = re.search(r"\b[a-f0-9]{32}\b", plain)[0]
+            result = external.post(mailbox, headers=headers, json={"code": code}).json()
+            assert result["available"]
+            prefs = {"enabled": True,"vendors": ["fortinet"],"verification": result["verification"]}
+            assert external.put(path, headers=headers, json=prefs).json()["enabled"]
+            site = create_site(app, operator, workspace, "Private synthetic")
+            asset = create_asset(app, operator, workspace, AssetInput(
+                site, "hidden.example.test", "fortinet", "fortimanager", "7.4.9"))
+            assert external.post("/auth/logout", headers=headers).status_code == 204
+            # First actual batch gets its own fresh proof even though the user is signed out.
+            for suffix,outcome in ((915,"ALLOWED"),(916,"DENIED")):
+                with owner.begin() as conn:
+                    conn.execute(text("UPDATE personal_advisory_subscriptions SET next_digest_at=now()"))
+                advisory = publish(owner, suffix)
+                evaluate_asset(app, operator, workspace, asset, "fortinet", advisory)
+                assert stage_personal_advisories(app, operator, [workspace,other]) == 1
+                old_sleep = personal_advisories.time.sleep
+                def recheck(seconds, outcome=outcome):
+                    if seconds == 0.25:
+                        prove(outcome, dispatch=True)
+                    else:
+                        old_sleep(seconds)
+                with patch.context() as inner:
+                    inner.setattr(personal_advisories.time,"sleep",recheck)
+                    assert deliver_personal_advisory_one(worker,settings,ORIGIN) == (
+                        "ACCEPTED" if outcome == "ALLOWED" else None)
+                assert len(relay.messages) == 2
+            with owner.connect() as conn:
+                assert not conn.scalar(text("SELECT eligible OR approved OR mailbox IS NOT NULL "
+                                            "FROM entra_advisory_accounts WHERE object_id=:id"),
+                                       {"id": person})
+                assert conn.scalar(text("SELECT status FROM personal_advisory_jobs "
+                                        "WHERE vendor_advisory_id=:id"),
+                                   {"id": advisory}) == "CANCELLED"
+            begin=external.get("/auth/login",follow_redirects=False)
+            assert callback(external,begin.headers["Location"]).headers["Location"] == "/"
+            headers["X-CSRF-Token"]=external.cookies[CSRF_COOKIE_NAME]
+            pending = external.post(path+"/sync",headers=headers,json={}).json()
+            assert pending["reason"] == "ENTRA_SYNC_PENDING"
+            with graph.begin() as conn:
+                inflight = conn.execute(text("SELECT * FROM claim_entra_graph_target(:revision)"),
+                                        {"revision":revision}).one()
+            # A credential rotation invalidates prior leases and enrollment in the same DB gate.
+            rotated = admin.put(graph_path,headers=op_csrf,json={**payload,
+                "revision":revision,"client_secret":"synthetic-replacement-graph-secret-1234"}).json()
+            assert rotated["draft"]["revision"] != revision and not rotated["enabled"]
+            with graph.begin() as conn:
+                assert not conn.scalar(text("SELECT finish_entra_graph_target("
+                    ":revision,:id,:lease,:request,'ALLOWED')"),{"revision":revision,
+                    "id":inflight.recipient,"lease":inflight.lease,"request":inflight.request})
+                assert conn.execute(text("SELECT * FROM claim_entra_graph_target(:revision)"),
+                                    {"revision":revision}).one_or_none() is None
+            assert admin.post(graph_path+"/enable",headers=op_csrf,
+                              json={"revision":rotated["draft"]["revision"]}).status_code == 409
+            with owner.begin() as conn:
+                conn.execute(text("SELECT invalidate_entra_mail(NULL)"))
+            restored = admin.get(graph_path).json()
+            assert not restored["matching"] and not restored["enabled"]
+
+    finally:
+        worker.dispose()
+        graph.dispose()
+        with owner.begin() as conn:
+            conn.execute(text("SELECT invalidate_entra_mail(NULL)"))
+            conn.execute(text(f"DROP OWNED BY {role}"))
+            conn.execute(text(f"DROP ROLE {role}"))
+            conn.execute(text(f"DROP OWNED BY {sync_role}"))
+            conn.execute(text(f"DROP ROLE {sync_role}"))
+
+
+def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, tls_config):  # noqa: F811
     owner, _, workspace, other_workspace, operator, (_, manual_viewer) = tenant_context
     member = uuid4()
     local = LocalAuthSettings(ORIGIN, "synthetic-entra-session-key-at-least-32", "operator",
@@ -43,6 +256,10 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
         ))
     tmp_path.chmod(0o700)
     monkeypatch.setenv("FW_ENTRA_SETTINGS_DIR", str(tmp_path))
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(mode=0o700)
+    monkeypatch.setenv("FW_ENTRA_GRAPH_SETTINGS_DIR", str(graph_dir))
+    monkeypatch.setenv("BEACON_ENTRA_SYNC_AVAILABLE", "1")
     settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
     tenant_id, client_id = uuid4(), uuid4()
     provider_up = True
@@ -113,6 +330,18 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
         assert external.get("/auth/login", follow_redirects=False).headers["Location"].startswith("/")
         op_csrf = signin(admin, "operator")
         member_csrf = signin(local_member, "local-technician")
+        backup = "/api/settings/maintenance/online"
+        package = {"mode":"full", "password":"synthetic-only-password"}
+        monkeypatch.setattr("fortiwatch.backup_api.exchange",
+                            lambda message: b'Beacon-1\x00test' if message["action"] == "download"
+                            else b'{"status":"running"}')
+
+        def denied_backup(client, headers):
+            assert client.get(backup).status_code == 403
+            assert client.post(backup, headers=headers, json=package).status_code == 403
+            assert client.post(f"{backup}/{uuid4()}/download", headers=headers).status_code == 403
+
+        denied_backup(local_member, member_csrf)
         body = {"tenant_id": str(tenant_id), "client_id": str(client_id),
                 "client_secret": SECRET, "expected_revision": None}
         assert local_member.put(PATH, headers=member_csrf, json=body).status_code == 403
@@ -147,6 +376,9 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
         assert external.get("/api/context").json()["can_create_site"] is False
         assert not external.get("/auth/session").json().get("can_manage_accounts")
         viewer_headers = {"Origin": ORIGIN, "X-CSRF-Token": external.cookies[CSRF_COOKIE_NAME]}
+        denied_backup(external, viewer_headers)
+        check_subscription(tenant_context, external, viewer_headers, tenant_id, principal_id,
+                           monkeypatch, tls_config, admin, op_csrf, callback)
         assert external.post("/api/sites", headers=viewer_headers, json={"name": "Denied"}).status_code == 403
         for path in (PATH, "/api/system/accounts", "/api/system/roles"):
             assert external.get(path).status_code == 403
@@ -166,12 +398,20 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
             assert result.headers["Location"] == "/?microsoft=unavailable"
             assert denied.get("/api/context").status_code == 403
         principal_id = login_principal
+        with browser() as removed:
+            attempt = removed.get("/auth/login", follow_redirects=False)
+            denied_result = callback(removed, attempt.headers["Location"])
+            assert denied_result.headers["Location"] == "/?microsoft=unavailable"
+            assert external.get("/api/account/advisory-subscription").json()["reason"] == "ENTRA_SIGN_IN"
+            items = admin.get("/api/system/team-memberships").json()["items"]
+            assert next(r for r in items if r["id"] == str(principal_id))["advisory_mail"] is None
         app_roles = ["Beacon.Technician"]
         with browser() as tech:
             attempt = tech.get("/auth/login", follow_redirects=False)
             assert callback(tech, attempt.headers["Location"]).headers["Location"] == "/"
             assert tech.get("/api/context").json()["can_create_site"] is True
             tech_headers = {"Origin": ORIGIN, "X-CSRF-Token": tech.cookies[CSRF_COOKIE_NAME]}
+            denied_backup(tech, tech_headers)
             assert tech.post(f"/api/sites?workspace_id={other_workspace}", headers=tech_headers,
                              json={"name": "Synthetic Entra Site"}).status_code == 201
             assert external.get("/api/context").json()["can_create_site"] is False
@@ -188,6 +428,13 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
             assert entra_operator.get("/api/system/accounts").status_code == 200
             assert entra_operator.get("/api/system/roles").status_code == 200
             csrf = {"Origin": ORIGIN, "X-CSRF-Token": entra_operator.cookies[CSRF_COOKIE_NAME]}
+            for client, headers in ((admin, op_csrf), (entra_operator, csrf)):
+                assert client.get(backup).status_code == 200
+                assert client.post(backup, json=package).status_code == 403
+                assert client.post(backup, json=package, headers=headers).status_code == 202
+                endpoint = f"{backup}/{uuid4()}/download"
+                assert client.post(endpoint).status_code == 403
+                assert client.post(endpoint, headers=headers).content == b"Beacon-1\x00test"
             assert entra_operator.post("/api/system/accounts",
                                        json={"username": "no-csrf"}).status_code == 403
             created = entra_operator.post("/api/system/accounts", headers=csrf,
@@ -245,7 +492,17 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch):
         new_rev = {"revision": rotated["draft"]["revision"]}
         begin = admin.post(PATH + "/test", headers=op_csrf, json=new_rev)
         assert callback(admin, begin.json()["url"]).headers["Location"].startswith("/?entra-test=passed")
+        # A registration rotation cannot carry approval into the next registration.
+        items = admin.get("/api/system/team-memberships").json()["items"]
+        permission = next(row["advisory_mail"] for row in items if row["id"] == str(principal_id))
+        assert permission is None
+        endpoint = f"/api/system/microsoft-accounts/{principal_id}/advisory-mail"
+        assert admin.put(endpoint, headers=op_csrf,
+                         json={"revision": str(uuid4()), "approved": True}).status_code == 409
         assert admin.post(PATH + "/enable", headers=op_csrf, json=new_rev).json()["active"]
+        with owner.connect() as conn:
+            from sqlalchemy import text
+            assert not conn.scalar(text("SELECT count(*) FROM entra_advisory_accounts WHERE approved"))
         assert not external.get("/auth/session").json()["authenticated"]
         assert external.get("/api/context").status_code == 403
         begin = external.get("/auth/login", follow_redirects=False)

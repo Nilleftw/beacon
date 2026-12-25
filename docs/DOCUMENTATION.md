@@ -21,6 +21,8 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | --- | --- | --- |
 | [README](../README.md) | Guide | Installing or evaluating the app. Update when the main entry points or supported scope change. |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Current rule | Preparing a change or review. Update the shared workflow, not individual task notes. |
+| [Release notes](releases/README.md) | Index | Find published notes and pending versions. Update for every release and patch. |
+| [Beacon v0.1.0](releases/v0.1.0.md) | Release notes | Changes, upgrade steps, limitations and verification. |
 | [Administrator quick start](ADMIN_GUIDE.md) | Guide | Setting up accounts, SSO, SMTP, sources and inventory for a compatible installation. |
 | [Documentation map](DOCUMENTATION.md) | Guide | Choosing what to read. Update when tracked Markdown is added, moved, removed or changes purpose. |
 | [Security policy](../SECURITY.md) | Current policy | Reporting a security issue or deciding what can be shared. Update if reporting policy changes. |
@@ -36,6 +38,7 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [Desktop UI verification](DESKTOP_UI_VERIFICATION.md) | Current checklist | Planning and recording visual, keyboard and responsive checks. Update if the review method changes. |
 | [UI review matrix](UI_REVIEW_MATRIX.md) | Verification reference | Finding affected routes, nested states and existing coverage. Update when routes, states or test coverage change. |
 | [Web development](../web/README.md) | Guide | Building or testing the app or standalone synthetic lab. Update the frontend commands when they change. |
+| [Synthetic Pages demo](../web/pages-demo/README.md) | Guide | Build and test the offline GitHub Pages fixture and review the public artifact. |
 | [UI pattern reference](../web/ui-reference/README.md) | Example | Trying a Carbon pattern in the standalone reference, not choosing a deployment. Update when its examples change. |
 | [IBM Plex fonts](../frontend/src/fonts/README.md) | Provenance reference | Updating bundled fonts. Update with the font version, source and license information. |
 
@@ -46,6 +49,10 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [Docker Compose](COMPOSE.md) | Guide | Installing, upgrading or changing services, settings and volumes. Update affected instructions for source-built and prebuilt Docker. |
 | [Operations](OPERATIONS.md) | Guide | Checking readiness, source freshness or backup and restore, or running a configured instance. Update when operating steps change. |
 | [Authentication and access](AUTH.md) | Guide | Configuring or changing local accounts, Entra sign-in, roles or sessions. Update with supported behavior and verification. |
+| [Account invitations](account-invitations.md) | Guide | Invite local users by verified email. |
+| [Advisory reports](REPORTS.md) | Guide | Prepare, copy or export scoped advisory reports. |
+| [Notifications](vulnerability-notifications.md) | Guide | Configure customer contacts and personal advisory subscriptions. |
+| [Authentication review](security/AUTHENTICATION_REVIEW.md) | Historical review | Review authentication hardening evidence and explicit limits. |
 | [Firewall requirements](NETWORK.md) | Current reference | Reviewing inbound access or worker egress. Update when a required destination, port or optional integration changes. |
 | [Versions and releases](RELEASING.md) | Guide | Cutting, verifying or identifying a release or Docker image. Update when versioning or publication changes. |
 | [ADR 0031: Local production authentication](adr/0031-local-production-auth.md) | Historical decision | Understanding why local sign-in came first. It is not the current setup guide; use [Authentication and access](AUTH.md) for that. |
@@ -55,6 +62,8 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | Document | Kind | Read or update when |
 | --- | --- | --- |
 | [Advisory sources](SOURCES.md) | Current reference | Adding a source or changing coverage or provenance. Update coverage and known limits, not assumptions. |
+| [Windows Server](WINDOWS_SERVER.md) | Guide | Configure the server source, import verified OS build observations and review matching limits. |
+| [Synthetic fixtures](../tests/fixtures/README.md) | Provenance reference | Maintain synthetic test data without copying vendor documents. |
 | [Cisco Software Checker](CISCO_CHECKER.md) | Guide | Enabling or changing the optional authenticated lookup. Update supported setup, rate or cache behavior when it changes. |
 | [Firmware fix matching](firmware-fix-matching.md) | Current rule | Interpreting or changing first-fixed evidence and applicability. Update when reviewed matching rules change. |
 | [Firmware catalog](fortios-release-catalog.md) | Guide | Changing FortiOS or optional product release catalog sync and its evidence. Update source bounds, model scope and operation separately from assessment. |

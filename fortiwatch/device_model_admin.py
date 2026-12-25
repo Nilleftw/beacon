@@ -50,7 +50,11 @@ def _operator(
             ManagedLocalAccount.principal_id == principal.id,
         ).with_for_update(read=True))
     if conn.scalar(select(global_role(principal.id, principal.entra_session_hash))) != "admin":
-        raise PermissionError("model catalogue administration requires Operator")
+        from fortiwatch.feature_permissions import account_features
+        access = account_features(conn, principal.id) if principal.feature_permissions is not None else None
+        # Destructive or linked-device correction remains Operator-only.
+        if write or access is None or "models_read" not in access.permissions:
+            raise PermissionError("model catalogue administration requires Operator")
 
 
 def _membership_revision(uses: list[ModelUse]) -> str:

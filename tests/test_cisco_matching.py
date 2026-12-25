@@ -806,3 +806,46 @@ def test_reviewed_cisco_asa_positive_only_does_not_infer_fixed_or_extend_to_ftd(
     assert evaluate_cisco(raw, AssetSoftware("asa", "9.20.3.99", model="FPR-1010")).state == "UNKNOWN"
     assert evaluate_cisco(raw, AssetSoftware("asa", "9.20.3.4", model="FPR-2110")).state == "UNKNOWN"
     assert evaluate_cisco(raw, AssetSoftware("ftd", "7.4.2", model="FPR-2110")).state == "UNKNOWN"
+
+
+def test_controller_and_switch_notes_limit_generic_xe(monkeypatch):
+    from fortiwatch.cisco_ios import CATALYST_PORT_ADVISORY, WLC_DOS_ADVISORY
+
+    for advisory, release, model in (
+        (WLC_DOS_ADVISORY, "17.15.1", "CW9800H"),
+        (CATALYST_PORT_ADVISORY, "17.9.1", "C9300-48P"),
+    ):
+        payload = json.loads(document(version=release))
+        payload["document"]["tracking"]["id"] = advisory
+        payload["document"]["notes"] = [{}, {"title": "Vulnerable Products", "text": model}]
+        family = payload["product_tree"]["branches"][0]["branches"][0]
+        family["branches"][0]["name"] = release.rsplit(".", 1)[0]
+        raw = json.dumps(payload).encode()
+        scopes = cisco_matching.REVIEWED_IOS_MODEL_SCOPES
+        approved = next(scope for (name, _), scope in scopes.items() if name == advisory)
+        monkeypatch.setitem(scopes, (advisory, hashlib.sha256(raw).hexdigest()), approved)
+        result = evaluate_cisco(raw, AssetSoftware("ios_xe", release, model=model))
+        assert "/document/notes/1/text" in result.evidence_pointers
+        if advisory == WLC_DOS_ADVISORY:
+            assert result.state == "AFFECTED"
+            assert evaluate_cisco(raw, AssetSoftware("ios_xe", release, model="CW9800M")).state == "AFFECTED"
+            assert evaluate_cisco(raw, AssetSoftware("ios_xe", release, model="C9300-48P")).state == "UNKNOWN"
+        else:
+            assert result.state == "UNKNOWN" and "TrustSec" in result.reason
+        for other in (None, "C9120AXI", "ASR1001-X", "Catalyst Center", "DNAC"):
+            assert evaluate_cisco(raw, AssetSoftware("ios_xe", release, model=other)).state == "UNKNOWN"
+        assert evaluate_cisco(raw, AssetSoftware("aireos", release, model=model)).state == "UNKNOWN"
+        assert evaluate_cisco(raw + b" ", AssetSoftware("ios_xe", release, model=model)).state == "UNKNOWN"
+
+
+@pytest.mark.parametrize("pack", ["APSP", "AP Service Pack", "Access Point Service Pack"])
+def test_controller_release_cannot_prove_ap_fix_without_pack(monkeypatch, pack):
+    payload = json.loads(document(status={"first_fixed": ["CSAFPID-1"]}, version="17.9.4"))
+    payload["document"]["notes"] = [{"title": "Fixed Software", "text": f"AP fix requires {pack} 1"}]
+    raw = json.dumps(payload).encode()
+    monkeypatch.setattr(cisco_matching, "REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS",
+                        {("cisco-sa-synthetic", hashlib.sha256(raw).hexdigest())})
+    for model in ("CW9800H", "C9120AXI", None):
+        result = evaluate_cisco(raw, AssetSoftware("ios_xe", "17.9.4", model=model))
+        assert (result.state, result.fixed_version) == ("UNKNOWN", None)
+        assert result.evidence_pointers == ("/document/notes/0/text",)

@@ -12,6 +12,9 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 from typing import Literal, cast
+from uuid import UUID
+
+from fortiwatch.mail_templates import account_html
 
 _SOCKET_TIMEOUT = 8.0
 _MAX_RECIPIENTS = 25
@@ -113,8 +116,11 @@ class SMTPSettings:
                    cast(TLSMode, tls), sender, username, password)
 
 
-def send_text(settings: SMTPSettings, *, recipients: Sequence[str], subject: str, body: str) -> None:
-    """Submit one plain-text message. No retry; acceptance is not final delivery."""
+def send_text(
+    settings: SMTPSettings, *, recipients: Sequence[str], subject: str, body: str,
+    html_body: str | None = None, message_id: UUID | None = None,
+) -> None:
+    """Submit plain text with an optional branded alternative. No transport retry."""
     if (not valid_mailbox(settings.sender) or isinstance(recipients, str)
             or not 1 <= len(recipients) <= _MAX_RECIPIENTS
             or not all(valid_mailbox(address) for address in recipients)
@@ -129,9 +135,24 @@ def send_text(settings: SMTPSettings, *, recipients: Sequence[str], subject: str
         message["To"] = recipients[0] if len(recipients) == 1 else "undisclosed-recipients:;"
         message["Subject"] = subject
         message["Date"] = formatdate(usegmt=True)
-        message["Message-ID"] = make_msgid(domain=settings.sender.rsplit("@", 1)[1])
+        domain = settings.sender.rsplit("@", 1)[1]
+        message["Message-ID"] = (
+            f"<beacon.{message_id}@{domain}>" if message_id else make_msgid(domain=domain)
+        )
         message.set_content(body, cte="quoted-printable")
-    except (ValueError, UnicodeError):
+        html = html_body if html_body is not None else account_html(subject, body)
+        if html is not None:
+            if len(html.encode("utf-8")) > _MAX_BODY_BYTES:
+                raise SMTPDeliveryError("SMTP_INVALID_MESSAGE")
+            message.add_alternative(html, subtype="html", cte="quoted-printable")
+            cast(EmailMessage, message.get_body(preferencelist=("html",))).add_related(
+                (Path(__file__).with_name("assets") / "beacon-wordmark.png").read_bytes(),
+                maintype="image", subtype="png", cid="<beacon-wordmark>", disposition="inline",
+                filename="beacon-wordmark.png",
+            )
+    except (ValueError, UnicodeError, OSError):
+        # A missing/damaged packaged wordmark is a pre-submission preparation
+        # error. Do not crash the delivery worker or attempt an ambiguous send.
         raise SMTPDeliveryError("SMTP_INVALID_MESSAGE") from None
 
     client: smtplib.SMTP | None = None

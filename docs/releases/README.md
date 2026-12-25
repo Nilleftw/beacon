@@ -1,0 +1,9 @@
+# Beacon release notes
+
+## Versions
+
+- [v0.1.0](v0.1.0.md) — feature release notes; [GitHub release and assets](https://github.com/Nilleftw/beacon/releases/tag/v0.1.0).
+- [v0.0.1 on GitHub](https://github.com/Nilleftw/beacon/releases/tag/v0.0.1) — original release notes and assets.
+
+For installation or recovery, use the files from the release you are running.
+Maintainers should follow the [release checklist](../RELEASING.md#release-notes-for-every-version).

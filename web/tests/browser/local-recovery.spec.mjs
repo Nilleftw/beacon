@@ -4,7 +4,7 @@ const recovery='/auth/local/recovery';
 const token='A'.repeat(43);
 const password='synthetic-recovery-password';
 
-async function fixture(page,{mode='local',localAvailable=false,signedIn=false,available=true,eligible=false,reject=[],reuseOnce=false}={}) {
+async function fixture(page,{mode='local',localAvailable=false,signedIn=false,available=true,eligible=false,reject=[],reuseOnce=false,blockedOnce=false}={}) {
  const writes=[];
  await page.route('**/auth/**',async route=>{
   const request=route.request(),name=new URL(request.url()).pathname;
@@ -16,6 +16,7 @@ async function fixture(page,{mode='local',localAvailable=false,signedIn=false,av
   writes.push({name,action,body:request.postDataJSON(),csrf:request.headers()['x-csrf-token'],
    referrer:request.headers().referer,search:new URL(request.url()).search});
   if(reuseOnce&&action==='redeem'&&writes.filter(w=>w.action==='redeem').length===1)return route.fulfill({status:422,json:{error:{code:'PASSWORD_REUSE'}}});
+  if(blockedOnce&&action==='redeem'&&writes.filter(w=>w.action==='redeem').length===1)return route.fulfill({status:422,json:{error:{code:'PASSWORD_BLOCKED'}}});
   if(reject.includes(action))return route.fulfill({status:400});
   if(action==='request'||action==='enroll')return route.fulfill({status:202,json:{accepted:true}});
   return route.fulfill({status:204});
@@ -213,4 +214,38 @@ for(const width of [1512,390])test('reused password gets a specific error and th
  await page.getByRole('button',{name:'Change password'}).click();
  await expect(page.getByText('Password changed. Sign in with your new password.')).toBeVisible();
  expect(writes.map(w=>w.body)).toEqual([{token,new_password:password},{token,new_password:password+'-different'}]);
+});
+
+
+for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('blocklisted reset candidate keeps its link and specific field error at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+ if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
+ const writes=await fixture(page,{blockedOnce:true});
+ await page.setViewportSize({width,height:900});
+ await page.goto('/#/local-recovery/reset/'+token);
+ const next=page.getByLabel('New password',{exact:true}),confirm=page.getByLabel('Confirm new password');
+ await next.fill('1234567890123456');await confirm.fill('1234567890123456');
+ await page.getByRole('button',{name:'Change password'}).press('Enter');
+ await expect(page.getByText('Choose a less common or less predictable password. A unique passphrase works well.')).toBeVisible();
+ await expect(next).toHaveAttribute('aria-invalid','true');await expect(next).toBeFocused();await expect(next).toHaveValue('');
+ await fit(page);await page.screenshot({path:info.outputPath('reset-blocked.png')});
+ await next.fill(password+'-different');await confirm.fill(password+'-different');
+ await page.getByRole('button',{name:'Change password'}).click();
+ await expect(page.getByText('Password changed. Sign in with your new password.')).toBeVisible();
+ expect(writes.map(w=>w.body)).toEqual([{token,new_password:'1234567890123456'},{token,new_password:password+'-different'}]);
+});
+
+for(const width of [1512,390,320])test('invite link strips token and sets password '+width,async({page},info)=>{
+ const writes=await fixture(page,{available:false});
+ await page.setViewportSize({width,height:900});await page.goto('/#/local-recovery/invite/'+token);
+ await expect(page.getByRole('heading',{name:'Set up your Beacon account'})).toBeVisible();
+ expect(new URL(page.url()).hash).toBe('');
+ await page.getByLabel('New password',{exact:true}).fill(password);
+ await page.getByLabel('Confirm new password').fill(password+' mismatch');
+ await expect(page.getByText('Passwords do not match.')).toBeVisible();
+ await page.getByLabel('Confirm new password').fill(password);
+ await page.screenshot({path:info.outputPath('invite-password.png'),animations:'disabled'});
+ if(width===1512)await page.getByRole('button',{name:'Set password'}).press('Enter');else await page.getByRole('button',{name:'Set password'}).click();
+ await expect(page.getByText('Account created. Sign in with your new password.')).toBeVisible();
+ expect(writes).toEqual([{name:recovery+'/invite',action:'invite',body:{token,new_password:password},csrf:undefined,referrer:undefined,search:''}]);
+ await fit(page);
 });

@@ -3,14 +3,18 @@ import {Link} from '@carbon/react';
 
 const destinations=[
  ['Teams','#/settings/teams',true],['Users & roles','#/system/users',true],['Single sign-on','#/settings/sso','sso'],
- ['Sources','#/settings/sources'],['SMTP','#/settings/smtp'],
- ['System status','#/system'],['Audit log','#/system/audit'],['Region settings','#/settings/region'],
+ ['Sources','#/settings/sources'],['SMTP','#/settings/smtp'],['Notifications','#/settings/notifications',true],
+ ['Maintenance','#/settings/maintenance',true],['System status','#/system'],['Audit log','#/system/audit','audit'],['Region settings','#/settings/region'],
 ];
 
-export function SettingsNavigation({operator,ssoOperator=operator,current}){
- return <nav className="settings-local-nav" aria-label="Settings navigation">
-  <ul>{destinations.filter(([, ,restricted])=>restricted==='sso'?ssoOperator:!restricted||operator).map(([label,href])=><li key={href}>
+export function SectionNavigation({label,items,current}){
+ return <nav className="settings-local-nav" aria-label={label}>
+  <ul>{items.map(([label,href])=><li key={href}>
    <Link href={href} aria-current={href===current?'page':undefined}>{label}</Link>
   </li>)}</ul>
  </nav>;
+}
+
+export function SettingsNavigation({operator,ssoOperator=operator,auditAllowed=true,current}){
+ return <SectionNavigation label="Settings navigation" items={destinations.filter(([, ,restricted])=>restricted==='sso'?ssoOperator:restricted==='audit'?auditAllowed:!restricted||operator)} current={current}/>;
 }

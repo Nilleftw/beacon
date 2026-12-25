@@ -15,10 +15,13 @@ from sqlalchemy import ColumnElement, Connection, Engine, delete, func, insert, 
 
 from fortiwatch.auth_claims import EntraIdentity, beacon_app_role
 from fortiwatch.db import AuthSession
+from fortiwatch.entra_refresh_crypto import RefreshBinding, RefreshMaterial, seal_refresh
 
 COOKIE_NAME = "__Host-fortiwatch"
 CSRF_COOKIE_NAME = "__Host-fortiwatch-csrf"
 SESSION_MINUTES = 30
+ENTRA_ROLE_MAX = timedelta(minutes=30)
+ENTRA_RENEW_BEFORE = timedelta(minutes=10)
 LOCAL_IDLE = timedelta(minutes=30)
 LOCAL_MAX_MINUTES = 8 * 60
 
@@ -108,6 +111,7 @@ def consume_oauth(engine: Engine, key: str, cookie: str, state: str) -> tuple[st
 def complete_login(
     engine: Engine, key: str, cookie: str, identity: EntraIdentity,
     expected_tenant_id: UUID, customer_tenant_id: UUID, *, managed_app_role: str | None = None,
+    renewal: tuple[UUID, UUID, RefreshMaterial] | None = None, minutes: int = LOCAL_MAX_MINUTES,
 ) -> SessionTokens:
     """Require a customer grant and rotate the cookie after token verification."""
     if identity.tenant_id != expected_tenant_id:
@@ -132,13 +136,46 @@ def complete_login(
         ).returning(AuthSession.id_hash)).scalar_one_or_none()
         if removed is None:
             raise PermissionError("OAuth session unavailable")
+        now = connection.execute(select(func.clock_timestamp())).scalar_one()
+        session_hash = _digest(key, tokens.cookie)
+        fixed_deadline = now + timedelta(minutes=SESSION_MINUTES)
+        if managed_app_role is not None:
+            fixed_deadline = min(fixed_deadline, now + timedelta(minutes=minutes))
+            if identity.issued_at is not None and identity.expires_at is not None:
+                fixed_deadline = min(fixed_deadline,
+                                     datetime.fromtimestamp(identity.issued_at, UTC) + ENTRA_ROLE_MAX,
+                                     datetime.fromtimestamp(identity.expires_at, UTC))
+            if fixed_deadline <= now:
+                raise PermissionError("role freshness unavailable")
+        deadlines: dict[str, object] = {"expires_at": fixed_deadline}
+        if renewal is not None:
+            if managed_app_role is None or identity.expires_at is None or identity.issued_at is None:
+                raise PermissionError("renewal requires verified managed identity")
+            application, activation, material = renewal
+            if (material.subject != identity.subject or material.issued_at != identity.issued_at
+                or material.auth_time != identity.auth_time):
+                raise PermissionError("renewal identity mismatch")
+            absolute = now + timedelta(minutes=min(minutes, LOCAL_MAX_MINUTES))
+            idle = min(now + LOCAL_IDLE, absolute)
+            role = min(absolute, now + ENTRA_ROLE_MAX,
+                       datetime.fromtimestamp(identity.issued_at, UTC) + ENTRA_ROLE_MAX,
+                       datetime.fromtimestamp(identity.expires_at, UTC))
+            if role <= now:
+                raise PermissionError("role freshness unavailable")
+            binding = RefreshBinding(session_hash, identity.tenant_id, application,
+                                     identity.principal_id, activation)
+            deadlines = {"expires_at": min(idle, role), "absolute_expires_at": absolute,
+                         "entra_idle_expires_at": idle, "entra_role_expires_at": role,
+                         "entra_refresh_after": (role if role == absolute else
+                                                 max(now, role - ENTRA_RENEW_BEFORE)),
+                         "entra_refresh_ciphertext": seal_refresh(key, binding, material)}
         connection.execute(insert(AuthSession).values(
             id_hash=_digest(key, tokens.cookie), csrf_hash=_digest(key, tokens.csrf),
             principal_id=identity.principal_id, entra_tenant_id=identity.tenant_id,
             entra_username=identity.username, entra_account_label=identity.account_label,
             entra_app_role=managed_app_role,
             selected_customer_tenant_id=customer_tenant_id,
-            expires_at=datetime.now(UTC) + timedelta(minutes=SESSION_MINUTES),
+            created_at=now, **deadlines,
         ))
         if managed_app_role is not None:
             scope = authorize(connection, TrustedPrincipal(identity.principal_id,
@@ -292,18 +329,21 @@ def cleanup_expired_sessions(engine: Engine, limit: int = 1000) -> int:
         raise ValueError("invalid cleanup limit")
     with engine.begin() as connection:
         identifiers = connection.scalars(select(AuthSession.id_hash).where(
-            AuthSession.expires_at <= datetime.now(UTC),
+            func.least(func.coalesce(AuthSession.entra_idle_expires_at, AuthSession.expires_at),
+                       AuthSession.absolute_expires_at) <= func.clock_timestamp(),
         ).order_by(AuthSession.expires_at).with_for_update(skip_locked=True).limit(limit)).all()
         if identifiers:
             connection.execute(delete(AuthSession).where(AuthSession.id_hash.in_(identifiers)))
         return len(identifiers)
 
 
-def set_session_cookie(response: Response, cookie: str, *, minutes: int = SESSION_MINUTES) -> None:
-    response.set_cookie(COOKIE_NAME, cookie, max_age=minutes * 60,
+def set_session_cookie(response: Response, cookie: str, *, minutes: int = SESSION_MINUTES,
+                       seconds: int | None = None) -> None:
+    response.set_cookie(COOKIE_NAME, cookie, max_age=minutes * 60 if seconds is None else seconds,
                         path="/", secure=True, httponly=True, samesite="lax")
 
 
-def set_csrf_cookie(response: Response, csrf: str, *, minutes: int = SESSION_MINUTES) -> None:
-    response.set_cookie(CSRF_COOKIE_NAME, csrf, max_age=minutes * 60,
+def set_csrf_cookie(response: Response, csrf: str, *, minutes: int = SESSION_MINUTES,
+                    seconds: int | None = None) -> None:
+    response.set_cookie(CSRF_COOKIE_NAME, csrf, max_age=minutes * 60 if seconds is None else seconds,
                         path="/", secure=True, httponly=False, samesite="lax")

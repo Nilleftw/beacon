@@ -188,3 +188,61 @@ for(const width of [1512,390])test(`Unassigned Microsoft user gets role-specific
  await main.screenshot({path:testInfo.outputPath('entra-missing-role.png'),animations:'disabled'});
  expect(mutations).toEqual([]);
 });
+
+for(const width of [1440,320])test('Graph authorization has a distinct draft, test and enable workflow '+width,async({page},testInfo)=>{
+ const person={id:'12345678-1000-1000-1000-123456789def',name:'Synthetic technician',handle:'tech@example.test'};
+ const graphClient='12345678-1000-1000-1000-123456789ade';
+ const graphSecret='synthetic-graph-secret-not-displayed-12345';
+ let graph={available:true,draft:null,matching:false,enabled:false,test:null,candidates:[person]};
+ const actions=[];
+ await page.context().route(/\/(?:api|auth)\//,route=>{
+  const request=route.request(),{pathname}=new URL(request.url());
+  switch(pathname){
+   case '/auth/session':return route.fulfill({json:{authenticated:true,can_manage_accounts:true,can_manage_sso:true}});
+   case '/api/settings/entra':return route.fulfill({json:{managed:false,available:true,active:true,redirect_uri:redirect,
+     active_config:{tenant_id:tenant,client_id:client,revision:'sso-1'},advisory_sync:'OFFLINE'}});
+   case '/api/settings/entra/advisory-sync':
+    if(request.method()==='PUT'){
+     expect(request.postDataJSON()).toEqual({client_id:graphClient,client_secret:graphSecret,revision:null});
+     graph={...graph,matching:true,draft:{client_id:graphClient,revision:'graph-1'}};
+     actions.push('save');
+    }
+    return route.fulfill({json:graph});
+   case '/api/settings/entra/advisory-sync/test':
+    expect(request.postDataJSON()).toEqual({revision:'graph-1',person:person.id});
+    graph={...graph,test:'ALLOWED',test_fresh:true,worker_ready:true};
+    actions.push('test');return route.fulfill({json:graph});
+   case '/api/settings/entra/advisory-sync/enable':
+    expect(request.postDataJSON()).toEqual({revision:'graph-1'});
+    graph={...graph,enabled:true};actions.push('enable');return route.fulfill({json:graph});
+   case '/api/settings/entra/advisory-sync/disable':
+    graph={...graph,enabled:false,test:null};actions.push('disable');return route.fulfill({json:graph});
+   default:return route.fulfill({json:{items:[],total:0,has_more:false}});
+  }
+ });
+ await page.setViewportSize({width,height:960});
+ await page.goto('/#/settings/sso');
+ const panel=page.getByRole('region',{name:'Microsoft advisory notification authorization'});
+ await expect(panel).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Test Graph access'})).toBeDisabled();
+ await panel.getByLabel('Graph application (client) ID').fill(graphClient);
+ await panel.getByLabel('Graph client secret').fill(graphSecret);
+ await panel.screenshot({path:testInfo.outputPath('graph-draft-dark.png'),animations:'disabled'});
+ await panel.getByRole('button',{name:'Save draft'}).press('Enter');
+ await expect(panel.getByLabel('Graph client secret')).toHaveCount(0);
+ await expect(panel.getByRole('button',{name:'Enable notifications'})).toBeDisabled();
+ await panel.getByRole('combobox').click();
+ await page.getByText('Synthetic technician (tech@example.test)',{exact:true}).click();
+ await panel.getByRole('button',{name:'Test Graph access'}).click();
+ await expect(panel).toContainText('Graph access test passed.');
+ expect(await panel.evaluate(el=>el.scrollWidth)).toBe(await panel.evaluate(el=>el.clientWidth));
+ await panel.screenshot({path:testInfo.outputPath('graph-test-dark.png'),animations:'disabled'});
+ await panel.getByRole('button',{name:'Enable notifications'}).click();
+ await expect(panel).toContainText('Microsoft subscribers are checked automatically');
+ await expect(page.getByText(graphSecret,{exact:true})).toHaveCount(0);
+ await panel.screenshot({path:testInfo.outputPath('graph-active-dark.png'),animations:'disabled'});
+ await panel.getByRole('button',{name:'Disable authorization'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Disable authorization'}).click();
+ expect(actions).toEqual(['save','test','enable','disable']);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+});

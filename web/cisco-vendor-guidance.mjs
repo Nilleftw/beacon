@@ -19,7 +19,8 @@ const fixSources=new Map([
 
 // The authorized finding supplies evidence for the exact installed release.
 export function firstFixed(advisory,f){
- if(advisory.vendorKey!=='cisco'||f.vendor!=='cisco'||!['asa','ftd'].includes(f.product)||
+ const ise=/^(?:ise|cisco ise|identity services engine|cisco identity services engine(?: software)?)$/i.test(f.product);
+ if(advisory.vendorKey!=='cisco'||f.vendor!=='cisco'||(!ise&&!['asa','ftd'].includes(f.product))||
     f.match_state==='NOT_AFFECTED')return null;
  const evidence=f.cisco_first_fixed;
  if(!evidence||f.match_state!=='AFFECTED'||f.evaluation_stale!==false||f.workflow_state==='RECHECK_PENDING'||
@@ -27,6 +28,7 @@ export function firstFixed(advisory,f){
     evidence.advisory!==advisory.key||evidence.revision!==advisory.revision||
     evidence.product!==f.product||evidence.installed!==f.version||evidence.model!==f.model||
     (evidence.recorded_platform??null)!==(f.platform??null)||!fixSources.has(evidence.source)||
+    (ise&&(evidence.source!=='csaf'||evidence.platform!=='Cisco ISE'))||
     !evidence.version||!evidence.platform)return {reason:'Fix version not confirmed'};
  const source=fixSources.get(evidence.source);
  return {version:evidence.version,source:source+' · '+evidence.platform.replace(/^Cisco /,'')};

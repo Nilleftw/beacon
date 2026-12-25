@@ -258,3 +258,41 @@ def test_data_rejection_and_lost_final_reply_are_distinct(mode, outcome, tls_con
             send_text(settings, recipients=[_TEST_RECIPIENT], subject="Synthetic test", body="Test only")
         assert failure.value.outcome == outcome
         assert "synthetic relay response" not in str(failure.value)
+
+
+def test_branded_recovery_mime_has_plaintext_and_local_image(tls_config, monkeypatch):
+    from email import policy
+    from email.parser import BytesParser
+
+    server_context, client_context = tls_config
+    monkeypatch.setattr(ssl, "create_default_context", lambda: client_context)
+    url = "https://beacon.example.test/#/local-recovery/reset/synthetic"
+    body = "Reset your password within 15 minutes.\n\n" + url
+    with _relay("starttls", server_context) as relay:
+        send_text(_settings(relay.server_address[1]), recipients=[_TEST_RECIPIENT],
+                  subject="Beacon password reset", body=body)
+        mime = BytesParser(policy=policy.default).parsebytes(relay.messages[0])
+        assert mime.get_content_type() == "multipart/alternative"
+        assert url in mime.get_body(preferencelist=("plain",)).get_content()
+        html = mime.get_body(preferencelist=("html",)).get_content()
+        assert "Reset your password" in html and url in html
+        assert 'src="cid:beacon-wordmark"' in html
+        assert 'src="http' not in html and "<script" not in html
+        logo = next(part for part in mime.walk() if part["Content-ID"] == "<beacon-wordmark>")
+        png = logo.get_payload(decode=True)
+        assert logo.get_content_type() == "image/png"
+        # PNG IHDR colour type 6 is truecolour with alpha; avoid an opaque
+        # rectangle when a client changes the surrounding dark background.
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert png[25] == 6
+
+
+def test_missing_branded_asset_is_safe_pre_submission_failure(monkeypatch):
+    def missing(_path):
+        raise FileNotFoundError("Synthetic packaged asset is missing")
+    monkeypatch.setattr(smtp_delivery.Path, "read_bytes", missing)
+    monkeypatch.setattr(smtp_delivery.smtplib, "SMTP",
+                        lambda *_args, **_kwargs: pytest.fail("Connected unexpectedly"))
+    with pytest.raises(SMTPDeliveryError, match="^SMTP_INVALID_MESSAGE$"):
+        send_text(_settings(587), recipients=["synthetic@example.test"],
+                  subject="Beacon SMTP test", body="Synthetic test only.")

@@ -93,7 +93,7 @@ const columns = [
 ];
 
 const countLabels = {
-  affected:'Confirmed affected',unresolved:'Unresolved',review:'Needs review',
+  affected_firmware:'Affected software',affected:'Confirmed affected',unresolved:'Unresolved',review:'Needs review',
   needs_review:'Needs review',completed:'Completed',fixed:'Fixed',
   accepted_risk:'Risk accepted',unassessed:'Not assessed',work_remaining:'Work remaining',
   not_affected:'Not affected',total:'Total',
@@ -101,12 +101,20 @@ const countLabels = {
 
 /** Build both sheets from the exact already-authorized preview response; export never refetches. */
 export function buildAdvisoryWorkbook(report) {
+  const reportColumns=columns.map(([key,label,width])=>[key,
+    report.vendor==='microsoft'&&key==='firmware'?'Installed OS build':
+    report.vendor==='microsoft'&&key==='fix'?'Documented KB / fixed build':label,width]);
   const summary = [
     ['Internal advisory report','Value'],
     ['Title', report.title],
     ['Advisory', report.advisory_id],
     ...(report.revision ? [['Advisory revision', report.revision]] : []),
     ['Severity', report.severity],
+    ['Published', report.published],
+    ['Updated', report.updated],
+    ['CISA KEV', report.kev_label],
+    ['KEV catalog', report.kev_released_at],
+    ['Vendor source', report.source_url],
     ['Snapshot', report.as_of],
     ['Customers in scope', report.customer_count],
     ...Object.entries(report.counts ?? {}).map(([key,value]) => [countLabels[key] ?? key, value]),
@@ -114,8 +122,8 @@ export function buildAdvisoryWorkbook(report) {
     ...String(report.summary ?? '').split(/\r?\n/).filter(Boolean).map(line => [line]),
   ];
   const rows = [
-    columns.map(([,label]) => label),
-    ...report.rows.map(row => columns.map(([key]) => String(row[key] ?? ''))),
+    reportColumns.map(([,label]) => label),
+    ...report.rows.map(row => reportColumns.map(([key]) => String(row[key] ?? ''))),
   ];
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
   return zip({
@@ -136,6 +144,6 @@ export function buildAdvisoryWorkbook(report) {
       '<Relationship Id="rId3" Type="' + officeRel + '/styles" Target="styles.xml"/></Relationships>',
     'xl/styles.xml': styles,
     'xl/worksheets/sheet1.xml': sheet(summary, [52,65]),
-    'xl/worksheets/sheet2.xml': sheet(rows, columns.map(([, ,width]) => width), true),
+    'xl/worksheets/sheet2.xml': sheet(rows, reportColumns.map(([, ,width]) => width), true),
   });
 }

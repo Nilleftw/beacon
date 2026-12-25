@@ -83,3 +83,49 @@ def test_authenticator_requires_specific_supported_hardware_list() -> None:
     assert authenticator_models(page, "6.6.12") == {"FAC-300F", "FAC-VM"}
     with pytest.raises(ValueError):
         authenticator_models(page, "6.6.11")
+
+
+def test_exact_lan_catalog_and_special_models_are_separate() -> None:
+    from fortiwatch.product_releases import lan_groups
+
+    html = '''<p>This document provides release information for FortiAP version 7.4.99, build 0007.</p>
+    <h2>Supported models</h2><p>FortiAP version 7.4.99, build 0007 supports the following models:</p>
+    <p>Wi-Fi 6 Models</p><table><tr><td>FAP-999F, FAP-998F (build 0079)</td></tr></table>'''
+    product = PRODUCTS["fortiap"]
+    page = Document(html)
+    assert build_from_note(page, product, "7.4.99") == "0007"
+    assert lan_groups(page, product, "7.4.99", "0007") == {"0007": {"FAP-999F"}, "0079": {"FAP-998F"}}
+    with pytest.raises(ValueError):
+        lan_groups(page, PRODUCTS["fortiap-w2"], "7.4.99", "0007")
+    with pytest.raises(ValueError):
+        lan_groups(Document(html.replace("build 0079", "requires special build")), product, "7.4.99", "0007")
+    with pytest.raises(ValueError):
+        lan_groups(Document(html + "<h2>Special branch supported models</h2>"), product, "7.4.99", "0007")
+
+
+def test_switch_catalog_requires_explicit_sku_table() -> None:
+    from fortiwatch.product_releases import lan_groups
+
+    html = '''<h2>Supported models</h2><p>FortiSwitchOS 7.4.99 supports the following models:</p>
+    <table><tr><td>FortiSwitch 1xx</td><td>FS-199F, FS-199F-POE</td></tr>
+    <tr><td>FortiSwitch Rugged</td><td>FSR-199F</td></tr></table>'''
+    product = PRODUCTS["fortiswitch"]
+    assert lan_groups(Document(html), product, "7.4.99", "0007") == {
+        "0007": {"FS-199F", "FS-199F-POE", "FSR-199F"},
+    }
+    with pytest.raises(ValueError):
+        lan_groups(Document(html.replace("FS-199F-POE", "FAP-199F")), product, "7.4.99", "0007")
+
+
+def test_ise_history_requires_exact_ga_date_and_never_models() -> None:
+    from fortiwatch.cisco_ise_releases import parse_history
+
+    html = '''<table><tr><th>Date</th><th>Description</th></tr>
+    <tr><td>2025-01-02</td><td>General availability of Cisco ISE release 3.4 cumulative patch 7.</td></tr>
+    <tr><td>2024-12-01</td><td>General availability of Cisco ISE release 3.4.</td></tr>
+    <tr><td>2024-12-02</td><td>Details about release 3.4 cumulative patch 3.</td></tr></table>'''
+    rows = parse_history(html, "3.4")
+    assert {row["version"] for row in rows} == {"3.4", "3.4 patch 7"}
+    assert all(row["kind"] == "family" and not row["models"] and not row["build"] for row in rows)
+    with pytest.raises(ValueError):
+        parse_history(html, "3.3")

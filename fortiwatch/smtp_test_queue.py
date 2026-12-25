@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fortiwatch.db import Base
+from fortiwatch.mail_templates import render_email
 from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings, send_text, valid_mailbox
 
 MAX_ATTEMPTS = 3
@@ -27,6 +28,7 @@ class SMTPTestOutbox(Base):
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     recipient: Mapped[str | None] = mapped_column(String(254))
     status: Mapped[str] = mapped_column(String(12))
+    kind: Mapped[str] = mapped_column(String(12), server_default="smtp")
     attempts: Mapped[int] = mapped_column(Integer)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -37,6 +39,7 @@ class TestClaim:
     event_id: UUID
     attempt: int
     address: str = field(repr=False)
+    kind: str = "smtp"
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,7 @@ def _claim(conn: Connection, now: datetime) -> TestClaim | None:
     conn.execute(update(table).where(table.id.in_(expired)).values(
         status="UNCERTAIN", recipient=None, lease_until=None,
     ))
-    row = conn.execute(select(table.id, table.recipient, table.attempts).where(
+    row = conn.execute(select(table.id, table.recipient, table.attempts, table.kind).where(
         table.status == "PENDING", table.next_attempt_at <= now, table.attempts < MAX_ATTEMPTS,
     ).order_by(table.next_attempt_at, table.id).limit(1).with_for_update(skip_locked=True)).one_or_none()
     if row is None:
@@ -75,7 +78,7 @@ def _claim(conn: Connection, now: datetime) -> TestClaim | None:
     conn.execute(update(table).where(table.id == row.id).values(
         status="RUNNING", attempts=attempt, lease_until=now + LEASE,
     ))
-    return TestClaim(row.id, attempt, row.recipient)
+    return TestClaim(row.id, attempt, row.recipient, row.kind)
 
 
 def _finish(conn: Connection, claim: TestClaim, state: str, now: datetime) -> TestStatus:
@@ -117,10 +120,23 @@ def process_test_one(
     if claim is None:
         return None
     try:
-        sender(
-            settings, recipients=[claim.address], subject="Beacon SMTP test",
-            body="Beacon sent this email to test your SMTP settings.",
-        )
+        if claim.kind == "notification":
+            from fortiwatch.finding_alerts import finding_alert_paragraphs
+            title = "Test: New priority vulnerability matches"
+            paragraphs = [
+                "Synthetic test notification only. No actual vulnerability or customer data.",
+                *finding_alert_paragraphs([{
+                    "cves": ["CVE-2099-0000"], "critical_cves": ["CVE-2099-0000"], "kev_cves": [],
+                }], "Example customer"),
+            ]
+            sender(settings, recipients=[claim.address], subject=f"Beacon: {title}",
+                   body="\n\n".join(paragraphs),
+                   html_body=render_email(title, paragraphs, emphasize_cve=True))
+        else:
+            sender(
+                settings, recipients=[claim.address], subject="Beacon SMTP test",
+                body="Beacon sent this email to test your SMTP settings.",
+            )
         state = "ACCEPTED"
     except SMTPDeliveryError as exc:
         if exc.outcome == "temporary":

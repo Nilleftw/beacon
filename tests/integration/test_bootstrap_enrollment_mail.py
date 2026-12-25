@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from test_bootstrap_credential import NEW, OLD, cutover  # noqa: F401
 from test_local_recovery_boundary import ORIGIN
-from test_local_recovery_mail import _settings, relay_module, worker  # noqa: F401
+from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
 from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover
 from fortiwatch.bootstrap_recovery import enqueue_bootstrap_enrollment, verify_bootstrap_recovery_email
@@ -69,7 +69,7 @@ def test_enqueue_tls_same_session_and_execute_only(cutover, worker, relay_module
         assert len(relay.messages) == 1
         msg = BytesParser(policy=policy.default).parsebytes(relay.messages[0])
         assert msg["To"] == EMAIL
-        token = msg.get_content().split(f"{ORIGIN}/#/local-recovery/verify/", 1)[1].strip()
+        token = _recovery_plain(msg).split(f"{ORIGIN}/#/local-recovery/verify/", 1)[1].strip()
         assert all(secure for secure, verb in relay.transcript if verb in {b"MAIL", b"RCPT", b"DATA"})
     with app.begin() as conn:
         for expected in (True, False):

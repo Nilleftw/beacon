@@ -1,3 +1,4 @@
+import {passwordPolicyMessage} from './password-policy.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {Button,InlineNotification,Layer,Modal,PasswordInput,Stack,TextInput} from '@carbon/react';
 import {BackLabel} from './back-label.jsx';
@@ -11,18 +12,18 @@ export function readRecoveryLink() {
  // Strip the credential before routing, loading data or interacting with the page.
  history.replaceState(null,'',location.pathname+location.search);
  const [, ,purpose,token]=parts;
- return parts.length===4&&['reset','verify'].includes(purpose)&&tokenShape.test(token)
+ return parts.length===4&&['reset','verify','invite'].includes(purpose)&&tokenShape.test(token)
   ?{purpose,token}:{purpose:'invalid'};
 }
 
 function Message({children,kind='error'}) {
  return <InlineNotification lowContrast hideCloseButton kind={kind} title={children}/>;
 }
-function RecoveryPanel({title,children}) {
+function RecoveryPanel({title,children,brand}) {
  const heading=useRef(null);
  useEffect(()=>{heading.current?.focus({preventScroll:true});},[title]);
  return <div className="sign-in-page"><section className="sign-in-panel" aria-labelledby="recovery-heading">
-  <Stack gap={5}><h1 id="recovery-heading" ref={heading} tabIndex={-1}>{title}</h1>
+  <Stack gap={5}>{brand}<h1 id="recovery-heading" ref={heading} tabIndex={-1}>{title}</h1>
    <div className="sign-in-form"><Layer><Stack gap={5}>{children}</Stack></Layer></div>
   </Stack>
  </section></div>;
@@ -53,41 +54,42 @@ export function RequestRecovery({onBack,available,checking}) {
 }
 
 export function RecoveryLink({link,authenticated,available,onBack,onForgetToken}) {
- const [password,setPassword]=useState(''),[confirmation,setConfirmation]=useState(''),[status,setStatus]=useState('idle'),[reuse,setReuse]=useState(false);
- const isReset=link.purpose==='reset',isVerify=link.purpose==='verify';
- const canSubmit=Boolean(link.token&&available&&(isReset||isVerify));
+ const [password,setPassword]=useState(''),[confirmation,setConfirmation]=useState(''),[status,setStatus]=useState('idle'),[passwordError,setPasswordError]=useState('');
+ const isInvite=link.purpose==='invite',isReset=link.purpose==='reset'||isInvite,isVerify=link.purpose==='verify';
+ const canSubmit=Boolean(link.token&&(available||isInvite)&&(isReset||isVerify));
  const mismatch=confirmation!==''&&password!==confirmation;
  async function submit(event) {
   event.preventDefault();
   if(status==='busy'||!canSubmit||(isReset&&(password.length<16||password!==confirmation)))return;
   setStatus('busy');
   const json=isReset?{token:link.token,new_password:password}:{token:link.token};
-  setPassword('');setConfirmation('');setReuse(false);
+  setPassword('');setConfirmation('');setPasswordError('');
   try{
-   const result=await api(recoveryPath+(isReset?'/redeem':'/confirm'),{method:'POST',json,csrf:false});
+   const result=await api(recoveryPath+(isInvite?'/invite':isReset?'/redeem':'/confirm'),{method:'POST',json,csrf:false});
    if(result!==null)throw new Error('Unexpected recovery response');
    onForgetToken();setStatus('complete');
   }catch(error){
-   if(isReset&&error.code==='PASSWORD_REUSE'){
-    setReuse(true);setStatus('idle');requestAnimationFrame(()=>document.getElementById('reset-new')?.focus());
+   const message=error.code==='PASSWORD_REUSE'?'Choose a different password from your current or initial password.':passwordPolicyMessage(error.code);
+   if(isReset&&message){
+    setPasswordError(message);setStatus('idle');requestAnimationFrame(()=>document.getElementById('reset-new')?.focus());
    }else{onForgetToken();setStatus('error');}
   }
  }
- return <RecoveryPanel title={isReset?'Set a new password':isVerify?'Verify recovery email':'Recovery link'}>
-  {status==='complete'?<Message kind="success">{isReset?'Password changed. Sign in with your new password.':'Your recovery email is verified.'}</Message>:
-   status==='error'?<Message>{isReset?'This reset link could not be used. Request a new link.':'This verification link could not be used. Start again from Account.'}</Message>:
+ return <RecoveryPanel title={isInvite?'Set up your Beacon account':isReset?'Set a new password':isVerify?'Verify recovery email':'Recovery link'}>
+  {status==='complete'?<Message kind="success">{isInvite?'Account created. Sign in with your new password.':isReset?'Password changed. Sign in with your new password.':'Your recovery email is verified.'}</Message>:
+   status==='error'?<Message>{isInvite?'This invitation could not be used. Contact your administrator for a new invitation.':isReset?'This reset link could not be used. Request a new link.':'This verification link could not be used. Start again from Account.'}</Message>:
    status==='busy'?<p role="status">Submitting…</p>:
    canSubmit?<form onSubmit={submit}><Stack gap={5}>
     {isReset?<><PasswordInput id="reset-new" labelText="New password" helperText="At least 16 characters."
      autoComplete="new-password" value={password} minLength={16} maxLength={1024} required
-     invalid={reuse||(password!==''&&password.length<16)} invalidText={reuse?'Choose a different password from your current or initial password.':'Use at least 16 characters.'}
-     onChange={event=>{setPassword(event.target.value);setReuse(false);}}/>
+     invalid={Boolean(passwordError)||(password!==''&&password.length<16)} invalidText={passwordError||'Use at least 16 characters.'}
+     onChange={event=>{setPassword(event.target.value);setPasswordError('');}}/>
      <PasswordInput id="reset-confirm" labelText="Confirm new password" autoComplete="new-password"
       value={confirmation} maxLength={1024} invalid={mismatch} invalidText="Passwords do not match."
       onChange={event=>setConfirmation(event.target.value)} required/></>:
      <p>Confirm that this email address can be used to recover the account.</p>}
     <Button size="md" type="submit" disabled={isReset&&(password.length<16||password!==confirmation)}>
-     {isReset?'Change password':'Verify recovery email'}
+     {isInvite?'Set password':isReset?'Change password':'Verify recovery email'}
     </Button>
    </Stack></form>:
    <Message>{link.purpose==='invalid'?'This recovery link is invalid.':
@@ -128,4 +130,59 @@ export function EnrollRecovery({onClose,canEnroll,available,checking,emailHint,e
     minLength={16} maxLength={1024} value={password} onChange={event=>setPassword(event.target.value)}/>
   </Stack></form>
  </Modal>;
+}
+
+// External contact links are independent of sign-in and local account recovery.
+// Strip the bearer token synchronously before any app or session data is loaded.
+export function readContactNotificationLink() {
+ const parts=location.hash.split('/');
+ if(parts[0]!=='#'||parts[1]!=='contact-notifications')return null;
+ history.replaceState(null,'',location.pathname+location.search);
+ const [, ,purpose,token]=parts;
+ return parts.length===4&&['verify','unsubscribe'].includes(purpose)&&tokenShape.test(token)
+  ?{purpose,token}:{purpose:'invalid'};
+}
+
+// New personal subscriptions share the anonymous entry guard but use a
+// separate endpoint and token purpose. Never mount the signed-in workspace.
+export function readAdvisorySubscriptionLink() {
+ const parts=location.hash.split('/');
+ if(parts[0]!=='#'||parts[1]!=='advisory-subscription')return null;
+ history.replaceState(null,'',location.pathname+location.search);
+ const [, ,purpose,token]=parts;
+ return parts.length===4&&purpose==='unsubscribe'&&tokenShape.test(token)
+  ?{purpose,token,personal:true}:{purpose:'invalid',personal:true};
+}
+
+export function ContactNotificationLink({link,onForgetToken,brand}) {
+ const [status,setStatus]=useState('idle');
+ const pending=useRef(false);
+ const personal=link.personal===true;
+ const verifying=!personal&&link.purpose==='verify',unsubscribing=link.purpose==='unsubscribe';
+ const canSubmit=Boolean(link.token&&(verifying||unsubscribing));
+ const title=verifying?'Confirm vulnerability notifications':unsubscribing?(personal?'Unsubscribe from advisory notifications':'Unsubscribe from vulnerability notifications'):'Notification link';
+ async function submit(event) {
+  event.preventDefault();
+  if(pending.current||!canSubmit)return;
+  pending.current=true;setStatus('busy');
+  try {
+   const result=await fetch(personal?'/api/public/advisory-subscription/unsubscribe':'/api/public/notification-contacts/'+link.purpose,{
+    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({token:link.token}),
+   });
+   if(result.status!==204)throw new Error('Rejected');
+   onForgetToken();setStatus('complete');
+  }catch{onForgetToken();setStatus('error');}
+  finally{pending.current=false;}
+ }
+ return <RecoveryPanel title={title} brand={brand}>
+  {status==='complete'?<Message kind="success">{verifying?'Your consent to receive vulnerability notifications is confirmed. Your administrator can now enable notifications.':personal?'You are unsubscribed from personal advisory notifications.':'You are unsubscribed from vulnerability notifications.'}</Message>:
+   status==='error'?<Message>This notification link could not be used. Contact your administrator.</Message>:
+   status==='busy'?<p role="status">Submitting…</p>:
+   canSubmit?<form onSubmit={submit}><Stack gap={5}>
+    <p>{verifying?'Confirm that you agree to receive vulnerability notification emails for the customer your administrator has registered you with. You can unsubscribe at any time using the link in each message. This does not create a Beacon account or give access to Beacon.':personal?'Confirm that you want to stop receiving your personal advisory notification emails. Other customer notification preferences and your Beacon account are not changed.':'Confirm that you want to stop receiving vulnerability notification emails. This does not change any Beacon account.'}</p>
+    <Button size="md" type="submit">{verifying?'Confirm notifications':'Unsubscribe'}</Button>
+   </Stack></form>:<Message>This notification link is invalid.</Message>}
+  {(status==='complete'||status==='error'||!canSubmit)&&<p>You can close this tab.</p>}
+ </RecoveryPanel>;
 }

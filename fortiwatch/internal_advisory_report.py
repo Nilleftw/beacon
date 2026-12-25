@@ -1,9 +1,9 @@
 """Build the internal email and device projection from one authorized snapshot."""
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import UTC, datetime
-from ipaddress import ip_address
 from typing import cast
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -18,18 +18,41 @@ from fortiwatch.cvrf import CVRF_URL_PREFIX, normalize_cvrf
 from fortiwatch.db import AdvisoryRevision, Asset, Site, Tenant
 from fortiwatch.descriptions import complete_vendor_ratings, ratings_for_revisions
 from fortiwatch.findings import list_findings
+from fortiwatch.fortinet import PRODUCTS as FORTINET_PRODUCTS
 from fortiwatch.inventory import TrustedPrincipal, authorize, effective_team
+from fortiwatch.kev_db import advisory_kev
 from fortiwatch.msp_overview import msp_workspaces
 from fortiwatch.product_scope import eligible_product
-from fortiwatch.software_identity import inventory_vendor_sql
+from fortiwatch.software_identity import inventory_product, inventory_vendor, inventory_vendor_sql
+from fortiwatch.windows import PRODUCTS as WINDOWS_PRODUCTS
+from fortiwatch.windows import advisory_rating as windows_advisory_rating
 from fortiwatch.workflow_status import COMPLETED_DECISIONS
 
 MAX_DEVICES = 5000
 MAX_CUSTOMERS = 500
+_FORTINET_LABELS = {family: label for label, (family, platform) in FORTINET_PRODUCTS.items() if not platform}
+_CISCO_LABELS = {"asa": "Cisco ASA", "ftd": "Cisco FTD", "ios_xe": "Cisco IOS XE", "ios": "Cisco IOS",
+                 "meraki_mx": "Meraki MX", "meraki_z": "Meraki Z", "meraki_ms": "Meraki MS",
+                 "meraki_mr": "Meraki MR"}
 
 
 class AdvisoryReportTooLarge(Exception):
     """Reject rather than omit part of the selected scope."""
+
+
+def _windows_fix(finding: dict[str, object]) -> str | None:
+    if finding.get("evaluation_stale") or finding.get("vendor") != "microsoft":
+        return None
+    build, kb = finding.get("fixed_build"), finding.get("fix_kb")
+    reason = str(finding.get("reason", ""))
+    from fortiwatch.windows import verified_update, verified_winre_update
+
+    if build and kb and verified_update(reason) == (build, kb):
+        return f"{kb} (build {build})"
+    winre = verified_winre_update(reason, str(finding.get("product", "")))
+    if winre:
+        return f"{winre[1]} (WinRE build {winre[0]}; verify separately)"
+    return None
 
 
 def row_outcome(finding: dict[str, object] | None) -> tuple[str, str, str]:
@@ -42,6 +65,8 @@ def row_outcome(finding: dict[str, object] | None) -> tuple[str, str, str]:
     if match == "UNKNOWN":
         return "Not confirmed", "Needs review", "Needs review"
     if match == "NOT_AFFECTED":
+        if _windows_fix(finding):
+            return "Patch covered", "Fixed", "Completed"
         if finding.get("fixed_firmware_from"):
             return "Fixed", "Fixed", "Completed"
         return "Not affected", "Not affected", "Not affected"
@@ -52,8 +77,9 @@ def row_outcome(finding: dict[str, object] | None) -> tuple[str, str, str]:
     }.get(workflow, "Unresolved")
     bucket = ("Completed" if workflow in COMPLETED_DECISIONS else "Needs review"
               if workflow in {"AWAITING_VERIFICATION", "NEEDS_REVIEW"} else "Unresolved")
-    assessment = ("Affected firmware; exposure unverified" if finding["exposure_state"] == "UNKNOWN"
-                  else "Affected firmware")
+    affected = "Affected OS build" if finding.get("vendor") == "microsoft" else "Affected firmware"
+    assessment = (f"{affected}; exposure unverified" if finding["exposure_state"] == "UNKNOWN"
+                  else affected)
     return assessment, status, bucket
 
 
@@ -65,27 +91,71 @@ def project_row(
     fix_ref = cast(dict[str, object], evidence.get("cisco_first_fixed") or {})
     fix = "Not confirmed"
     if status == "Fixed":
-        fix = str(evidence["fixed_firmware_from"])
+        fix = _windows_fix(evidence) or str(evidence["fixed_firmware_from"])
     elif bucket == "Not affected":
         fix = "Not applicable"
     elif status != "Reassessment pending" and evidence.get("lifecycle_action") in {
         "NO_COMPATIBLE_PATCH", "NO_COMPATIBLE_VENDOR_FIX_LISTED",
     }:
         fix = "No compatible fix confirmed"
-    elif (bucket == "Unresolved" and fix_ref.get("version")
-          and fix_ref.get("revision") == evidence.get("latest_revision_sha256")):
+    elif status != "Reassessment pending" and (windows_fix := _windows_fix(evidence)):
+        fix = windows_fix
+    elif bucket == "Unresolved" and (fix_ref.get("version")
+            and fix_ref.get("revision") == evidence.get("latest_revision_sha256")):
         fix = str(fix_ref["version"])
+    assignee = cast(dict[str, object], evidence.get("assignee") or {})
+    vendor = inventory_vendor(str(asset["vendor"]))
+    product = inventory_product(vendor, str(asset["product"]))
+    product = ({"microsoft": WINDOWS_PRODUCTS, "fortinet": _FORTINET_LABELS,
+                "cisco": _CISCO_LABELS}.get(vendor, {}).get(product, str(asset["product"])))
     return {
         "customer": customer, "site": asset["site"], "device": asset["hostname"],
         "device_id": asset.get("external_id"),
         "model": asset["model"], "firmware": asset["version"],
-        "product": asset["product"], "team": asset["responsible_team"] or "Unassigned",
+        "product": product, "team": asset["responsible_team"] or "Unassigned",
         "assessment": assessment, "status": status, "bucket": bucket, "fix": fix,
-        # Workflow states do not encode a structured remediation decision or its owner.
+        # Workflow closure is not interchangeable with a verified software fix.
         "decision": (status if status in {"Fixed", "Risk accepted", "Resolved", "Not applicable"}
                      else "Not recorded"),
-        "owner": "Not assigned",
+        "owner": assignee.get("label") or "Not assigned",
     }
+
+
+def _display(value: object) -> str:
+    return " ".join(str(value).split()) if value is not None else ""
+
+
+def _safe_source(url: str) -> str | None:
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme == "https" and parts.hostname and not parts.username
+                and not parts.password and not any(c.isspace() or ord(c) < 32 for c in url)):
+            return url
+    except ValueError:
+        pass
+    return None
+
+
+def _counts(rows: list[dict[str, object]]) -> dict[str, int]:
+    tallies = Counter(row["bucket"] for row in rows)
+    statuses = Counter(row["status"] for row in rows)
+    return {
+        "unresolved": tallies["Unresolved"], "needs_review": tallies["Needs review"],
+        "completed": tallies["Completed"], "fixed": statuses["Fixed"],
+        "risk_accepted": statuses["Risk accepted"], "not_affected": tallies["Not affected"],
+        "unassessed": tallies["Unassessed"],
+        "affected_firmware": sum(str(row["assessment"]).startswith("Affected ") for row in rows),
+    }
+
+
+def _targets(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    # Keep report text bounded independently of the 5,000-row workbook.
+    groups = Counter(
+        (_display(row["product"]), _display(row["fix"])) for row in rows
+        if row["bucket"] == "Unresolved"
+    )
+    return [{"product": product, "fix": fix, "count": n}
+            for (product, fix), n in groups.most_common()]
 
 
 def internal_advisory_report(
@@ -94,7 +164,8 @@ def internal_advisory_report(
 ) -> dict[str, object]:
     with engine.execution_options(isolation_level="REPEATABLE READ").begin() as connection:
         if customer_id is not None:
-            if authorize(connection, principal, customer_id).role not in {"admin", "analyst"}:
+            if (authorize(connection, principal, customer_id).role not in {"admin", "analyst"}
+                    and "reports_export" not in (principal.feature_permissions or ())):
                 raise PermissionError("advisory export requires Operator or Technician access")
             name = connection.scalar(select(Tenant.name).where(
                 Tenant.id == customer_id, Tenant.deleted_at.is_(None), Tenant.retired_at.is_(None),
@@ -107,7 +178,7 @@ def internal_advisory_report(
             for offset in range(0, MAX_CUSTOMERS + 1, 100):
                 page = msp_workspaces(engine, principal, 100, offset, connection=connection)
                 scope.extend(item for item in cast(list[dict[str, object]], page["items"])
-                             if item.get("can_record"))
+                             if item.get("can_report", item.get("can_record")))
                 if not page["has_more"]:
                     break
             else:
@@ -118,6 +189,7 @@ def internal_advisory_report(
                 raise PermissionError("advisory export requires Operator or Technician access")
         source = connection.execute(select(
             AdvisoryRevision.raw_evidence, AdvisoryRevision.content_sha256, AdvisoryRevision.source_url,
+            AdvisoryRevision.published_date, AdvisoryRevision.updated_date,
         ).where(AdvisoryRevision.vendor == vendor, AdvisoryRevision.vendor_advisory_id == advisory_id)
           .order_by(*advisory_revision_order()).limit(1)).one_or_none()
         if source is None:
@@ -127,7 +199,13 @@ def internal_advisory_report(
         title, severity = advisory_id, None
         cves = []
         try:
-            if vendor == "cisco":
+            if vendor == "microsoft":
+                record = json.loads(source.raw_evidence)
+                title = record.get("title") or advisory_id
+                if record.get("cve") == advisory_id:
+                    cves = [advisory_id]
+                severity, _ = windows_advisory_rating(record)
+            elif vendor == "cisco":
                 metadata = cisco_finding_metadata(source.raw_evidence, advisory_id)
                 title = metadata.title or advisory_id
                 cves = list(metadata.cves.values())
@@ -148,16 +226,20 @@ def internal_advisory_report(
                 key = (vendor, advisory_id, source.content_sha256)
                 description = ratings_for_revisions(connection, {key}).get(key)
                 severity, _ = complete_vendor_ratings(severity, score, description)
-        except (ValueError, TypeError, UnicodeError, RecursionError):
+        except (ValueError, TypeError, UnicodeError, RecursionError, KeyError):
             pass
+        cves = list(dict.fromkeys(cves))
+        kev = advisory_kev(connection, source.raw_evidence, verified_cves=cves if cves else None)
         rows: list[dict[str, object]] = []
         for item in scope:
             tenant = cast(UUID, item["id"])
-            if authorize(connection, principal, tenant).role not in {"admin", "analyst"}:
+            if (authorize(connection, principal, tenant).role not in {"admin", "analyst"}
+                    and "reports_export" not in (principal.feature_permissions or ())):
                 raise PermissionError("customer scope no longer permits export")
             all_rows = list_findings(
                 engine, principal, tenant, limit=MAX_DEVICES + 1, vendor=vendor,
                 advisory_id=advisory_id, connection=connection, report_as_of=timestamp,
+                include_assignment=customer_id is None, servers=vendor == "microsoft",
             )
             if len(all_rows) > MAX_DEVICES:
                 raise AdvisoryReportTooLarge("device scope exceeds the report limit")
@@ -167,8 +249,11 @@ def internal_advisory_report(
             )
             if findings:
                 predicate = predicate | Asset.id.in_(list(findings))
+            predicate = predicate & ((inventory_vendor_sql(Asset.vendor) == "microsoft")
+                                     == (vendor == "microsoft"))
             query = select(
-                Asset.id, Asset.hostname, Asset.external_id, Asset.model, Asset.product, Asset.version,
+                Asset.id, Asset.hostname, Asset.external_id, Asset.model,
+                Asset.vendor, Asset.product, Asset.version,
                 effective_team(tenant).label("responsible_team"), Site.name.label("site"), Site.site_code,
             ).join(Site, (Site.tenant_id == Asset.tenant_id) & (Site.id == Asset.site_id)).where(
                 Asset.tenant_id == tenant, Asset.retired_at.is_(None), predicate,
@@ -182,161 +267,146 @@ def internal_advisory_report(
                     row["site_code"] = asset["site_code"]
                 rows.append(row)
 
+    counts = _counts(rows)
+    targets = _targets(rows)
+    affected_label = "Affected OS builds" if vendor == "microsoft" else "Affected firmware"
+    source_url = _safe_source(source.source_url)
+    kev_matches = [str(match["cve"]) for match in cast(list[dict[str, object]], kev["matches"])]
+    kev_snapshot = cast(dict[str, object], kev.get("snapshot") or {})
+    released_at = kev_snapshot.get("released_at")
+    kev_released_at = (released_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+                       if isinstance(released_at, datetime) else None)
+    # Positive entries are evidence, not proof this installation was exploited.
+    kev_label = (f"Listed ({', '.join(kev_matches[:20])}"
+                 + (f", +{len(kev_matches) - 20} more" if len(kev_matches) > 20 else "") + ")"
+                 if kev_matches else "No listed CVEs in saved catalog"
+                 if kev_snapshot and kev.get("cves_readable") and cves else "Unavailable")
+    rating = severity.title() if severity else "Unscored"
+    meta = {
+        "title": title, "advisory_id": advisory_id, "severity": rating, "as_of": as_of,
+        "revision": source.content_sha256, "customer_count": len(scope), "vendor": vendor,
+        "asset_count": len(rows),
+        "published": source.published_date.isoformat() if source.published_date else None,
+        "updated": source.updated_date.isoformat() if source.updated_date else None,
+        "cves": list(dict.fromkeys(cves)), "source_url": source_url,
+        "kev_label": kev_label, "kev_matches": kev_matches, "kev_released_at": kev_released_at,
+        "counts": counts, "remediation_targets": targets[:12],
+        "remediation_target_groups_omitted": max(0, len(targets) - 12),
+    }
     if customer_id is not None:
         return {"summary": customer_advisory_summary(
-            cast(str, scope[0]["name"]), advisory_id, severity, as_of, rows, cves,
-        )}
+            cast(str, scope[0]["name"]), meta, len(rows), targets,
+        ), "customer": scope[0]["name"], **meta}
 
-    tallies = Counter(row["bucket"] for row in rows)
-    statuses = Counter(row["status"] for row in rows)
-    device_types = Counter(
-        str(row["model"] or row["product"]) for row in rows
-        if str(row["assessment"]).startswith("Affected firmware")
-    )
+    device_types = Counter(str(row["product"]) for row in rows
+                           if str(row["assessment"]).startswith("Affected "))
     equipment = ", ".join(f"{kind}: {count}" for kind, count in device_types.most_common(4))
     if len(device_types) > 4:
         equipment += f", +{len(device_types) - 4} more types in Excel"
-    counts = {
-        "unresolved": tallies["Unresolved"], "needs_review": tallies["Needs review"],
-        "completed": tallies["Completed"], "fixed": statuses["Fixed"],
-        "risk_accepted": statuses["Risk accepted"], "not_affected": tallies["Not affected"],
-        "unassessed": tallies["Unassessed"],
-        "affected_firmware": sum(str(r["assessment"]).startswith("Affected firmware") for r in rows),
-    }
-    confirmed_paths = [r for r in rows if r["bucket"] == "Unresolved"
-                       and r["fix"] not in {"Not confirmed", "No compatible fix confirmed"}]
-    incompatible = sum(r["bucket"] == "Unresolved" and r["fix"] == "No compatible fix confirmed"
-                       for r in rows)
+    confirmed = sum(cast(int, target["count"]) for target in targets
+                    if target["fix"] not in {"Not confirmed", "No compatible fix confirmed"})
     next_steps = []
-    if confirmed_paths:
-        next_steps.append(f"Review patch plans for {len(confirmed_paths)} devices with a confirmed fix.")
-    if incompatible:
-        next_steps.append(f"Review alternatives for {incompatible} devices with no confirmed compatible fix.")
+    if confirmed:
+        next_steps.append(f"Review patch plans for {confirmed} device{'' if confirmed == 1 else 's'} "
+                          "with a confirmed fix.")
+    if counts["unresolved"] > confirmed:
+        next_steps.append("Verify compatible alternatives or vendor guidance before promising a fix.")
     if counts["needs_review"] or counts["unassessed"]:
-        next_steps.append("Verify pending or uncertain assessments.")
-    if counts["unresolved"] and not confirmed_paths and not incompatible:
-        next_steps.append("Verify a compatible upgrade path for outstanding findings.")
+        next_steps.append("Verify pending, stale or uncertain assessments.")
     if not next_steps:
-        next_steps.append("No open work in this snapshot.")
-    if counts["unresolved"] or counts["needs_review"] or counts["unassessed"]:
-        next_steps.append("Action owner: not assigned in this report.")
-    rating = severity.title() if severity else "Unscored"
-    source_url = source.source_url
-    parts = urlsplit(source_url)
-    source_line = (f"\nVendor source: {source_url}" if parts.scheme == "https"
-                   and parts.hostname and not parts.username and not parts.password else "")
-    equipment_line = f"Models/products with affected firmware: {equipment}\n" if equipment else ""
-    summary = (
-        f"{rating} | {advisory_id}: {' '.join(title.split())}\n"
-        f"As of {as_of} · {len(scope)} customers in scope · {len(rows)} devices\n"
-        f"Affected firmware: {counts['affected_firmware']} (does not always confirm exposure)\n"
-        f"{equipment_line}"
+        next_steps.append("No open work in this snapshot; check inventory and advisory coverage.")
+    if counts["risk_accepted"]:
+        next_steps.append("Review accepted risks separately; they are not verified fixes.")
+    assignment = Counter(str(row["owner"]) for row in rows if row["bucket"] in {"Unresolved", "Needs review"})
+    if assignment:
+        next_steps.append(f"Open assessed findings without an assignee: {assignment['Not assigned']}.")
+    meta["next_steps"] = next_steps
+    scope_label = (f"As of {as_of} · {len(scope)} customer{'' if len(scope) == 1 else 's'} in scope · "
+                   f"{len(rows)} device{'' if len(rows) == 1 else 's'}")
+    source_line = f"Vendor source: {source_url}" if source_url else "Vendor source: unavailable"
+    summary = "\n".join([
+        f"{rating} | {advisory_id}: {_display(title)}",
+        scope_label,
+        *([] if cves == [advisory_id] else [
+            "CVE IDs: " + (", ".join(cves[:20]) if cves else "Unavailable")
+            + (f" (+{len(cves) - 20} more in source)" if len(cves) > 20 else "")
+        ]),
+        f"Published: {source.published_date or 'Unavailable'} · "
+        f"Updated: {source.updated_date or 'Unavailable'}",
+        f"CISA KEV: {kev_label}" + (f" · Catalog: {kev_released_at}" if kev_released_at else ""),
+        f"{affected_label}: {counts['affected_firmware']} (does not always confirm exposure)",
+        *([f"Products: {equipment}"] if equipment else []),
         f"Unresolved: {counts['unresolved']} · Needs review: {counts['needs_review']} · "
-        f"Not assessed: {counts['unassessed']}\n"
+        f"Not assessed: {counts['unassessed']}",
         f"Completed: {counts['completed']} (fixed: {counts['fixed']}, "
-        f"risk accepted: {counts['risk_accepted']}) · Not affected: {counts['not_affected']}\n"
-        f"Next step in Beacon: {' '.join(next_steps)}"
-        f"{source_line}"
-    )
-    return {
-        "title": title, "advisory_id": advisory_id, "severity": rating, "as_of": as_of,
-        "revision": source.content_sha256, "customer_count": len(scope),
-        "counts": counts, "summary": summary, "rows": rows,
-    }
-
-
-def _display(value: object) -> str:
-    return " ".join(str(value).split()) if value is not None else ""
-
-
-def _device_name(row: dict[str, object]) -> str:
-    # Customer updates use registered device names, never literal addresses.
-    name = _display(row["device"])
-    try:
-        ip_address(name)
-    except ValueError:
-        if name:
-            return name
-    candidate = _display(row.get("device_id"))
-    if candidate:
-        try:
-            ip_address(candidate)
-        except ValueError:
-            return f"Enhet {candidate}"
-    return "Enhet utan visningsnamn"
+        f"risk accepted: {counts['risk_accepted']}) · Not affected: {counts['not_affected']}",
+        *(["Remediation for unresolved devices:"] + [
+            f"• {target['product']}: {target['count']} – {target['fix']}" for target in targets[:12]
+        ] if targets else []),
+        *([f"{len(targets) - 12} additional groups in Excel."] if len(targets) > 12 else []),
+        f"Next step in Beacon: {' '.join(next_steps)}",
+        source_line,
+        "Generated by Beacon.",
+    ])
+    return {**meta, "summary": summary, "rows": rows}
 
 
 def customer_advisory_summary(
-    customer: str, advisory_id: str, severity: str | None, as_of: str,
-    rows: list[dict[str, object]], cves: list[str],
+    customer: str, meta: dict[str, object], total: int, targets: list[dict[str, object]],
 ) -> str:
-    """Return one customer's shareable inventory status, never internal notes."""
+    """One customer's aggregate status only, with no hostnames, IDs or internal notes."""
     grade = {"critical": "Kritisk", "high": "Hög", "medium": "Medel", "low": "Låg",
-             "informational": "Information"}.get((severity or "").lower(), "Ej angiven")
-    identifier = ", ".join(dict.fromkeys(cves)) if cves else advisory_id
+             "informational": "Information"}.get(str(meta["severity"]).lower(), "Ej angiven")
+    cves = cast(list[str], meta["cves"])
+    identifier = ", ".join(cves[:20]) if cves else str(meta["advisory_id"])
+    if len(cves) > 20:
+        identifier += f" (+{len(cves) - 20} fler i leverantörens information)"
+    counts = cast(dict[str, int], meta["counts"])
+    software = "OS-versioner" if meta["vendor"] == "microsoft" else "firmwareversioner"
+    kev = cast(list[str], meta["kev_matches"])
+    kev_label = ("Listad i CISA KEV" if kev else "Ingen listad CVE i sparad CISA KEV-katalog"
+                 if meta["kev_released_at"] and cves else "CISA KEV-uppgifter saknas")
+    if meta["kev_released_at"]:
+        kev_label += f" (katalog {meta['kev_released_at']})"
     lines = [
         f"Sårbarhetsinformation: {identifier}",
-        f"{_display(customer)} · Allvarlighetsgrad: {grade} · Status {as_of}",
+        f"{_display(customer)} · Allvarlighetsgrad: {grade} · Status {meta['as_of']}",
+        f"{_display(meta['title'])}",
+        f"Publicerad: {meta['published'] or 'Uppgift saknas'} · "
+        f"Uppdaterad: {meta['updated'] or 'Uppgift saknas'}",
+        kev_label,
+        "",
+        f"Enheter i underlaget: {total}",
+        f"Enheter med berörda {software}: {counts['affected_firmware']} "
+        "(träffen bekräftar inte att enheterna är exponerade)",
+        f"Arbete kvar: {counts['unresolved']}",
+        f"Behöver kontrolleras: {counts['needs_review']}",
+        f"Ännu inte bedömda: {counts['unassessed']}",
+        f"Åtgärdat eller utrett: {counts['completed']} "
+        f"(åtgärd verifierad: {counts['fixed']}, accepterad risk: {counts['risk_accepted']})",
+        f"Ej berörda enligt bedömningen: {counts['not_affected']}",
     ]
-    groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
-    statuses = {
-        "Fixed": (3, "Kör firmware med bekräftad fix"),
-        "Resolved": (3, "Hanterad på annat sätt"),
-        "Not applicable": (3, "Bedömd som ej tillämplig"),
-        "Risk accepted": (2, "Risk accepterad; inte åtgärdad"),
-        "Reassessment pending": (1, "Behöver bedömas på nytt"),
-        "Not assessed": (1, "Ännu inte bedömd"),
-    }
-    headings = (
-        "Berörd firmware – arbete kvar",
-        "Behöver kontrolleras",
-        "Accepterad risk",
-        "Åtgärdat eller utrett",
-    )
-    open_firmware = 0
-    for row in rows:
-        status = row["status"]
-        if row["bucket"] == "Not affected":
-            continue
-        if isinstance(status, str) and status in statuses:
-            group, description = statuses[status]
-        elif row["bucket"] == "Needs review":
-            group, description = 1, "Bedömningen behöver bekräftas"
-        elif row["bucket"] == "Unresolved":
-            group, description = 0, "Installerad firmware omfattas"
-            open_firmware += 1
-        else:
-            continue
-        site_key = (_display(row["site"]), _display(row.get("site_code")))
-        model = _display(row.get("model"))
-        device = _device_name(row)
-        equipment = f" ({model})" if model else ""
-        groups.setdefault(site_key, []).append((group, f"• {device}{equipment}: {description}."))
-    if not rows:
-        lines += [
-            "",
-            "Vi hittade inga matchande enheter i vårt register. "
-            "Det räcker inte för att bekräfta att ni är opåverkade.",
-        ]
-    elif not groups:
-        lines += ["", "Ingen av de bedömda enheterna omfattas enligt nuvarande underlag."]
+    if targets:
+        lines += ["", "Rekommenderad åtgärd:"]
+        for target in targets[:12]:
+            fix = str(target["fix"])
+            action = ("Verifiera kompatibel åtgärd med leverantören" if fix == "Not confirmed"
+                      else "Ingen kompatibel fix bekräftad; utred alternativ"
+                      if fix == "No compatible fix confirmed" else f"Planera uppdatering till {fix}")
+            lines.append(f"• {_display(target['product'])}: {target['count']} – {action}.")
+        if len(targets) > 12:
+            lines.append(f"Ytterligare {len(targets) - 12} åtgärdsgrupper behöver granskas separat.")
+    if counts["unassessed"] or counts["needs_review"]:
+        lines += ["", "Obekräftade eller inaktuella bedömningar behöver kontrolleras på nytt."]
+    if counts["risk_accepted"]:
+        lines += ["", "Accepterad risk innebär inte att sårbarheten är åtgärdad."]
+    if not total:
+        lines += ["", "Vi hittade inga matchande enheter i vårt register. "
+                  "Det räcker inte för att bekräfta att ni är opåverkade."]
     else:
-        if open_firmware:
-            lines += [
-                "",
-                "Firmwareträffen visar vilka enheter som kan beröras. "
-                "Den bekräftar inte att enheterna är exponerade.",
-            ]
-        for (site, code), devices in sorted(
-            groups.items(), key=lambda entry: (entry[0][0].casefold(), entry[0][1])
-        ):
-            site_label = site or code or "Site saknas"
-            if code and code.casefold() != site_label.casefold():
-                site_label += f" ({code})"
-            lines += ["", site_label]
-            for group, heading in enumerate(headings):
-                items = [line for kind, line in devices if kind == group]
-                if items:
-                    lines += [heading, *items]
-        lines += ["", "Enheter som bedömts som opåverkade visas inte i listan."]
+        lines += ["", "Underlaget avser registrerade enheter vid angiven tidpunkt; "
+                  "det bekräftar inte fullständig täckning eller frånvaro av exponering."]
+    if meta["source_url"]:
+        lines += ["", f"Leverantörens information: {meta['source_url']}"]
+    lines += ["", "Framtaget med Beacon."]
     return "\n".join(lines)

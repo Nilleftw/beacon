@@ -1,0 +1,66 @@
+import {expect,test} from '@playwright/test';
+
+for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`custom role matrix ${width} ${light?'light':'dark'}`,async({page},info)=>{
+ await page.setViewportSize({width,height:960});
+ let role=null,apiAccess=false;
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:'local',can_manage_accounts:true}});
+  if(path==='/api/system/accounts')return route.fulfill({json:{items:[{id:'member',username:'lab-user',roles:['viewer'],status:'Active',api_access:apiAccess}],has_more:false}});
+  if(path==='/api/system/roles'&&request.method()==='POST'){
+   const body=request.postDataJSON();expect(body.name).toBe('Network device editor');
+   expect(body.permissions.sort()).toEqual(['devices_read','devices_write','firmware_read']);
+   role={id:'synthetic-role',...body};return route.fulfill({status:201,json:role});
+  }
+  if(path==='/api/system/roles')return route.fulfill({json:{items:role?[role]:[]}});
+  if(path==='/api/system/accounts/member/api-access'){
+   expect(request.method()).toBe('PUT');expect(request.postDataJSON()).toEqual({enabled:true});apiAccess=true;return route.fulfill({status:204});
+  }
+  return route.fulfill({json:{items:[],total:0,has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await page.getByRole('button',{name:'Create role'}).click();
+ const dialog=page.getByRole('dialog',{name:'Create role'});
+ await dialog.getByRole('textbox',{name:'Role name'}).fill('Network device editor');
+ await dialog.getByRole('checkbox',{name:'Devices write'}).press('Space');
+ await expect(dialog.getByRole('checkbox',{name:'Devices read'})).toBeChecked();
+ await expect(dialog.getByRole('checkbox',{name:'Devices read'})).toBeDisabled();
+ await dialog.locator('label[for=perm-firmware-read]').click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await dialog.screenshot({path:info.outputPath('permission-matrix.png'),animations:'disabled'});
+ await dialog.getByRole('button',{name:'Create role',exact:true}).press('Enter');
+ await expect(dialog).toHaveCount(0);
+ // Wait for Carbon and the shared account modal to restore focus before opening another control.
+ await expect(page.getByRole('button',{name:'Create role',exact:true})).toBeFocused();
+ const action=page.getByRole('button',{name:'Actions for lab-user'});
+ if(width<600)await action.click();else await action.press('Enter');
+ const menuItem=page.getByRole('menuitem',{name:'API access'});
+ if(width<600)await menuItem.click();else await menuItem.press('Enter');
+ const apiDialog=page.getByRole('dialog',{name:'API access'});
+ await expect(apiDialog.getByText('Programmatic credentials are not available in this release.')).toBeVisible();
+ await apiDialog.locator('label[for=account-api-access]').click();
+ await apiDialog.screenshot({path:info.outputPath('api-access.png'),animations:'disabled'});
+ await apiDialog.getByRole('button',{name:'Save',exact:true}).click();
+ await expect(apiDialog).toHaveCount(0);
+});
+
+test('restricted advisory role gets only Advisories navigation and direct Settings is rejected',async({page})=>{
+ await page.setViewportSize({width:1512,height:960});
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:'local',restricted_features:true,feature_permissions:['advisories_read']}});
+  expect(path).not.toContain('/api/system/accounts');
+  return route.fulfill({json:{items:[],total:0,has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ await expect(page.getByRole('heading',{name:'Access denied'})).toBeVisible();
+ const nav=page.getByRole('navigation',{name:'Beacon navigation'});
+ await expect(nav.getByRole('link',{name:'Advisories'})).toBeVisible();
+ await expect(nav.getByRole('link',{name:'Settings'})).toHaveCount(0);
+ await expect(nav.getByRole('link',{name:'Inventory'})).toHaveCount(0);
+ await expect(nav.getByRole('link',{name:'Overview'})).toHaveCount(0);
+ await expect(nav.getByRole('link',{name:'Customers'})).toHaveCount(0);
+ await nav.getByRole('link',{name:'Advisories'}).click();
+ await expect(page.getByRole('heading',{name:'Advisories',exact:true})).toBeVisible();
+});

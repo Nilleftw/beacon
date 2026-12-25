@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import insert, text
 from test_bootstrap_credential import HEADERS, NEW, OLD, ORIGIN, _login, cutover  # noqa: F401
-from test_local_recovery_mail import _settings, relay_module, worker  # noqa: F401
+from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
 from fortiwatch.auth_api import AuthApiSettings, create_auth_app
 from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover
@@ -98,7 +98,7 @@ def test_protected_http_requires_active_binding_and_tls(cutover, worker, relay_m
                 deliver_bootstrap_enrollment_one(worker, settings=smtp, configured_origin=ORIGIN)
                 == "ACCEPTED"
             )
-            verify = BytesParser(policy=policy.default).parsebytes(relay.messages[-1]).get_content()
+            verify = _recovery_plain(BytesParser(policy=policy.default).parsebytes(relay.messages[-1]))
             verify_token = verify.split("/#/local-recovery/verify/", 1)[1].strip()
             with test_browser(app()) as other:
                 result = other.post(PATH + "/confirm", headers=HEADERS, json={"token": verify_token})
@@ -113,13 +113,16 @@ def test_protected_http_requires_active_binding_and_tls(cutover, worker, relay_m
                         for _ in range(2)]
             assert outcomes.count("ACCEPTED") == outcomes.count(None) == 1
         assert len(relay.messages) == 2
-        reset = BytesParser(policy=policy.default).parsebytes(relay.messages[-1]).get_content()
+        reset = _recovery_plain(BytesParser(policy=policy.default).parsebytes(relay.messages[-1]))
         token = reset.split("/#/local-recovery/reset/", 1)[1].strip()
         assert all(secure for secure, verb in relay.transcript if verb in {b"MAIL", b"RCPT", b"DATA"})
 
     with test_browser(app()) as fresh:
         reused = fresh.post(PATH + "/redeem", headers=HEADERS, json={"token": token, "new_password": NEW})
         assert reused.status_code == 422 and reused.json() == {"error": {"code": "PASSWORD_REUSE"}}
+        blocked = fresh.post(PATH + "/redeem", headers=HEADERS,
+                             json={"token": token, "new_password": "1234567890123456"})
+        assert blocked.status_code == 422 and blocked.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
 
     def redeem(_):
         with test_browser(app()) as anonymous:

@@ -170,7 +170,7 @@ function HistoryDetails({source}){
  return <RowDetailPanel className="source-history-details"><Stack gap={3}>
   <h3>Advisory history · {source.name}</h3>
   {history.enabled===false?<p>Importing older advisories is off.</p>:<>
-   <p>{history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
+   <p className="settings-section-description">{history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
    <RecordFields fields={[
     ['Coverage window',cutoff?'From '+displayTime(cutoff):window??'Not recorded'],
     ...(history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
@@ -230,6 +230,13 @@ export function SyncHistory({sources}){
 }
 
 const auditActions={
+ NOTIFICATION_CONTACT_CREATED:'External contact added',NOTIFICATION_CONTACT_CHANGED:'External contact changed',
+ NOTIFICATION_CONTACT_REMOVED:'External contact removed',NOTIFICATION_CONTACT_VERIFY_REQUESTED:'Contact verification requested',
+ NOTIFICATION_CONTACT_VERIFIED:'External contact confirmed',NOTIFICATION_CONTACT_UNSUBSCRIBED:'External contact unsubscribed',
+ ENTRA_GRAPH_DRAFT_SAVED:'Microsoft notification authorization draft saved',ENTRA_GRAPH_TEST_REQUESTED:'Microsoft notification authorization test requested',
+ ENTRA_GRAPH_ENABLED:'Microsoft notification authorization enabled',ENTRA_GRAPH_DISABLED:'Microsoft notification authorization disabled',
+ ENTRA_MAIL_APPROVED:'Microsoft advisory mail approved',ENTRA_MAIL_REVOKED:'Microsoft advisory mail revoked',
+ NOTIFICATION_SETTINGS_CHANGED:'Notification settings changed',BACKUP_REQUESTED:'Backup requested',ACCOUNT_API_ACCESS_CHANGED:'API access changed',
  ASSET_VERSION_CHANGED:'Firmware version updated',ASSET_SOFTWARE_CORRECTED:'Software record corrected',
  DEVICE_MODEL_ADDED:'Catalog model added',DEVICE_MODEL_RENAMED:'Catalog model renamed',
  DEVICE_MODEL_CORRECTED:'Catalog hardware model corrected',
@@ -240,6 +247,7 @@ const auditActions={
  ACCOUNT_CREATED:'Account created',ACCOUNT_EDITED:'Account edited',ACCOUNT_BLOCKED:'Account blocked',
  ACCOUNT_UNBLOCKED:'Account unblocked',ACCOUNT_REMOVED:'Account removed',
  ACCOUNT_ROLES_CHANGED:'Account roles changed',ACCOUNT_TEAM_CHANGED:'Account team changed',ACCOUNT_ROLE_CREATED:'Custom role created',
+ ACCOUNT_INVITATION_REQUESTED:'Account invitation requested',ACCOUNT_INVITATION_CANCELLED:'Account invitation revoked',ACCOUNT_INVITATION_REDEEMED:'Account invitation accepted',
  ACCOUNT_PASSWORD_RESET:'One-time password issued',ACCOUNT_PASSWORD_CHANGED:'Account password set',
  ACCOUNT_RECOVERY_REQUESTED:'Password recovery requested by Operator',ACCOUNT_RECOVERY_EMAIL_VERIFIED:'Recovery email verified',ACCOUNT_PASSWORD_RECOVERED:'Password recovered',
  ENTRA_SETUP_DRAFT_SUBMITTED:'Microsoft sign-in draft saved',ENTRA_SETUP_TEST_VERIFIED:'Microsoft sign-in test verified',

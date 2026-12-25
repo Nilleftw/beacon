@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from test_bootstrap_credential import NEW, OLD, cutover  # noqa: F401
 from test_local_recovery_boundary import ORIGIN
-from test_local_recovery_mail import _settings, relay_module, worker  # noqa: F401
+from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
 from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover, bootstrap_password_hash
 from fortiwatch.bootstrap_recovery import redeem_bootstrap_recovery
@@ -113,7 +113,7 @@ def test_protected_reset_typed_worker_and_single_use(cutover, worker, relay_modu
         assert all(secure for secure, verb in relay.transcript if verb in {b"MAIL", b"RCPT", b"DATA"})
         msg = BytesParser(policy=policy.default).parsebytes(relay.messages[0])
         assert msg["To"] == EMAIL
-        token = msg.get_content().split(f"{ORIGIN}/#/local-recovery/reset/", 1)[1].strip()
+        token = _recovery_plain(msg).split(f"{ORIGIN}/#/local-recovery/reset/", 1)[1].strip()
     with app.begin() as conn:
         assert redeem_bootstrap_recovery(conn, local, mode=mode, token=token, new_password=RECOVERED)
         assert not redeem_bootstrap_recovery(conn, local, mode=mode, token=token, new_password=NEW)

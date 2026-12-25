@@ -51,7 +51,7 @@ metrics: Critical advisories, Work remaining, Needs review, and My work.
 Advisory details use one Vulnerability summary and two equal-height work
 cards at desktop widths. The Work remaining card shows only the count;
 Completed shows handled/total with a green progress indicator and percentage.
-Use Carbon's approved heading-06 for the primary counts; yellow is reserved
+Use the owner-approved Carbon heading-07 desktop and heading-06 compact for the primary counts. Match the Vulnerability summary heading style (heading-compact-02) for both metric labels; yellow is reserved
 for attention requiring warning, not routine remaining work.
 
 Use the [runnable UI references](web/ui-reference/README.md)
@@ -186,7 +186,7 @@ scaling, sentence case, normal tracking and tabular numerals for comparable data
 |---|---|---|---|
 | Supporting metadata | 12 / 16px | 400 | `--type-metadata` (`label-01`) |
 | Operational body; table text | 14 / 20px | 400 | `--type-body` (`body-01`) |
-| Advisory progress counts | 42px | 300 | Carbon `heading-06`; larger primary count, smaller total |
+| Advisory progress counts | 54px desktop / 42px compact | 300 | Carbon `heading-07` / `heading-06`; larger primary count, smaller total |
 | Card or panel subtitle; table headers | 14 / 20px | 600 | `--type-subheading` (`heading-01`) |
 | Section heading | 20 / 28px | 400 | `--type-section` (`heading-03`) |
 | Page heading | 28 / 36px | 400 | `--type-page` (`heading-04`) |
@@ -231,6 +231,14 @@ access. A device inherits the customer's responsible team unless explicitly
 overridden. Display full assignee names within work; abbreviate verified SSO
 names only in the header.
 
+The four compact global header disclosures use one visual contract: 18rem
+maximum width, 16px viewport gutter and horizontal padding, a 48px text-only
+heading with one divider, and 40px body-compact-01 regular action/selection
+rows. Use the same Carbon layer, hover, active and selected tokens. Only
+Team and Workspace show a selection checkmark; notification items may wrap
+and keep secondary metadata and embedded links. Preserve native listbox
+semantics for Team, links for Workspace and genuine Account actions.
+
 Use one visible route heading and predictable navigation placement. Navigation
 has a persistent current-state marker and accessible current state. Keep neutral
 utility buttons; collapsed navigation must retain accessible labels and helpful
@@ -255,6 +263,12 @@ menus. Use checkboxes for independent choices; tabs only for actual related
 panels with their keyboard semantics. No cosmetic role="tab" on ordinary buttons.
 
 ### Page structure
+
+Settings page and section descriptions use Carbon text-secondary. Keep
+headings, actual status and values primary; do not mute errors, warnings,
+controls, or actionable links. Use the shared settings description class
+for contextual explanatory paragraphs rather than a blanket text-color
+override. Longer account and setup instructions belong in Help.
 
 - Place return navigation before the destination title, above content, with
   space separating it from the heading. Use the existing low-emphasis role.
@@ -363,6 +377,11 @@ server evidence/hash checks. Use persistent labels and concise contextual feedba
 Preserve quiet refresh: no overwritten edits, unexpected scroll, closed
 investigations or stale evidence silently presented as current. Tenant scope,
 authorization, exact evidence and workflow semantics do not change for appearance.
+
+Pointer interaction retains normal Carbon idle, hover and selected states rather
+than persisting a keyboard focus ring or opening a tooltip on programmatic
+pointer focus. Keep DOM focus transfer and restoration, keyboard focus
+indicators, tooltip hover/keyboard use, form focus and forced-colors behavior.
 
 Target WCAG 2.2 AA. The palette contract defines actual contrast pairs and focus
 construction. Provide visible unclipped focus, logical keyboard order, semantic

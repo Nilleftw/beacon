@@ -1,0 +1,2 @@
+customer_code,customer_name,site_name,hostname,vendor,product,version,platform,edition,external_id,observed_at
+LAB,Synthetic Lab,Lab Site,srv01.example,microsoft,11923,20348.3207,x64 LTSC,Standard,lab-srv01,2025-03-10T09:00:00Z

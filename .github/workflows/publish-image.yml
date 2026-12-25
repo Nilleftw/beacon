@@ -85,7 +85,7 @@ jobs:
           cd "$dir"
           sed -i \
             -e 's|^FROM docker.io/library/node:24-bookworm-slim |FROM docker.io/library/node@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0 |' \
-            -e 's|^FROM docker.io/library/python:3.12-slim-bookworm$|FROM docker.io/library/python@sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7|' Dockerfile
+            -e 's|^FROM docker.io/library/python:3.12-slim-trixie$|FROM docker.io/library/python@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd|' Dockerfile
           docker build --platform linux/amd64 \
             --build-arg "BEACON_BUILD_REVISION=$SOURCE_REV" \
             --label "org.opencontainers.image.revision=$SOURCE_REV" \

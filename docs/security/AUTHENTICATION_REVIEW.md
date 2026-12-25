@@ -2,6 +2,10 @@
 
 Review date: 2026-12-22. Initial reviewed candidate: `35a347b` (local changes after the private main image). Remediation status updated for the combined release candidate. This is a scoped, evidence-based source review, not certification or a full penetration test. The pilot has an older, separately managed bootstrap credential. The release image must be tested separately.
 
+**Historical evidence.** The findings and counts below describe the reviewed
+candidate. For subsequent changes see [local password screening](../AUTH.md#local-password-screening)
+and [managed session renewal](../AUTH.md#managed-microsoft-session-renewal).
+
 ## References and target
 
 - [OWASP ASVS 5.0.0, V6 Authentication](https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x15-V6-Authentication.md).

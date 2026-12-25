@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, text
 
-EXPECTED_MIGRATION = "0077_entra_account_metadata"
+EXPECTED_MIGRATION = "0099_backup_audit"
 TENANT_TABLES = (
     "tenants", "principal_grants", "sites", "assets", "findings", "evaluation_history",
     "workflow_events", "notification_outbox", "evaluation_jobs", "audit_events",
     "asset_observations", "finding_assignment_events", "entra_assignment_profiles",
+    "finding_alert_subscriptions", "finding_alert_seen", "finding_alert_jobs",
+    "external_notification_contacts", "external_notification_tokens",
 )
 
 
@@ -24,6 +26,14 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
         revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
         if revision != EXPECTED_MIGRATION:
             raise RuntimeError("production database migration mismatch")
+        if connection.scalar(text("""
+            SELECT EXISTS (SELECT 1 FROM unnest(ARRAY['personal_advisory_subscriptions',
+              'entra_advisory_accounts','personal_advisory_jobs','personal_advisory_tokens',
+              'entra_sync_context','assignment_notices','assignment_notice_preferences']) AS t(name)
+              WHERE has_table_privilege(current_user,'public.'||t.name,
+                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+        """)):
+            raise RuntimeError("production app can directly access private personal subscription storage")
         bootstrap_access = connection.execute(text(
             "SELECT has_table_privilege(current_user, 'public.bootstrap_local_credential', 'SELECT'), "
             "has_table_privilege(current_user, 'public.bootstrap_local_credential', "

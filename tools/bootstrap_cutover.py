@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 from fortiwatch.bootstrap_credential import BootMode, CutoverPlan
 from fortiwatch.local_auth import LocalAuthSettings, _valid_hash
+from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
 from tools.bootstrap_cutover_host import (
     IDENTITY_KEYS,
     HostCutoverUnavailable,
@@ -466,6 +467,10 @@ def run(
                 elif _fingerprint(local.password_hash) != receipt["retired_fingerprint"]:
                     raise HostCutoverUnavailable("Original credential changed before preparation")
                 private_passwords = password_input()
+                try:
+                    validate_new_password(private_passwords[1], username=local.username)
+                except PasswordPolicyError as exc:
+                    raise HostCutoverUnavailable(str(exc)) from None
                 if observed != engine.observe(maintenance_confirmed=maintenance):
                     raise HostCutoverUnavailable("Project changed during private password entry")
                 _owner(

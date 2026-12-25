@@ -9,11 +9,18 @@ import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,relea
 import {firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {CiscoLifecycle} from './cisco-lifecycle.jsx';
 
-export const displayVendor=v=>({fortinet:'Fortinet',cisco:'Cisco'})[v?.toLowerCase()]??v;
+export const displayVendor=v=>({fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
 const productLabels=new Map(Object.entries({
+ '11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
+ '11923':'Windows Server 2022','11924':'Windows Server 2022 Core',
+ '12436':'Windows Server 2025','12437':'Windows Server 2025 Core',
  fortios:'FortiOS',fortimanager:'FortiManager',fortianalyzer:'FortiAnalyzer',forticlientems:'FortiClient EMS',
- fortiswitch:'FortiSwitch',fortiswitchos:'FortiSwitchOS',fortiap:'FortiAP',fortimail:'FortiMail',
+ fortiswitch:'FortiSwitchOS',fortiswitchos:'FortiSwitchOS',fortiap:'FortiAP',fortiapw2:'FortiAP-W2',fortiapu:'FortiAP-U',fortiapc:'FortiAP-C',fortiaps:'FortiAP-S',fortimail:'FortiMail',
  fortiauthenticator:'FortiAuthenticator',forticlient:'FortiClient',fortiproxy:'FortiProxy',
+ aireos:'Cisco AireOS',ciscoaireos:'Cisco AireOS',ciscowlcaireos:'Cisco AireOS',
+ ciscowirelesslancontrollerwlc:'Cisco AireOS',ciscowirelesslancontrollerwlcaireossoftware:'Cisco AireOS',
+ ise:'Cisco ISE',ciscoise:'Cisco ISE',identityservicesengine:'Cisco ISE',
+ ciscoidentityservicesengine:'Cisco ISE',ciscoidentityservicesenginesoftware:'Cisco ISE',
  ios:'Cisco IOS',ciscoios:'Cisco IOS',iosxe:'Cisco IOS XE',ciscoiosxe:'Cisco IOS XE',
  asa:'Cisco ASA',ciscoasa:'Cisco ASA',ftd:'Cisco FTD',ciscoftd:'Cisco FTD',
  merakimx:'Meraki MX',merakiz:'Meraki Z',merakims:'Meraki MS',merakimr:'Meraki MR',

@@ -25,6 +25,9 @@ class Product:
 
 
 PRODUCTS = {
+    "fortiswitch": Product("FortiSwitchOS", "fortiswitch", "fortiswitchos-release-notes", model_prefix="FS"),
+    "fortiap": Product("FortiAP", "fortiap", "fortiap-release-notes", model_prefix="FAP"),
+    "fortiap-w2": Product("FortiAP-W2", "fortiap", "fortiap-w2-release-notes", model_prefix="FAP"),
     "fortimanager": Product(
         "FortiManager", "fortimanager", "release-notes", "676521/supported-models", "FMG",
     ),
@@ -37,7 +40,10 @@ PRODUCTS = {
     ),
     "cisco-asa": Product("Cisco ASA", "asa", "", vendor="Cisco"),
     "cisco-ftd": Product("Cisco FTD", "ftd", "", vendor="Cisco"),
+    "cisco-ise": Product("Cisco ISE", "ise", "", vendor="Cisco"),
 }
+
+LAN_PRODUCTS = {"fortiswitch", "fortiap", "fortiap-w2"}
 
 BRANCH = r"[0-9]{1,2}\.[0-9]{1,2}"
 VERSION = BRANCH + r"\.[0-9]{1,3}"
@@ -122,6 +128,55 @@ def build_from_note(page: Document, product: Product, version: str) -> str:
     if len(builds) != 1:
         raise ValueError("Missing or conflicting release build")
     return builds.pop()
+
+
+def lan_groups(page: Document, product: Product, version: str, build: str) -> dict[str, set[str]]:
+    """Only exact SKU cells under a version/build-specific supported models heading."""
+    switch = product.name == "FortiSwitchOS"
+    sku = re.compile(r"(?:FSR?|FAP)-[A-Z0-9]+(?:-[A-Z0-9]+)*")
+    anchor = (f"{product.name} {version} supports the following models:" if switch else
+              f"{product.name} version {version}, build {build} supports the following models:")
+    if page.blocks.count(("h2", "Supported models")) != 1 or page.blocks.count(("p", anchor)) != 1:
+        raise ValueError("Missing or ambiguous exact supported models section")
+    start = page.blocks.index(("p", anchor)) + 1
+    if any("special branch" in text.lower() for tag, text in page.blocks[start:] if tag in {"h2", "h3"}):
+        raise ValueError("Unrecognized separate special branch table")
+    groups: dict[str, set[str]] = {build: set()}
+    seen: set[str] = set()
+    pending = False
+    for tag, text in page.blocks[start:]:
+        if tag in {"h1", "h2", "h3"} or (tag == "p" and text.startswith("©")):
+            break
+        if tag == "p" and not switch and re.fullmatch(r"(?:Wi-Fi [4567](?:E)? )?Models", text):
+            continue
+        if tag != "td":
+            if pending or (tag == "p" and text):
+                raise ValueError("Unrecognized supported model qualification")
+            continue
+        if switch and (text == "FortiSwitch-SASE"
+                       or re.fullmatch(r"FortiSwitch (?:[1-9]xx[x]?|Rugged)", text)):
+            if pending:
+                raise ValueError("Incomplete FortiSwitch model row")
+            pending = True
+            continue
+        if not switch and (not text or text == (
+                "FortiAP-W2 models do not have the unified threat management (UTM) functionality.")):
+            continue
+        if switch and not pending:
+            raise ValueError("Unrecognized FortiSwitch table row")
+        for item in text.split(","):
+            m = re.fullmatch(r"([A-Za-z0-9-]+)(?: \(build ([0-9]{4})\))?", item.strip())
+            if not m or not sku.fullmatch(m[1].upper()):
+                raise ValueError("Unknown model or special build qualification")
+            model, revision = m[1].upper(), m[2] or build
+            if model in seen or model.startswith("FAP-") == switch:
+                raise ValueError("Duplicate or unrelated model identity")
+            seen.add(model)
+            groups.setdefault(revision, set()).add(model)
+        pending = False
+    if pending or not groups[build]:
+        raise ValueError("Incomplete standard release model list")
+    return groups
 
 
 def model_groups(page: Document, product: Product, version: str, build: str) -> dict[str, set[str]]:
@@ -210,10 +265,11 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
     product = PRODUCTS[key]
     previous = read_catalog(directory)
     with httpx.Client(timeout=12, trust_env=False, transport=transport, follow_redirects=False) as client:
-        if key in {"cisco-asa", "cisco-ftd"}:
-            from fortiwatch import cisco_asa_releases, cisco_ftd_releases
+        if key in {"cisco-asa", "cisco-ftd", "cisco-ise"}:
+            from fortiwatch import cisco_asa_releases, cisco_ftd_releases, cisco_ise_releases
 
-            loader = cisco_asa_releases.discover if key == "cisco-asa" else cisco_ftd_releases.discover
+            loader = {"cisco-asa": cisco_asa_releases.discover, "cisco-ftd": cisco_ftd_releases.discover,
+                      "cisco-ise": cisco_ise_releases.discover}[key]
             current = loader(client)
             old = {(str(row["version"]), str(row["build"])): row for row in previous}
             old.update({(str(row["version"]), str(row["build"])): row for row in current})
@@ -228,11 +284,26 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
             note = f"/document/{product.slug}/{version}/{product.notes}"
             try:
                 page, source = fetch(client, note, r"/[0-9]+/[a-z0-9-]+/?")
+                if key in LAN_PRODUCTS:
+                    introductions = [link for link in page.links if re.fullmatch(
+                        re.escape(note) + r"/[0-9]+/introduction", link)]
+                    if not source.endswith("/introduction"):
+                        if len(introductions) != 1:
+                            raise ValueError("No unique published introduction link")
+                        page, source = fetch(client, introductions[0])
                 build = build_from_note(page, product, version)
             except (ValueError, httpx.HTTPError) as exc:
                 print(product.name, version, type(exc).__name__, "retaining previous release", flush=True)
                 continue
             groups: dict[str, set[str]] = {build: set()}
+            if key in LAN_PRODUCTS:
+                try:
+                    groups = lan_groups(page, product, version, build)
+                except ValueError:
+                    # No model suggestion when the source's full qualification is ambiguous.
+                    continue
+                # A complete, exact model-list revision supersedes the older mapping.
+                rows = {identity: row for identity, row in rows.items() if identity[0] != version}
             if product.models and note + "/" + product.models in page.links:
                 try:
                     model_page, _ = fetch(client, note + "/" + product.models)

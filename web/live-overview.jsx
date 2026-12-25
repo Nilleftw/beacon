@@ -6,6 +6,8 @@ import {OpenRecordLink,TableLoading,TableView,useCompactLayout} from './data-tab
 import {AdvisoryKevStatus} from './vulnerability-ui.jsx';
 import {AdvisorySeverityCell} from './advisory-severity.jsx';
 import {SummaryMetric} from './summary-metric.jsx';
+import {OverviewCount} from './overview-count.jsx';
+import {serverUpdatesHref} from './server-updates.jsx';
 import {MyWorkEntry} from './my-work.jsx';
 import './live-overview.scss';
 
@@ -83,7 +85,7 @@ export function VulnerabilityOverviewLoading({Page,team}){
  </OverviewFrame>;
 }
 
-export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,openAllAdvisories,openOverviewAdvisories,catalogSize,firmware,canImport}){
+export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,openAllAdvisories,openOverviewAdvisories,catalogSize,firmware,canImport,serverUpdates}){
  const compact=useCompactLayout(advisoryCompactQuery);
  const totals=active.reduce((count,{a,stats})=>({
   critical:count.critical+Number(a.severity==='Critical'),
@@ -92,7 +94,7 @@ export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,
  }),{critical:0,review:0,remaining:0});
  const noDevices=firmware.value?.deviceCount===0;
  const noAssessmentInputs=active.length===0&&(noDevices||!catalogSize);
- const value=n=>noAssessmentInputs?'—':count(n);
+ const value=n=>noAssessmentInputs?'—':<OverviewCount value={n}/>;
  const emptyMessage=firmware.error?'Device coverage is unavailable. No open findings were returned.':
   noDevices?(team===null?'No active devices in inventory. Add devices to start assessing advisories.':'No active devices in this team scope. Switch to All teams to see the rest of inventory.'):
   !firmware.value?'Checking device coverage…':
@@ -117,7 +119,8 @@ export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,
    action:<OpenAdvisory advisory={a} href={href}/>,
   };
  });
- const browse=<Link href="#/advisories" onClick={openAllAdvisories}>Browse all advisories</Link>;
+ const browse=<div className="actions">{serverUpdates&&<Link href={serverUpdatesHref}>View server updates</Link>}
+  <Link href="#/advisories" onClick={openAllAdvisories}>Browse all advisories</Link></div>;
  return <OverviewFrame Page={Page}>
   <div className="live-vulnerability-overview">
    <section aria-label="Assessment overview" className="vulnerability-overview-summary">
@@ -139,7 +142,7 @@ export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,
       headers={compact?[['advisory','Advisory',false],['action','Open',false]]:priorityHeaders}
       compactColumns={['advisory','action']}/></>:
      <Stack gap={3}>
-      <PriorityHeading actions={importDevices||browse}/>
+      <PriorityHeading actions={importDevices&&serverUpdates?<div className="actions">{importDevices}<Link href={serverUpdatesHref}>View server updates</Link></div>:importDevices||browse}/>
       <div className="actions">
        <p className="hint" role="status">{emptyMessage}</p>
        {statusAction}

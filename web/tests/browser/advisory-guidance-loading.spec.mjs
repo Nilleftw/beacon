@@ -31,6 +31,20 @@ const findings=Array.from({length:280},(_,index)=>({
  match_state:index%4===2?'UNKNOWN':'AFFECTED',workflow_state:index%4===3?'RESOLVED':'NEW',
  exposure_state:'UNKNOWN',matched_kev:index===0?[cve]:[],
 }));
+const reportFixture={vendor:'fortinet',title:'Synthetic internal snapshot: '+cases[0].title,
+ advisory_id:withVersions,severity:'High',as_of:'2026-12-01 10:00 UTC',
+ published:'2026-11-29',updated:'2026-12-01',customer_count:2,asset_count:6,
+ cves:[cve],kev_label:'Listed ('+cve+')',kev_matches:[cve],kev_released_at:'2026-12-01 00:00 UTC',
+ counts:{affected_firmware:2,unresolved:1,needs_review:1,unassessed:1,completed:2,fixed:1,risk_accepted:1,not_affected:1},
+ remediation_targets:[{product:'FortiManager',count:1,fix:'7.4.13'}],remediation_target_groups_omitted:0,
+ next_steps:['Review patch plans for one device with a confirmed fix.','Check uncertain or pending assessments.'],
+ source_url:'https://fortiguard.fortinet.com/psirt/'+withVersions,
+ summary:'Synthetic internal snapshot\nUnresolved: 1\nNot assessed: 1\nVerified fixes: 1',
+ rows:[{customer,site,device:host,product:'FortiManager',firmware:'7.4.9',status:'Unresolved',fix:'7.4.13'}],
+};
+const customerFixture=Object.fromEntries(Object.entries(reportFixture).filter(([key])=>key!=='rows'));
+const customerReportFixture={...customerFixture,customer,title:'Synthetic customer advisory update',
+ summary:'Synthetic customer advisory update\nArbete kvar: 1\nÄnnu inte bedömda: 1'};
 const revision={
  cves:[cve],
  fortinet_affected_ranges:{entries:{0:{'FortiOS 7.4':['7.4.0 through 7.4.3']}}},
@@ -76,8 +90,8 @@ async function fixture(page,baseURL,{canRecord=true,onWrite,longStatuses=false,w
     workspace_id:entry.id,workspace:entry.name,site_id:'site-'+entry.id,site,
    })));
    case '/api/advisories':return items(cases);
-   case '/api/internal-advisory-report':return route.fulfill({json:{summary:'Synthetic internal snapshot',rows:[]}});
-   case '/api/customers/a/advisory-response':return route.fulfill({json:{summary:'Synthetic customer advisory update'}});
+   case '/api/internal-advisory-report':return route.fulfill({json:reportFixture});
+   case '/api/customers/a/advisory-response':return route.fulfill({json:customerReportFixture});
    case '/api/msp/advisory-status':return items(cases.filter(entry=>entry.advisory_id).map(entry=>({
     vendor:entry.vendor,advisory_id:entry.advisory_id,open_decisions:1,
    })));
@@ -553,7 +567,10 @@ for(const width of [1512,1065,390,320]){
    const summary=await page.getByLabel('Vulnerability summary',{exact:true}).boundingBox();
    expect(heights[0]).toBeCloseTo(summary.height,0);
   }
-  expect(await cards.nth(0).locator('.advisory-work-value').evaluate(node=>parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThan(32);
+  const font=await cards.nth(0).locator('.advisory-work-value').evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
+  expect(font).toBe(width>=1065?54:42);
+  const summaryHeading=await page.getByRole('heading',{name:'Vulnerability summary',exact:true}).evaluate(node=>{const s=getComputedStyle(node);return [s.fontSize,s.fontWeight,s.lineHeight,s.color];});
+  for(const label of await cards.locator('dt').all())expect(await label.evaluate(node=>{const s=getComputedStyle(node);return [s.fontSize,s.fontWeight,s.lineHeight,s.color];})).toEqual(summaryHeading);
   if(width>=1065){
    const toolbar=page.getByRole('group',{name:'Devices and customers controls'});
    await expect(toolbar.getByRole('tablist',{name:'Filter by device status'})).toBeVisible();
@@ -708,7 +725,20 @@ for(const width of [1512,390,320])test('advisory reporting opens each existing d
  await menu.screenshot({path:info.outputPath('report-menu.png'),animations:'disabled'});
  await menu.getByRole('menuitem',{name:'Create internal report',exact:true}).press('Enter');
  const internal=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Internal advisory report',exact:true})});
+ await expect(internal.getByRole('region',{name:'Formatted email preview'})).toContainText('Synthetic internal snapshot');
+ await expect(internal.getByRole('region',{name:'Formatted email preview'}).getByRole('img',{name:'Beacon'})).toBeVisible();
+ if(width===1512)await internal.getByRole('tab',{name:'Formatted',exact:true}).press('ArrowRight');
+ else await internal.getByText('Plain text',{exact:true}).click();
  await expect(internal.getByRole('textbox',{name:'Email summary'})).toHaveValue(/Synthetic internal snapshot/);
+ await internal.getByText('Formatted',{exact:true}).click();
+ if(width===1512){
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await internal.getByRole('button',{name:'Copy email summary',exact:true}).click();
+  await expect(internal.getByText(/Email summary copied|Formatted email summary copied/)).toBeVisible();
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Synthetic internal snapshot');
+  const [download]=await Promise.all([page.waitForEvent('download'),internal.getByRole('button',{name:'Download Excel'}).click()]);
+  expect(download.suggestedFilename()).toBe('beacon-'+withVersions+'.xlsx');
+ }
  await internal.screenshot({path:info.outputPath('internal.png'),animations:'disabled'});
  await internal.getByRole('button',{name:'Close',exact:true}).last().click();
  await expect(reporting).toBeFocused();
@@ -719,22 +749,94 @@ for(const width of [1512,390,320])test('advisory reporting opens each existing d
  await infoDialog.locator('label').filter({hasText:customer}).click();
  await expect(infoDialog.getByRole('radio',{name:customer,exact:true})).toBeChecked();
  await infoDialog.getByRole('button',{name:'Show information',exact:true}).click();
- await expect(infoDialog.getByText('Synthetic customer advisory update',{exact:true})).toBeVisible();
+ const customerPreview=infoDialog.getByRole('region',{name:'Formatted email preview'});
+ await expect(customerPreview).toContainText('Synthetic customer advisory update');
+ await expect(customerPreview).not.toContainText(host);
+ if(width===1512){
+  await infoDialog.getByRole('button',{name:'Copy information',exact:true}).click();
+  await expect(infoDialog.getByText(/Customer information copied/i)).toBeVisible();
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Synthetic customer advisory update');
+ }
  await infoDialog.screenshot({path:info.outputPath('customer.png'),animations:'disabled'});
  await infoDialog.getByRole('button',{name:'Close',exact:true}).last().click();
  await expect(reporting).toBeFocused();
+});
+test('branded report preview remains legible in light mode',async({page,baseURL},info)=>{
+ await page.setViewportSize({width:1512,height:982});
+ const gates=await fixture(page,baseURL);
+ for(const gate of gates.values())gate.release();
+ await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+ const switchTheme=page.getByRole('button',{name:/Switch to light mode|Light mode/i});
+ if(await switchTheme.count())await switchTheme.click();
+ else await page.evaluate(()=>{localStorage.setItem('beacon.theme','light');});
+ await expect(page.getByRole('button',{name:'Dark mode',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Reports & export',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Create internal report',exact:true}).click();
+ const preview=page.getByRole('region',{name:'Formatted email preview'});
+ await expect(preview).toContainText('Synthetic internal snapshot');
+ expect(await preview.locator('div[lang="en"]').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(22, 22, 22)');
+ await page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Internal advisory report',exact:true})}).screenshot({path:info.outputPath('internal-light.png'),animations:'disabled'});
 });
 test('read-only viewers do not see reporting actions',async({page,baseURL})=>{
  const gates=await fixture(page,baseURL,{canRecord:false});
  for(const gate of gates.values())gate.release();
  await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
  await expect(page.getByRole('table',{name:'Devices and customers',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Reports & export',exact:true}).click();
+ await page.getByRole('button',{name:'Export',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Create internal report',exact:true})).toHaveCount(0);
  await expect(page.getByRole('menuitem',{name:'Customer information',exact:true})).toHaveCount(0);
  await expect(page.getByRole('menuitem',{name:'Export devices',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(page.getByRole('button',{name:'Details',exact:true})).toBeVisible();
+});
+
+for(const width of [1512,1065])test('pointer focus on Details and modal close stays neutral at '+width+'px',async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
+ const gates=await fixture(page,baseURL);
+ try{
+  gates.get(withVersions).release();
+  await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+  const launcher=page.getByRole('button',{name:'Details',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
+  const close=dialog.getByRole('button',{name:'Close',exact:true});
+  const tooltip=dialog.locator('.cds--modal-close-button [role="tooltip"]');
+  const focusVisible=node=>node.evaluate(el=>el.matches(':focus-visible'));
+  const appearance=node=>node.evaluate(el=>{
+   const style=getComputedStyle(el);
+   return [style.backgroundColor,style.color,style.borderTopColor,style.boxShadow];
+  });
+  await expect(launcher).toBeVisible();
+  expect(await page.evaluate(()=>matchMedia('(any-hover: hover)').matches)).toBe(true);
+  const idle=await appearance(launcher);
+  await launcher.click();
+  await expect(close).toBeFocused();
+  expect(await focusVisible(close)).toBe(false);
+  await page.mouse.move(1,1);
+  await expect(tooltip).toBeHidden();
+  await expect.poll(()=>close.evaluate(el=>getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
+  await dialog.screenshot({path:info.outputPath('pointer-modal.png'),animations:'disabled'});
+  // A real hover still reveals the tooltip.
+  await close.hover();
+  await expect(tooltip).toBeVisible();
+  await close.click();
+  await page.mouse.move(1,1);
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+  expect(await focusVisible(launcher)).toBe(false);
+  await expect.poll(()=>appearance(launcher)).toEqual(idle);
+  await launcher.screenshot({path:info.outputPath('pointer-restored.png'),animations:'disabled'});
+  // Keyboard activation must retain the Carbon focus indicator and tooltip.
+  await page.keyboard.press('Enter');
+  await expect(close).toBeFocused();
+  expect(await focusVisible(close)).toBe(true);
+  await expect(tooltip).toBeVisible();
+  await dialog.screenshot({path:info.outputPath('keyboard-modal.png'),animations:'disabled'});
+  await page.keyboard.press('Escape');
+  await expect(launcher).toBeFocused();
+  expect(await focusVisible(launcher)).toBe(true);
+  await expect.poll(()=>appearance(launcher)).not.toEqual(idle);
+  await launcher.screenshot({path:info.outputPath('keyboard-restored.png'),animations:'disabled'});
+ }finally{for(const gate of gates.values())gate.release();}
 });
 
 for(const width of [390,320]){
@@ -821,4 +923,47 @@ for(const width of [1512,1065,390,320])test('device multi-selection is opt in an
  await done.click();
  await expect(first).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+});
+
+for(const width of [1440,390])test('advisory identifiers deduplicate only a matching single CVE at '+width,async({page},testInfo)=>{
+ await page.setViewportSize({width,height:900});
+ const duplicate='CVE-2099-80001', multi='CVE-2099-80002', distinct='FG-IR-99-800';
+ const source='https://example.test/vendor-advisory';
+ const rows=[
+  {vendor:'microsoft',advisory_id:duplicate,cves:[duplicate],title:'Synthetic Windows advisory',source_url:source,
+   vendor_summary:'MSRC 2099-12 · Synthetic component',affected_products:['Windows Server 2022']},
+  {vendor:'fortinet',advisory_id:distinct,cves:[duplicate],title:'Synthetic distinct vendor advisory',source_url:source,affected_products:['FortiOS']},
+  {vendor:'cisco',advisory_id:multi,cves:[multi,duplicate],title:'Synthetic multiple CVEs',source_url:source,affected_products:['Cisco IOS']},
+ ];
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true}});
+  if(path==='/api/advisories')return route.fulfill({json:{items:rows,has_more:false}});
+  if(path==='/api/context')return route.fulfill({json:{tenant_id:'a',name:'Synthetic customer'}});
+  if(path.startsWith('/api/advisories/'))return route.fulfill({json:{source_format:'CVRF'}});
+  return route.fulfill({json:{items:[],has_more:false}});
+ });
+ for(const entry of rows){
+  const area=entry.vendor==='microsoft'?'?area=servers':'';
+  await page.goto('/'+area+'#/advisories/'+encodeURIComponent(entry.vendor+':'+entry.advisory_id));
+  const launcher=page.getByRole('button',{name:'Details',exact:true});
+  if(width===1440)await launcher.press('Enter');else await launcher.click();
+  const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
+  if(entry.advisory_id===duplicate){
+   await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toHaveCount(0);
+   await expect(dialog.getByText('CVE ID',{exact:true})).toBeVisible();
+   const link=dialog.getByRole('link',{name:'Vendor advisory for '+duplicate});
+   await expect(link).toHaveAttribute('href',source);
+   await expect(link).toHaveAttribute('target','_blank');
+   await expect(dialog.getByText('MSRC 2099-12 · Synthetic component',{exact:true})).toBeVisible();
+   await dialog.screenshot({path:testInfo.outputPath('identifiers-microsoft.png')});
+  }else{
+   await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toBeVisible();
+   await expect(dialog.getByText(entry.advisory_id,{exact:true})).toBeVisible();
+   await expect(dialog.getByText(entry.cves.length===1?'CVE ID':'CVE IDs',{exact:true})).toBeVisible();
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await page.keyboard.press('Escape');
+  await expect(launcher).toBeFocused();
+ }
 });

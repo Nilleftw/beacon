@@ -62,22 +62,24 @@ for(const width of [1512,1065,390,320])test('guide links and documented workflow
   await button('Open navigation').click();
   await page.getByRole('navigation',{name:'Beacon navigation'}).getByRole('link',{name:'Help',exact:true}).click();
  }
- await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Network & Security quick guide'})).toBeVisible();
+ await page.getByRole('combobox',{name:'Language',exact:true}).selectOption('sv');
+ await expect(page.getByRole('heading',{name:'Snabbguide för nätverk och säkerhet'})).toBeVisible();
  await expect(page.locator('article')).toHaveAttribute('lang','sv');
  await expect(page.getByText('Beacon uppgraderar inte enheten.',{exact:true})).toBeVisible();
  await expect(page.getByText('Exempel: Labbrandväggen',{exact:false})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Underlag saknas → utred vidare',exact:true})).toBeVisible();
- const guide=page.locator('article');
- for(const label of ['Priority advisories','Assessment evidence','Select devices','Recovery email','Sign in with Microsoft','My work','Assign to me','Change assignee','Reassign','Change model','Save model','Change password','Import devices','Single sign-on','SMTP']){
+ const guide=page.getByRole('region',{name:'Network & Security',exact:true});
+ for(const label of ['Priority advisories','Assessment evidence','Select devices','My work','Assign to me','Change assignee','Reassign','Change model','Save model']){
   await expect(guide.getByText(label,{exact:true}).first()).toBeVisible();
  }
  await expect(guide.getByText('All advisories',{exact:true})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
- const left=await page.locator('article').evaluate(article=>[...article.querySelectorAll('h1,h2')].map(heading=>heading.getBoundingClientRect().left));
+ const left=await page.locator('article').evaluate(article=>[...article.querySelectorAll('h1,h2')].filter(el=>el.getClientRects().length).map(heading=>heading.getBoundingClientRect().left));
  expect(new Set(left).size).toBe(1);
  await page.evaluate(()=>document.fonts.ready);
  await page.screenshot({path:info.outputPath('guide.png'),animations:'disabled',fullPage:true});
- const advisories=page.locator('article').getByRole('link',{name:'Advisories',exact:true});
+ const advisories=guide.getByRole('link',{name:'Advisories',exact:true});
  if(width>=1065)await advisories.press('Enter');else await advisories.click();
  await page.getByRole('link',{name:'Open '+aid,exact:true}).click();
  const table=page.getByRole('table',{name:'Devices and customers',exact:true});
@@ -95,7 +97,7 @@ for(const width of [1512,1065,390,320])test('guide links and documented workflow
  const patchStatus=row(host).getByRole('combobox',{name:'Change status for '+host});
  await expect(patchStatus.locator('.cds--list-box__label')).toHaveText('Unresolved');
  await expand.press('Enter');
- await expect(table.getByRole('heading',{name:'Next step',exact:true})).toBeVisible();
+ await expect(table.getByRole('heading',{name:'Next step',exact:true})).toHaveCSS('font-size','20px');
  await expect(table.getByRole('heading',{name:'Assessment evidence',exact:true})).toBeVisible();
  await button('Actions for '+host).click();
  await page.getByRole('menuitem',{name:'Change model',exact:true}).click();
@@ -154,7 +156,8 @@ test('direct guide link preserves the sign-in boundary',async({page,baseURL})=>{
  await fixture(page,baseURL,{authenticated:false});
  await page.goto('/#/help');
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Snabbguide för tekniker'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Network & Security quick guide'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Snabbguide för nätverk och säkerhet'})).toHaveCount(0);
 });
 
 for(const width of [1512,1065,390,320])test('Help language stays local to the guide at '+width,async({page,baseURL},info)=>{
@@ -162,8 +165,19 @@ for(const width of [1512,1065,390,320])test('Help language stays local to the gu
  const writes=await fixture(page,baseURL);
  await page.goto('/#/help');
  const article=page.locator('article');
- const picker=article.getByRole('combobox');
+ const picker=article.locator('#help-language');
+ const choose=async(index,name)=>article.getByRole('navigation',{name:/Help guides|Hjälpguider/}).getByRole('link',{name,exact:true}).click();
+ const guide=article.getByRole('region',{name:'Network & Security',exact:true});
+ await expect(article).toHaveAttribute('lang','en');
+ await choose(0,'General');
+ await expect(article.getByText('Your session can renew automatically during use.',{exact:false})).toBeVisible();
+ await expect(picker).toHaveAccessibleName('Language');
+ await expect(article.getByRole('link',{name:'Project repository',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon');
+ await expect(article.getByRole('link',{name:'Release notes',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon/releases');
+ await expect(article.getByRole('link',{name:'Report an issue',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon/issues');
+ await picker.selectOption('sv');
  await expect(article).toHaveAttribute('lang','sv');
+ await expect(article.getByText('Sessionen kan förnyas automatiskt vid aktivitet.',{exact:false})).toBeVisible();
  await expect(picker).toHaveAccessibleName('Språk');
  if(width>=1065){
   await picker.focus();
@@ -173,12 +187,13 @@ for(const width of [1512,1065,390,320])test('Help language stays local to the gu
  await expect(picker).toHaveValue('en');
  await expect(picker).toHaveAccessibleName('Language');
  await expect(article).toHaveAttribute('lang','en');
- await expect(article.getByRole('heading',{name:'Quick guide for technicians',exact:true})).toBeVisible();
- for(const label of ['My work','Assign to me','Change assignee','Reassign','Change model','Save model','Change password','Import devices','Single sign-on','SMTP'])
-  await expect(article.getByText(label,{exact:true}).first()).toBeVisible();
+ await choose(1,'Network & Security');
+ await expect(article.getByRole('heading',{name:'Network & Security quick guide',exact:true})).toBeVisible();
+ for(const label of ['My work','Assign to me','Change assignee','Reassign','Change model','Save model'])
+  await expect(guide.getByText(label,{exact:true}).first()).toBeVisible();
  await expect(article.getByRole('heading',{name:'Missing evidence → Investigate further',exact:true})).toBeVisible();
  await expect(article.getByText('Beacon does not upgrade the device.',{exact:true})).toBeVisible();
- await expect(article.getByRole('link',{name:'Advisories',exact:true})).toHaveAttribute('href','#/advisories');
+ await expect(guide.getByRole('link',{name:'Advisories',exact:true})).toHaveAttribute('href','#/advisories');
  await expect(page.locator('html')).toHaveAttribute('lang','en');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.evaluate(()=>document.fonts.ready);
@@ -195,7 +210,54 @@ for(const width of [1512,1065,390,320])test('Help language stays local to the gu
  await page.reload();
  await expect(picker).toHaveValue('en');
  await picker.selectOption('sv');
- await expect(article.getByRole('heading',{name:'Snabbguide för tekniker',exact:true})).toBeVisible();
+ await expect(article.getByRole('heading',{name:'Snabbguide för nätverk och säkerhet',exact:true})).toBeVisible();
  await expect(article.getByRole('link',{name:'Tillbaka till Overview',exact:true})).toBeVisible();
+ expect(writes).toEqual([]);
+});
+
+for(const width of [1512,390,320])test('all help guides share layout and language in Servers at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:844});
+ const writes=await fixture(page,baseURL);
+ await page.goto('/?area=servers#/help');
+ const article=page.locator('article');
+ const nav=article.getByRole('navigation',{name:/Help guides|Hjälpguider/});
+ const link=name=>nav.getByRole('link',{name,exact:true});
+ const current=name=>article.getByRole('region',{name,exact:true});
+ const choose=async(index,name)=>link(name).click();
+ const selected=async(index,name)=>expect(link(name)).toHaveAttribute('aria-current','page');
+ await selected(2,'Servers');
+ for(const name of ['General','Network & Security','Servers'])await expect(link(name)).toBeVisible();
+ await expect(current('Servers').getByRole('heading',{name:'Windows Server quick guide'})).toBeVisible();
+ await expect(current('Servers').getByRole('link',{name:'Server updates'})).toHaveAttribute('href','#/server-updates');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('servers-dark.png'),fullPage:true,animations:'disabled'});
+ await choose(0,'General');
+ await expect(page).toHaveURL(/#\/help\/general$/);
+ await expect(current('General').getByRole('heading',{name:'About Beacon'})).toBeVisible();
+ await expect(current('General').getByText('Sign in with Microsoft',{exact:true})).toBeVisible();
+ await expect(current('General').getByText('SMTP',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('general-dark.png'),fullPage:true,animations:'disabled'});
+ await link('Network & Security').press('Enter');
+ await selected(1,'Network & Security');
+ await expect(current('Network & Security').getByRole('link',{name:'Advisories'})).toHaveAttribute('href','/?area=network#/advisories');
+ await article.getByRole('combobox',{name:'Language'}).selectOption('sv');
+ await expect(current('Network & Security').getByRole('heading',{name:'Snabbguide för nätverk och säkerhet'})).toBeVisible();
+ await choose(2,'Servers');
+ await expect(current('Servers').getByRole('heading',{name:'Snabbguide för Windows Server'})).toBeVisible();
+ await choose(0,'Allmänt');
+ await expect(current('Allmänt').getByRole('heading',{name:'Om Beacon'})).toBeVisible();
+ await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await page.screenshot({path:info.outputPath('general-light.png'),fullPage:true,animations:'disabled'});
+ await choose(2,'Servers');
+ await page.screenshot({path:info.outputPath('servers-light.png'),fullPage:true,animations:'disabled'});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.reload();
+ await selected(2,'Servers');
+ await page.goBack();
+ await selected(0,'Allmänt');
+ await page.goForward();
+ await selected(2,'Servers');
+ await expect(article.getByRole('combobox',{name:'Språk'})).toHaveValue('sv');
  expect(writes).toEqual([]);
 });

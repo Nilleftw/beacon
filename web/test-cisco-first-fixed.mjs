@@ -23,3 +23,12 @@ test('does not present a recommendation when the finding or evidence no longer m
  assert.equal(firstFixed(advisory,{...finding,match_state:'NOT_AFFECTED'}),null);
  assert.equal(firstFixed(advisory,{...finding,product:'iosxe'}),null);
 });
+
+test('ISE accepts exact CSAF patch evidence only',()=>{
+ const ise={...evidence,product:'ise',installed:'3.3 P2',version:'3.3 P3',platform:'Cisco ISE',
+  model:null,recorded_platform:null,source:'csaf'};
+ const row={...finding,product:'ise',version:ise.installed,model:null,platform:null,cisco_first_fixed:ise};
+ assert.deepEqual(firstFixed(advisory,row),{version:'3.3 P3',source:'Cisco CSAF · ISE'});
+ for(const change of [{version:'3.3'},{evaluation_stale:true},{cisco_first_fixed:{...ise,source:'checker'}}])
+  assert.equal(firstFixed(advisory,{...row,...change}).version,undefined);
+});

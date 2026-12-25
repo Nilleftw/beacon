@@ -18,23 +18,26 @@ from fortiwatch.inventory import (
     managed_device_permissions,
     set_directory_scope,
 )
+from fortiwatch.msrc import evidence_context
 from fortiwatch.product_scope import candidate_totals, candidates_for_asset
 from fortiwatch.workflow_status import COMPLETED_DECISIONS, current_workflow_state, latest_workflow_for_assets
 
 
 def _site_impact(
-    engine: Engine, principal: TrustedPrincipal, workspace: UUID, sites: list[UUID],
+    engine: Engine, principal: TrustedPrincipal, workspace: UUID, sites: list[UUID], servers: bool,
 ) -> dict[UUID, Counter[str]]:
     impact: dict[UUID, Counter[str]] = {site: Counter() for site in sites}
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn, conn.begin():
         authorize(conn, principal, workspace)
         assets = {row["id"]: dict(row) for row in conn.execute(select(
             Asset.id, Asset.site_id, Asset.vendor, Asset.product, Asset.version,
-            Asset.platform, Asset.edition, Asset.model,
+            Asset.platform, Asset.edition, Asset.model, Asset.last_verified_at,
         ).where(Asset.tenant_id == workspace, Asset.site_id.in_(sites),
+                (func.lower(Asset.vendor) == "microsoft") == servers,
                 Asset.retired_at.is_(None))).mappings()}
         if not assets:
             return impact
+        windows = evidence_context(conn, servers)
         totals = candidate_totals(conn, {cast(str, asset["vendor"]) for asset in assets.values()})
         rows = conn.execute(select(
             Finding.asset_id, Finding.vendor, Finding.vendor_advisory_id, Finding.match_state,
@@ -42,7 +45,8 @@ def _site_impact(
             _latest_revision_hash().label("current_revision"),
             _outside_current_product_scope().label("outside_scope"),
         ).join(Asset, (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id))
-            .where(Finding.tenant_id == workspace, Asset.site_id.in_(sites), Asset.retired_at.is_(None))
+            .where(Finding.tenant_id == workspace, Asset.site_id.in_(sites),
+                   (Finding.vendor == "microsoft") == servers, Asset.retired_at.is_(None))
         ).mappings().yield_per(500)
         affected_assets: set[UUID] = set()
         uncertain_assets: set[UUID] = set()
@@ -57,10 +61,12 @@ def _site_impact(
                 assets[asset_id],
                 row["vendor_advisory_id"],
                 row["latest_revision_sha256"],
-                reason=row["reason"],
+                reason=row["reason"], windows=windows,
             )
             stale = (row["latest_asset_fingerprint"] != fingerprint
-                     or row["latest_revision_sha256"] != row["current_revision"])
+                     or row["latest_revision_sha256"] != row["current_revision"]
+                     or servers and (windows.source_stale(row["vendor_advisory_id"])
+                         or windows.observation_stale(assets[asset_id]["last_verified_at"])))
             if stale or row["match_state"] == "UNKNOWN":
                 uncertain_assets.add(asset_id)
             elif row["match_state"] == "AFFECTED":
@@ -119,12 +125,21 @@ def msp_workspaces(
         for item in items:
             item["can_edit_devices"] = "edit_devices" in permissions
             item["can_decommission_devices"] = "decommission_devices" in permissions
+    if principal.feature_permissions is not None:
+        for item in items:
+            item["can_record"] = "advisories_write" in principal.feature_permissions
+            item["can_write_devices"] = "devices_write" in principal.feature_permissions
+            item["can_edit_devices"] = bool(principal.feature_permissions & {"devices_write", "edit_devices"})
+            item["can_decommission_devices"] = "decommission_devices" in principal.feature_permissions
+            item["can_report"] = "reports_export" in principal.feature_permissions
+            item["can_export"] = (not principal.restricted_features
+                                  or "reports_export" in principal.feature_permissions)
     return {"items": items, "has_more": len(rows) > limit}
 
 
 def msp_overview(
     engine: Engine, principal: TrustedPrincipal, limit: int, offset: int, search: str, retired: bool = False,
-    *, include_directory: bool = False, include_finding_impact: bool = True,
+    *, include_directory: bool = False, include_finding_impact: bool = True, servers: bool = False,
 ) -> dict[str, object]:
     with engine.begin() as conn:
         set_directory_scope(conn, principal)
@@ -179,7 +194,7 @@ def msp_overview(
             workspaces.setdefault(cast(UUID, row["workspace_id"]), []).append(cast(UUID, row["site_id"]))
     if include_finding_impact:
         fields: tuple[str, ...] = ("assets", "affected_assets", "open_findings", "uncertain_assets")
-        metrics = {workspace: _site_impact(engine, principal, workspace, sites)
+        metrics = {workspace: _site_impact(engine, principal, workspace, sites, servers)
                    for workspace, sites in workspaces.items()}
     else:
         fields = ("assets",)
@@ -194,6 +209,7 @@ def msp_overview(
                     for site_id, asset_count in conn.execute(
                         select(Asset.site_id, func.count()).where(
                             Asset.tenant_id == workspace, Asset.site_id.in_(sites),
+                (func.lower(Asset.vendor) == "microsoft") == servers,
                             Asset.retired_at.is_(None),
                         ).group_by(Asset.site_id)
                     ).tuples()
@@ -203,6 +219,8 @@ def msp_overview(
         "items": [
             {**{key: value for key, value in row.items()
                 if key != "retired_at" or retired or include_directory},
+             **({"can_create": True, "can_assign_customer_team": True}
+                if include_directory and "customers_write" in (principal.feature_permissions or ()) else {}),
              **{field: (metrics[row["workspace_id"]][row["site_id"]][field]
                                   if row["site_id"] is not None else 0)
                             for field in fields}}

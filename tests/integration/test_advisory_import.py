@@ -505,7 +505,7 @@ def test_sync_without_advisory_evidence_preserves_previous_revision(engine, tmp_
 
 @pytest.fixture
 def isolated_migration_engine(monkeypatch):
-    """Keep downgrade/re-upgrade from removing grants in the shared test database."""
+    """Start at the historical schema in an isolated database, then upgrade forward."""
     from alembic import command
     from alembic.config import Config
     from sqlalchemy.engine import make_url
@@ -521,7 +521,7 @@ def isolated_migration_engine(monkeypatch):
         with admin.connect() as connection:
             connection.exec_driver_sql(f'CREATE DATABASE "{name}"')
         monkeypatch.setenv("FORTIWATCH_DATABASE_URL", target_url.render_as_string(hide_password=False))
-        command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
+        command.upgrade(Config(str(ROOT / "alembic.ini")), "0028_fortinet_history_health")
         yield engine
     finally:
         engine.dispose()
@@ -537,8 +537,6 @@ def test_date_migration_backfills_archived_vendor_revisions_and_keeps_evidence_i
     from alembic import command
     from alembic.config import Config
 
-    from fortiwatch.cisco_db import import_cisco
-
     fixture = (ROOT / "tests/fixtures/fortinet-cvrf/synthetic-fg-ir-21-165.xml").read_bytes()
     cvrf_url = "https://fortiguard.fortinet.com/psirt/cvrf/FG-IR-21-165"
     cvrf = fixture.replace(b"</cvrf:DocumentTracking>", (
@@ -552,32 +550,48 @@ def test_date_migration_backfills_archived_vendor_revisions_and_keeps_evidence_i
         "initial_release_date": "malformed",
         "current_release_date": "2026-04-30T23:45:00-07:00",
     }}}).encode()
-    checksum = f"{hashlib.sha512(cisco).hexdigest()}  {cisco_path.split('/')[-1]}".encode()
-
-    import_csaf(engine, CURRENT_RAW, (
-        "https://filestore.fortinet.com/fortiguard/psirt/"
-        "csaf_improper-certificate-validation-in-radius-protocol_fg-ir-26-247.json"
-    ))
-    import_cvrf(engine, cvrf, cvrf_url)
-    import_cisco(engine, cisco, checksum, cisco_path)
-    query = select(
-        AdvisoryRevision.vendor_advisory_id, AdvisoryRevision.published_date, AdvisoryRevision.updated_date,
-        AdvisoryRevision.raw_evidence, AdvisoryRevision.content_sha256, AdvisoryRevision.imported_at,
-    ).order_by(AdvisoryRevision.vendor_advisory_id)
-    with engine.connect() as connection:
-        before = connection.execute(query).all()
-    assert {row[0]: tuple(day.isoformat() if day else None for day in row[1:3])
-            for row in before} == {
-        "FG-IR-21-165": ("2021-03-01", "2021-03-02"),
-        "FG-IR-26-247": ("2026-11-10", "2026-11-16"),
-        "cisco-sa-date-test": (None, "2026-04-30"),
-    }
+    # Insert exactly the archived inputs at 0028; a current importer requires
+    # later schema and protected authentication migrations cannot be downgraded.
+    archived = [
+        ("fortinet", "FG-IR-26-247", (
+            "https://filestore.fortinet.com/fortiguard/psirt/"
+            "csaf_improper-certificate-validation-in-radius-protocol_fg-ir-26-247.json"
+        ), CURRENT_RAW),
+        ("fortinet", "FG-IR-21-165", cvrf_url, cvrf),
+        ("cisco", "cisco-sa-date-test", BASE_URL + cisco_path, cisco),
+    ]
+    evidence_query = text(
+        "SELECT vendor_advisory_id, raw_evidence, content_sha256, imported_at "
+        "FROM advisory_revisions ORDER BY vendor_advisory_id"
+    )
+    with engine.begin() as connection:
+        for vendor, advisory_id, url, raw in archived:
+            connection.execute(text(
+                "INSERT INTO advisories (vendor, vendor_advisory_id) VALUES (:vendor, :id)"
+            ), {"vendor": vendor, "id": advisory_id})
+            connection.execute(text(
+                "INSERT INTO advisory_revisions "
+                "(vendor, vendor_advisory_id, content_sha256, source_url, "
+                "raw_evidence, parse_status, issues) "
+                "VALUES (:vendor, :id, :sha, :url, :raw, 'INCOMPLETE', '[]'::jsonb)"
+            ), {"vendor": vendor, "id": advisory_id, "sha": hashlib.sha256(raw).hexdigest(),
+                "url": url, "raw": raw})
+        before = connection.execute(evidence_query).all()
 
     config = Config(str(ROOT / "alembic.ini"))
-    command.downgrade(config, "0028_fortinet_history_health")
     command.upgrade(config, "head")
+    query = select(
+        AdvisoryRevision.vendor_advisory_id, AdvisoryRevision.published_date, AdvisoryRevision.updated_date,
+    ).order_by(AdvisoryRevision.vendor_advisory_id)
     with engine.connect() as connection:
-        assert connection.execute(query).all() == before
+        assert connection.execute(evidence_query).all() == before
+        dates = connection.execute(query).all()
+        assert {row[0]: tuple(day.isoformat() if day else None for day in row[1:3])
+                for row in dates} == {
+            "FG-IR-21-165": ("2021-03-01", "2021-03-02"),
+            "FG-IR-26-247": ("2026-11-10", "2026-11-16"),
+            "cisco-sa-date-test": (None, "2026-04-30"),
+        }
         indexed = connection.execute(text(
             "SELECT vendor_advisory_id FROM advisory_product_scopes ORDER BY vendor_advisory_id"
         )).scalars().all()
@@ -670,7 +684,7 @@ def test_cisco_full_catalog_backfill_is_restartable_and_independent(
     failed = sync_cycle(engine, tmp_path, 1, broken, **mode)
     assert failed["status"] == "FAILED" and failed["pending"] == 1
     assert failed["failures"] == [{"path": old, "type": "OSError"}]
-    historical = tmp_path / "cisco" / "worker-supported-backfill-checkpoint-v4.json"
+    historical = tmp_path / "cisco" / "worker-supported-backfill-checkpoint-v5.json"
     before = historical.read_bytes()
     replace = os.replace
 
@@ -758,7 +772,8 @@ def test_cisco_backfill_discovers_supported_families_without_changing_recent_sco
         ).limit(1)).scalar_one()
         assert details["coverage"] == "CISCO_FULL_CATALOG"
         assert set(details["families"]) == {
-            "Cisco IOS XE Software", *families.values(),
+            "Cisco IOS XE Software", "Cisco Identity Services Engine Software",
+            "Cisco Wireless LAN Controller (WLC)", *families.values(),
         }
 
 
@@ -853,7 +868,7 @@ def test_cisco_backfill_prioritizes_updates_and_keeps_checkpoint_progress(engine
     first = sync_cycle(engine, tmp_path, 2, fetch, backfill=True)
     assert first["pending"] == 5
     assert requested == [recent, old_paths[-1]]
-    checkpoint = tmp_path / "cisco" / "worker-supported-backfill-checkpoint-v4.json"
+    checkpoint = tmp_path / "cisco" / "worker-supported-backfill-checkpoint-v5.json"
     before = json.loads(checkpoint.read_bytes())
     assert set(before["observed"]) == {recent, old_paths[-1]}
     stamps[newest] = "2026-12-02T00:00:00Z"

@@ -142,13 +142,17 @@ def restore_drill(project: str, port: int, password: str) -> int:
                          user="fortiwatch_test", password=password, autocommit=True) as connection:
         connection.execute("CREATE DATABASE fortiwatch_restore_check")
     restored = subprocess.run([
-        "podman", "exec", "-i", container, "pg_restore", "--no-owner", "--no-privileges",
+        "podman", "exec", "-i", container, "pg_restore", "--no-owner",
         "-U", "fortiwatch_test", "-d", "fortiwatch_restore_check",
     ], input=dump.stdout, capture_output=True, check=False)
     if restored.returncode:
         print("Synthetic database restore failed.", file=sys.stderr)
         return 2
-    tables = sorted(set(Base.metadata.tables) | {"local_login_attempts", "local_login_rate_windows"})
+    tables = sorted(set(Base.metadata.tables) | {
+        "local_login_attempts", "local_login_rate_windows", "entra_advisory_accounts",
+        "personal_advisory_subscriptions", "personal_advisory_jobs", "personal_advisory_tokens",
+        "assignment_notices", "assignment_notice_preferences",
+    })
     counts: list[dict[str, int]] = []
     for database in ("fortiwatch_test", "fortiwatch_restore_check"):
         with psycopg.connect(host="127.0.0.1", port=port, dbname=database,
@@ -167,6 +171,23 @@ def restore_drill(project: str, port: int, password: str) -> int:
                 print(f"Unexpected schema revision in {database}.", file=sys.stderr)
                 return 2
             if database == "fortiwatch_restore_check":
+                guard = (ROOT / "docs/OPERATIONS.md").read_text().split(
+                    "-- Prevent replay from this restored copy; preserve historical delivery results.", 1
+                )[1].split("COMMIT;", 1)[0]
+                connection.execute(guard)
+                unsafe = connection.execute("""
+                    SELECT EXISTS(SELECT 1 FROM entra_advisory_accounts WHERE approved OR eligible
+                      OR mailbox IS NOT NULL OR digest IS NOT NULL OR pending IS NOT NULL)
+                    OR EXISTS(SELECT 1 FROM assignment_notice_preferences WHERE enabled)
+                    OR EXISTS(SELECT 1 FROM assignment_notices WHERE mail_status IN ('PENDING','RUNNING'))
+                    OR EXISTS(SELECT 1 FROM personal_advisory_subscriptions WHERE enabled)
+                    OR EXISTS(SELECT 1 FROM personal_advisory_jobs WHERE status IN ('PENDING','RUNNING'))
+                    OR EXISTS(SELECT 1 FROM personal_advisory_tokens)
+                    OR has_function_privilege('public',
+                      'set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)','EXECUTE')
+                """).fetchone()
+                if unsafe != (False,):
+                    raise RuntimeError("Restored personal mail is unsafe")
                 marker = connection.execute(
                     "SELECT name FROM tenants WHERE id = %s", (marker_id,),
                 ).fetchone()
@@ -217,6 +238,8 @@ def main() -> int:
                         help="prepare a single site with four synthetic devices and reviewed advisories")
     parser.add_argument("--web-smoke", action="store_true",
                         help="verify the built web interface with the real API and a synthetic database")
+    parser.add_argument("--windows-live", action="store_true",
+                        help="exercise Windows Server with live public MSRC and synthetic inventory")
     parser.add_argument("--advisory-workflow", action="store_true",
                         help="focus --web-smoke on the real-API Advisory details workflow")
     parser.add_argument("--accounts", action="store_true",
@@ -224,6 +247,8 @@ def main() -> int:
     parser.add_argument("--restore-drill", action="store_true",
                         help="dump and restore the disposable synthetic test database")
     args = parser.parse_args()
+    if args.windows_live and (not args.web_smoke or args.accounts or args.advisory_workflow):
+        parser.error("--windows-live requires --web-smoke alone")
     if sum((args.demo, args.local_demo, args.lan_demo, args.web_smoke)) > 1:
         parser.error("choose only one demo mode")
     if not 0 <= args.live_limit <= 50:
@@ -290,6 +315,16 @@ def main() -> int:
             host="127.0.0.1", port=port, dbname="fortiwatch_test",
             user="fortiwatch_test", password=password,
         ) as connection:
+            if args.windows_live:
+                from tools.compose_service import SOURCE_GRANTS
+
+                source_password = secrets.token_urlsafe(32)
+                windows_source_url = (f"postgresql+psycopg://windows_source:{source_password}"
+                              f"@127.0.0.1:{port}/fortiwatch_test")
+                connection.execute(sql.SQL("CREATE ROLE windows_source LOGIN PASSWORD {}").format(
+                    sql.Literal(source_password)))
+                for grant in SOURCE_GRANTS:
+                    connection.execute(sql.SQL("GRANT {} TO windows_source").format(sql.SQL(grant)))
             connection.execute(
                 sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
                     sql.Identifier(app_role), sql.Literal(app_password)
@@ -298,14 +333,57 @@ def main() -> int:
             connection.execute(
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_role))
             )
+            for grant in (
+                "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
+                "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
+                "EXECUTE ON FUNCTION public.set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)",
+                "EXECUTE ON FUNCTION public.invalidate_entra_mail(uuid)",
+                "EXECUTE ON FUNCTION public.bind_entra_sync_context(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.entra_sync_status()",
+                "EXECUTE ON FUNCTION public.entra_graph_config_status()",
+                "EXECUTE ON FUNCTION public.configure_entra_graph(uuid,uuid)",
+                "EXECUTE ON FUNCTION public.request_entra_graph_test(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.enable_entra_graph(uuid,uuid)",
+                "EXECUTE ON FUNCTION public.entra_advisory_action(uuid,text,text,text,text[])",
+                "EXECUTE ON FUNCTION public.personal_advisory_status(uuid)",
+                "EXECUTE ON FUNCTION public.known_entra_assignment_targets(uuid,uuid)",
+                "EXECUTE ON FUNCTION public.assignment_notice_preference(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.set_assignment_notice_preference(uuid,uuid,uuid,boolean)",
+                "EXECUTE ON FUNCTION public.record_assignment_notice(uuid,uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.list_assignment_notices(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.assignment_notice_history"
+                "(uuid,uuid,uuid,boolean,integer,integer)",
+                "EXECUTE ON FUNCTION public.assignment_notice_counts(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.assignment_notice_unread(uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.read_assignment_notices(uuid,uuid,uuid,uuid)",
+                "EXECUTE ON FUNCTION public.configure_personal_advisory_subscription(uuid,boolean,text[])",
+                "EXECUTE ON FUNCTION public.personal_advisory_candidates()",
+                "EXECUTE ON FUNCTION public.enqueue_personal_advisory(text,text,text[],jsonb)",
+                "EXECUTE ON FUNCTION public.unsubscribe_personal_advisory(text)",
+                "SELECT, INSERT, UPDATE, DELETE ON external_notification_contacts",
+                "SELECT, DELETE ON external_notification_tokens",
+                "EXECUTE ON FUNCTION public.redeem_external_notification_token(text,text)",
+                "EXECUTE ON FUNCTION public.request_smtp_test(uuid,text)",
+                "EXECUTE ON FUNCTION public.request_notification_test(uuid,text)",
+                "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
+                "SELECT, INSERT, UPDATE ON finding_alert_subscriptions, finding_alert_jobs",
+                "SELECT, INSERT ON finding_alert_seen",
+                "EXECUTE ON FUNCTION public.finding_alert_options()",
+            ):
+                connection.execute(sql.SQL("GRANT {} TO {}").format(sql.SQL(grant), sql.Identifier(app_role)))
+
             connection.execute(sql.SQL(
                 "GRANT SELECT ON tenants, principal_grants, sites, assets TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, DELETE ON team_registry TO {}"
             ).format(sql.Identifier(app_role)))
-            connection.execute(sql.SQL("GRANT UPDATE (name) ON team_registry TO {}").format(sql.Identifier(app_role)))
-            connection.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON user_team_memberships TO {}").format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT UPDATE (name) ON team_registry TO {}"
+            ).format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON user_team_memberships TO {}"
+            ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT ON msp_grants TO {}"
             ).format(sql.Identifier(app_role)))
@@ -330,6 +408,12 @@ def main() -> int:
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, UPDATE ON notification_outbox TO {}"
+            ).format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT SELECT, INSERT ON msrc_requests TO {}"
+            ).format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT SELECT, UPDATE(automatic_enabled) ON msrc_settings TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT ON ingestion_runs TO {}"
@@ -374,7 +458,7 @@ def main() -> int:
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, UPDATE ON local_login_attempts, local_login_rate_windows, "
-                "managed_local_accounts TO {}"
+                "managed_local_accounts, account_invitations TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT ON managed_local_roles TO {}"
@@ -400,6 +484,7 @@ def main() -> int:
                 with owner_engine.begin() as connection:
                     connection.execute(insert(Tenant).values(
                         id=tenant_id, name="Synthetic Customer A",
+                        customer_code="LAB" if args.windows_live else None,
                     ))
                     connection.execute(insert(PrincipalGrant).values(
                         tenant_id=tenant_id, principal_id=principal_id, role="admin",
@@ -570,15 +655,28 @@ def main() -> int:
                     node = shutil.which("node")
                     if node is None:
                         raise RuntimeError("Node is required for the web browser check")
+                    if args.windows_live:
+                        for module, worker_env in (
+                            ("tools.run_msrc_source_worker", {
+                                "FORTIWATCH_ENABLE_MSRC_WORKER": "1",
+                                "FORTIWATCH_DATABASE_URL": windows_source_url,
+                            }),
+                            ("tools.run_prod_worker", env),
+                        ):
+                            processes.append(subprocess.Popen(
+                                [str(ROOT / ".venv/bin/python"), "-m", module],
+                                cwd=ROOT, env=worker_env, start_new_session=True,
+                            ))
                     result = subprocess.run(
-                        [node, ("web/accounts-api-review.cjs" if args.accounts
+                        [node, ("web/windows-review.cjs" if args.windows_live else
+                                "web/accounts-api-review.cjs" if args.accounts
                                 else "web/browser-api-review.cjs")],
                         cwd=ROOT, env={
                             **os.environ,
                             "WEB_SMOKE_URL": f"https://127.0.0.1:{web_port}",
                             "WEB_SMOKE_PASSWORD": demo_password,
                             "WEB_ADVISORY_WORKFLOW": str(int(args.advisory_workflow)),
-                        }, check=False, timeout=90,
+                        }, check=False, timeout=150 if args.windows_live else 90,
                     )
                     return result.returncode
                 processes.append(subprocess.Popen([

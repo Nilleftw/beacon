@@ -70,7 +70,7 @@ class AdvisoryProductScope(Base):
              "advisory_revisions.content_sha256"],
             name="fk_scope_revision",
         ),
-        CheckConstraint("vendor IN ('fortinet', 'cisco')", name="ck_scope_indexed_vendor"),
+        CheckConstraint("vendor IN ('fortinet', 'cisco', 'microsoft')", name="ck_scope_indexed_vendor"),
     )
 
     vendor: Mapped[str] = mapped_column(String(40), primary_key=True)
@@ -467,7 +467,7 @@ class NotificationOutbox(Base):
 class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
     __table_args__ = (
-        CheckConstraint("source IN ('FORTINET_CURRENT_RSS', 'CISCO_IOS_XE', 'FORTINET_HISTORY')",
+        CheckConstraint("source IN ('FORTINET_CURRENT_RSS', 'CISCO_IOS_XE', 'FORTINET_HISTORY', 'MSRC')",
                         name="ck_ingestion_source"),
         CheckConstraint("status IN ('COMPLETE', 'PARTIAL', 'FAILED', 'PENDING')", name="ck_ingestion_status"),
     )
@@ -578,7 +578,13 @@ class AuditEvent(Base):
             "'DEVICE_MODEL_REMOVED', 'DEVICE_MODEL_CORRECTED', "
             "'ACCOUNT_RECOVERY_EMAIL_VERIFIED', 'ACCOUNT_PASSWORD_RECOVERED', "
             "'ACCOUNT_UNBLOCKED', 'ACCOUNT_REMOVED', 'ACCOUNT_EDITED', 'ACCOUNT_RECOVERY_REQUESTED', "
-            "'ACCOUNT_TEAM_CHANGED')",
+            "'BACKUP_START_REQUESTED', 'BACKUP_DOWNLOAD_REQUESTED', 'BACKUP_CANCEL_REQUESTED', "
+            "'ACCOUNT_TEAM_CHANGED', 'BACKUP_REQUESTED', 'ACCOUNT_API_ACCESS_CHANGED', "
+            "'NOTIFICATION_SETTINGS_CHANGED', "
+            "'NOTIFICATION_CONTACT_CREATED', 'NOTIFICATION_CONTACT_CHANGED', 'NOTIFICATION_CONTACT_REMOVED', "
+            "'NOTIFICATION_CONTACT_VERIFY_REQUESTED', 'NOTIFICATION_CONTACT_VERIFIED', "
+            "'NOTIFICATION_CONTACT_UNSUBSCRIBED', 'ACCOUNT_INVITATION_REQUESTED', "
+            "'ACCOUNT_INVITATION_CANCELLED', 'ACCOUNT_INVITATION_REDEEMED')",
             name="ck_audit_action",
         ),
     )
@@ -600,6 +606,11 @@ class AuthSession(Base):
     entra_username: Mapped[str | None] = mapped_column(String(256))
     entra_account_label: Mapped[str | None] = mapped_column(String(131))
     entra_app_role: Mapped[str | None] = mapped_column(String(20))
+    entra_refresh_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
+    entra_idle_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entra_role_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entra_refresh_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entra_refresh_claim: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     csrf_hash: Mapped[str] = mapped_column(String(64))
     oauth_state_hash: Mapped[str | None] = mapped_column(String(64))
     selected_customer_tenant_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
@@ -641,6 +652,7 @@ class ManagedLocalAccount(Base):
     comment: Mapped[str | None] = mapped_column(String(240))
     recovery_email_hint: Mapped[str | None] = mapped_column(String(254))
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    api_access: Mapped[bool] = mapped_column(default=False)
 
 
 class ManagedLocalRole(Base):

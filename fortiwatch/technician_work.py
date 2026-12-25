@@ -5,13 +5,14 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Engine, literal, select
+from sqlalchemy import Engine, func, literal, select
 
 from fortiwatch.db import Asset, AssetObservation, EvaluationHistory, Finding, Site
 from fortiwatch.findings import _assessment_fingerprint, _latest_revision_hash, _outside_current_product_scope
 from fortiwatch.fix_versions import VERIFIED_RELEASE_FIX
 from fortiwatch.inventory import TrustedPrincipal, authorize, effective_team, team_scope_conditions
 from fortiwatch.matching import DOCUMENTED_FORTIOS_FIX, NO_FORTIOS_STATUS_REASON
+from fortiwatch.msrc import evidence_context
 from fortiwatch.workflow_status import COMPLETED_DECISIONS, current_workflow_state, latest_workflow_for_assets
 
 VERIFIED_NEGATIVE = "explicit known_not_affected rules cover installed product and version"
@@ -39,7 +40,7 @@ def technician_work_items(
     engine: Engine, principal: TrustedPrincipal, tenant_id: UUID, queue: str,
     site_id: UUID | None = None, team: str | None = None, customer: str | None = None,
     *, search: str = "", vendor: str = "", limit: int = 50, offset: int = 0,
-    asset_id: UUID | None = None, site_ids: tuple[UUID, ...] = (),
+    asset_id: UUID | None = None, site_ids: tuple[UUID, ...] = (), servers: bool | None = None,
 ) -> dict[str, object]:
     if (len(site_ids) > 25 or queue not in {"verification", "handled"} or not 1 <= limit <= 100
         or not 0 <= offset <= 10_000
@@ -51,6 +52,8 @@ def technician_work_items(
         scope = authorize(connection, principal, tenant_id)
         scope_filter = [Asset.tenant_id == scope.tenant_id, Asset.retired_at.is_(None),
                         *team_scope_conditions(team, scope.tenant_id)]
+        if servers is not None:
+            scope_filter.append((func.lower(Asset.vendor) == "microsoft") == servers)
         if site_ids:
             scope_filter.append(Asset.site_id.in_(site_ids))
         if site_id is not None:
@@ -92,7 +95,7 @@ def technician_work_items(
             Asset.id, Asset.hostname, Asset.site_id, Site.name.label("site_name"),
             Asset.customer_name, effective_team(scope.tenant_id).label("effective_team"),
             Asset.vendor, Asset.product, Asset.version,
-            Asset.model, Asset.platform, Asset.edition,
+            Asset.model, Asset.platform, Asset.edition, Asset.last_verified_at,
             Finding.vendor.label("finding_vendor"), Finding.vendor_advisory_id, Finding.match_state,
             Finding.reason, Finding.evaluated_at,
             Finding.latest_asset_fingerprint, Finding.latest_revision_sha256,
@@ -105,6 +108,7 @@ def technician_work_items(
             query = query.where((Finding.match_state == "AFFECTED") | verified)
         if vendor:
             query = query.where(Finding.vendor == vendor)
+        windows = evidence_context(connection, servers is not False and vendor in ("", "microsoft"))
         rows = list(connection.execute(query).mappings())
         workflow = latest_workflow_for_assets(
             connection, scope.tenant_id, {row.id for row in rows}, include_details=True,
@@ -114,8 +118,11 @@ def technician_work_items(
         for row in rows:
             stale = (row.current_revision != row.latest_revision_sha256
                      or _assessment_fingerprint(
-                         dict(row), row.vendor_advisory_id, row.latest_revision_sha256, reason=row.reason,
-                     ) != row.latest_asset_fingerprint)
+                         dict(row), row.vendor_advisory_id, row.latest_revision_sha256,
+                         reason=row.reason, windows=windows,
+                     ) != row.latest_asset_fingerprint
+                     or row.finding_vendor == "microsoft" and (windows.source_stale(row.vendor_advisory_id)
+                         or windows.observation_stale(row.last_verified_at)))
             if search and search.casefold() not in " ".join(
                 str(value or "") for value in (row.hostname, row.site_name, row.customer_name,
                                                 row.product, row.vendor_advisory_id)

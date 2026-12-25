@@ -94,6 +94,10 @@ def test_prebuilt_upgrade_preserves_existing_credentials_and_reuses_new_ones(
     upgraded = json.loads(master.read_text())
     assert {key: upgraded[key] for key in legacy} == legacy
     assert len({upgraded[key] for key in OPTIONAL_DB_KEYS}) == len(OPTIONAL_DB_KEYS)
+    backup = json.loads((tmp_path / "configs/backup/service.json").read_text())
+    assert set(backup) == {"FW_TENANT_ID", "FW_OPERATOR_ID", "FW_EVALUATOR_ID", "FW_BACKUP_DB_PASSWORD"}
+    assert backup["FW_BACKUP_DB_PASSWORD"] == upgraded["FW_BACKUP_DB_PASSWORD"]
+    assert "FW_BACKUP_DB_PASSWORD" not in json.loads((tmp_path / "configs/web/service.json").read_text())
     assert master.stat().st_mode & 0o777 == 0o600
     for target, key in zip(("smtp", "recovery-mail", "recovery-cleanup"), OPTIONAL_DB_KEYS):
         projection = tmp_path / "configs" / target / "service.json"
@@ -156,7 +160,8 @@ def test_production_firewall_contract(directory, port):
     ]
     assert {name: service["profiles"] for name, service in services.items()
             if "profiles" in service} == {
-        **({"initial-password": ["host-admin"]} if directory == QUICKSTART else {}),
+        **({"initial-password": ["host-admin"], "recover": ["host-admin"]}
+           if directory == QUICKSTART else {}),
     }
     offline = yaml.safe_load((directory / "compose.offline.yaml").read_text())["services"]
     for worker in ("checker", "checker-plan", "smtp"):
@@ -164,11 +169,29 @@ def test_production_firewall_contract(directory, port):
     assert "smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat:ro" in services["web"]["volumes"]
     assert "smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat" in services["smtp"]["volumes"]
     assert "smtp_settings:/var/lib/fortiwatch/smtp-settings:ro" in services["smtp"]["volumes"]
-    feeds = {"fortinet", "fortinet-history", "kev", "cisco", "fortios-catalog", "fortinet-lifecycle"}
+    feeds = {"fortinet", "fortinet-history", "kev", "cisco", "fortios-catalog", "fortinet-lifecycle", "msrc"}
+    assert offline["web"]["environment"]["BEACON_MSRC_SYNC_AVAILABLE"] == "0"
+    assert set(services["msrc"]["networks"]) == {"database", "egress"}
+    assert not services["msrc"].get("ports")
     assert {name for name, service in offline.items()
             if service.get("profiles") == ["enable-public-advisories"]} == feeds
+    graph_workers = {"entra-sync"} if directory == QUICKSTART else set()
     assert {name for name, service in services.items()
-            if "egress" in service.get("networks", [])} == feeds | {"checker", "smtp", "recovery-mail"}
+            if "egress" in service.get("networks", [])} == feeds | {
+                "checker", "smtp", "recovery-mail",
+            } | graph_workers
+    if graph_workers:
+        assert offline["entra-sync"]["profiles"] == ["entra-sync"]
+        assert offline["web"]["environment"]["BEACON_ENTRA_SYNC_AVAILABLE"] == "0"
+        worker = services["entra-sync"]
+        assert set(worker["networks"]) == {"database", "egress"}
+        assert worker["read_only"]
+        assert set(worker["volumes"]) == {
+            "entra_sync_config:/run/fortiwatch/entra-sync-config:ro",
+            "entra_graph_settings:/var/lib/fortiwatch/entra-graph-settings:ro",
+        }
+        assert "entra_graph_settings:/var/lib/fortiwatch/entra-graph-settings" in services["web"]["volumes"]
+
 
 @pytest.mark.parametrize("blank", [None, "", "   "])
 def test_generated_is_private_and_stable(initializer, monkeypatch, tmp_path, capsys, blank):
@@ -201,6 +224,14 @@ def test_generated_is_private_and_stable(initializer, monkeypatch, tmp_path, cap
     assert services["initial-password"]["logging"]["driver"] == "none"
     assert {name for name, spec in services.items() if any(
         str(mount).startswith("bootstrap_config:") for mount in spec.get("volumes", [])
-    )} == {"initialize", "initial-password"}
+    )} == {"initialize", "initial-password", "recover"}
     web = json.loads((tmp_path / "configs/web/service.json").read_text())
     assert "FW_INITIAL_KEY" not in web and web["FW_BOOTSTRAP_DATABASE_CREDENTIAL"] == "1"
+
+
+def test_link_sending_services_share_canonical_https_origin():
+    services = yaml.safe_load((QUICKSTART / "compose.yaml").read_text())["services"]
+    origin = services["web"]["environment"]["FW_LOCAL_RECOVERY_ORIGIN"]
+    assert services["smtp"]["environment"]["FW_LOCAL_RECOVERY_ORIGIN"] == origin
+    assert services["recovery-mail"]["environment"]["FW_LOCAL_RECOVERY_ORIGIN"] == origin
+    assert "BEACON_LOCAL_RECOVERY_ORIGIN" in origin and "BEACON_HTTPS_PORT" in origin

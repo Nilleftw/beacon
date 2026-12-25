@@ -8,17 +8,18 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Connection, Engine, create_engine, delete, func, select, update
+from sqlalchemy import Connection, Engine, create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from fortiwatch.account_invitations import cancel_invitation, queue_invitation
 from fortiwatch.audit import record_audit
 from fortiwatch.auth_config import OidcSettings
 from fortiwatch.bootstrap_credential import (
@@ -29,6 +30,7 @@ from fortiwatch.bootstrap_credential import (
 )
 from fortiwatch.db import AuthSession
 from fortiwatch.db import ManagedLocalAccount as Account
+from fortiwatch.entra_session_refresh import renewal_candidate, revoke_renewable
 from fortiwatch.entra_settings import EntraSettingsError, EntraStore
 from fortiwatch.entra_setup_http import (
     ACTIVATION_COOKIE,
@@ -43,6 +45,7 @@ from fortiwatch.entra_setup_http import (
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.local_auth import LocalAuthSettings, hash_password, verify_password
 from fortiwatch.local_login_admission import admit, reserve_hash_lane
+from fortiwatch.local_recovery import _validate_origin
 from fortiwatch.local_recovery_http import (
     _submit_reset_intake,
     managed_recovery_ready,
@@ -52,9 +55,11 @@ from fortiwatch.managed_accounts import (
     AccountProfileFieldError,
     account_name,
     administrative_recovery,
+    assign_api_access,
     assign_roles,
     change_account,
     create_account,
+    create_invited_account,
     create_role,
     custom_roles,
     edit_account,
@@ -62,6 +67,7 @@ from fortiwatch.managed_accounts import (
     list_accounts,
     lock_account_changes,
 )
+from fortiwatch.password_policy import PasswordPolicyError, origin_context, validate_new_password
 from fortiwatch.sessions import (
     COOKIE_NAME,
     CSRF_COOKIE_NAME,
@@ -105,22 +111,40 @@ class UserTeamChange(BaseModel):
     team: str | None = Field(max_length=120)
 
 
+class EntraMailPermission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approved: bool = Field(strict=True)
+    revision: UUID
+
+
 class EntraAccountComment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_comment: str | None = Field(max_length=80)
     comment: str | None = Field(max_length=240)
 
 
+class ApiAccessChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
 class RoleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
-    permissions: list[str] = Field(min_length=1, max_length=2)
+    permissions: list[str] = Field(min_length=1, max_length=16)
 
 
 class AccountCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=80)
     recovery_email: str | None = Field(default=None, max_length=254)
+
+
+class AccountInvite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=80)
+    recovery_email: str = Field(min_length=3, max_length=254)
+    role: Literal["viewer", "technician", "operator"]
 
 
 class AccountEdit(AccountCreate):
@@ -148,8 +172,8 @@ def create_local_auth_app(
     async def database_error(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"error": {"code": "DATABASE_UNAVAILABLE"}})
 
-    register_local_login(app, engine, settings)
     entra = EntraStore.from_env(os.environ)
+    register_local_login(app, engine, settings, entra=entra)
     install_managed_routes(app, engine, settings.auth, entra, client_factory)
     if settings.recovery_origin is not None:
         register_recovery_http(app, engine, settings.auth, settings.recovery_origin)
@@ -164,15 +188,20 @@ def create_local_auth_app(
             return {"authenticated": False, "auth_mode": "local"}
 
         if scope is None:
-            return signed_out()
+            result = signed_out()
+            if renewal_candidate(engine, entra, settings.auth, request):
+                result["renewal_required"] = True
+            return result
         if scope[0].tenant_id.int:
             try:
                 require_managed_entra(engine, entra, settings.auth, request, *scope)
             except PermissionError:
                 return signed_out()
+            renewable = renewal_candidate(engine, entra, settings.auth, request)
             return {"authenticated": True, "auth_mode": "entra", "local_available": True,
                     "customer_tenant_id": scope[1], "username": scope[0].username,
-                    "account_label": scope[0].account_label,
+                    "account_label": scope[0].account_label, "entra_role": scope[0].authorized_role,
+                    **({"renewable": True} if renewable else {}),
                     **({"can_manage_accounts": True, "can_manage_sso": True}
                        if scope[0].authorized_role == "admin" else {})}
         principal = scope[0].principal_id
@@ -183,6 +212,9 @@ def create_local_auth_app(
                     return signed_out()
                 authorize(connection, TrustedPrincipal(principal), scope[1])
                 operator = is_account_operator(connection, settings.auth, principal)
+                from fortiwatch.feature_permissions import account_features
+                access = (account_features(connection, principal)
+                          if settings.auth.username_for(principal) is None else None)
         except PermissionError:
             return signed_out()
         return {"authenticated": True, "auth_mode": "local", "customer_tenant_id": scope[1],
@@ -190,7 +222,10 @@ def create_local_auth_app(
                 **({"can_change_password": True} if settings.auth.username_for(principal) is None
                    or (operator and principal == settings.auth.principal_id
                        and settings.auth.can_change_password) else {}),
-                **({"can_manage_accounts": True} if operator else {})}
+                **({"can_manage_accounts": True} if operator else {}),
+                **({"feature_permissions": sorted(access.permissions),
+                    "restricted_features": not access.legacy_read}
+                   if access is not None and not access.unrestricted_write else {})}
 
     def account_actor(request: Request, *, write: bool = False) -> TrustedPrincipal:
         try:
@@ -217,7 +252,48 @@ def create_local_auth_app(
         actor = account_actor(request)
         with engine.begin() as connection:
             check_operator(connection, request, actor)
-            return list_user_teams(connection, settings.auth, team_directory())
+            directory = team_directory()
+            result = list_user_teams(connection, settings.auth, directory)
+            if directory is not None:
+                state = entra.read()
+                permissions = {row.person: {"approved": row.approved, "revision": row.revision}
+                               for row in connection.execute(text("""
+                    SELECT * FROM public.entra_mail_permissions(:directory,:activation)
+                """), {"directory": directory, "activation": state.activation_id})}
+                for item in cast(list[dict[str, object]], result["items"]):
+                    if item["provider"] == "entra":
+                        item["advisory_mail"] = permissions.get(cast(UUID, item["id"]))
+            return result
+
+    @app.put("/api/system/microsoft-accounts/{principal}/advisory-mail", status_code=204)
+    def change_mail_access(request: Request, principal: UUID, body: EntraMailPermission) -> Response:
+        from fortiwatch.db import EntraAssignmentProfile
+        from fortiwatch.entra_assignment_profiles import profile_scope
+
+        actor = account_actor(request, write=True)
+        state = entra.read()
+        if state.active is None or state.activation_id is None:
+            raise HTTPException(409, detail={"code": "ENTRA_MAIL_CHANGED"})
+        directory = state.active.tenant_id
+        with entra.active_login(state.activation_id), engine.begin() as connection:
+            lock_account_changes(connection)
+            check_operator(connection, request, actor)
+            profile_scope(connection, directory)
+            role = connection.scalar(select(EntraAssignmentProfile.last_verified_role).where(
+                EntraAssignmentProfile.entra_tenant_id == directory,
+                EntraAssignmentProfile.principal_id == principal,
+            ).with_for_update())
+            if body.approved and role not in {"admin", "analyst", "viewer"}:
+                raise HTTPException(409, detail={"code": "ENTRA_MAIL_CHANGED"})
+            if not connection.scalar(text("""
+                SELECT public.set_entra_mail_permission(:directory,:activation,:person,:expected,:approved)
+            """), {"directory": directory, "activation": state.activation_id, "person": principal,
+                   "expected": body.revision, "approved": body.approved}):
+                raise HTTPException(409, detail={"code": "ENTRA_MAIL_CHANGED"})
+            authorize(connection, actor, settings.auth.customer_tenant_id)
+            record_audit(connection, settings.auth.customer_tenant_id, actor.id,
+                         "ENTRA_MAIL_APPROVED" if body.approved else "ENTRA_MAIL_REVOKED", principal)
+        return Response(status_code=204)
 
     @app.put("/api/system/team-memberships/{principal}", status_code=204)
     def change_user_team(request: Request, principal: UUID, body: UserTeamChange) -> Response:
@@ -276,6 +352,37 @@ def create_local_auth_app(
             raise HTTPException(status_code=409, detail={"code": "ACCOUNT_NAME_UNAVAILABLE"}) from exc
         return {"temporary_password": token}
 
+    def invitations_ready() -> bool:
+        if settings.recovery_origin is None:
+            return False
+        try:
+            origin = _validate_origin(settings.recovery_origin)
+            if origin not in {_validate_origin(value) for value in settings.auth.allowed_origins}:
+                return False
+        except ValueError:
+            return False
+        return managed_recovery_ready(engine, origin)
+
+    @app.post("/api/system/accounts/invite", status_code=201)
+    def invite(request: Request, body: AccountInvite) -> Response:
+        actor = account_actor(request, write=True)
+        try:
+            with engine.begin() as connection:
+                lock_account_changes(connection)
+                check_operator(connection, request, actor)
+                if not invitations_ready():
+                    raise HTTPException(409, detail={"code": "ACCOUNT_RECOVERY_UNAVAILABLE"})
+                identifier = create_invited_account(connection, settings.auth, actor, body.username,
+                                                    body.recovery_email, body.role)
+        except AccountProfileFieldError as exc:
+            raise HTTPException(422, detail={"code": str(exc)}) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, detail={"code": "INVITATION_RATE_LIMIT"}) from exc
+        except (IntegrityError, ValueError) as exc:
+            raise HTTPException(409, detail={"code": "ACCOUNT_NAME_UNAVAILABLE"}) from exc
+        return JSONResponse({"invitation_requested": True, "id": str(identifier)}, status_code=201,
+                            headers={"Cache-Control": "no-store"})
+
     @app.get("/api/system/roles")
     def roles_catalog(request: Request) -> dict[str, object]:
         actor = account_actor(request)
@@ -306,6 +413,20 @@ def create_local_auth_app(
             raise HTTPException(status_code=409, detail={"code": "ACCOUNT_PROTECTED"}) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_ACCOUNT_ROLES"}) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail={"code": "ACCOUNT_ACTION_NOT_FOUND"}) from exc
+        return Response(status_code=204)
+
+    @app.put("/api/system/accounts/{principal}/api-access", status_code=204)
+    def api_access(request: Request, principal: UUID, body: ApiAccessChange) -> Response:
+        actor = account_actor(request, write=True)
+        try:
+            with engine.begin() as connection:
+                lock_account_changes(connection)
+                check_operator(connection, request, actor)
+                assign_api_access(connection, settings.auth, actor, principal, body.enabled)
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail={"code": "ACCOUNT_PROTECTED"}) from exc
         except LookupError as exc:
             raise HTTPException(status_code=404, detail={"code": "ACCOUNT_ACTION_NOT_FOUND"}) from exc
         return Response(status_code=204)
@@ -348,6 +469,15 @@ def create_local_auth_app(
             with engine.begin() as connection:
                 lock_account_changes(connection)
                 check_operator(connection, request, actor)
+                if action in {"resend-invitation", "cancel-invitation"}:
+                    if action == "resend-invitation":
+                        if not invitations_ready():
+                            raise HTTPException(409, detail={"code": "ACCOUNT_RECOVERY_UNAVAILABLE"})
+                        queue_invitation(connection, settings.auth, actor, principal, resend=True)
+                        return JSONResponse({"invitation_requested": True}, status_code=202,
+                                            headers={"Cache-Control": "no-store"})
+                    cancel_invitation(connection, settings.auth, actor, principal)
+                    return Response(status_code=204)
                 if action == "reset":
                     method, value = administrative_recovery(connection, settings.auth, actor, principal)
                     if method == "email":
@@ -368,6 +498,8 @@ def create_local_auth_app(
                 )
         except PermissionError as exc:
             raise HTTPException(status_code=409, detail={"code": "ACCOUNT_PROTECTED"}) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, detail={"code": "INVITATION_RATE_LIMIT"}) from exc
         except ValueError as exc:
             if action == "remove":
                 raise HTTPException(422, detail={"code": "ACCOUNT_CONFIRMATION_MISMATCH"}) from exc
@@ -379,13 +511,14 @@ def create_local_auth_app(
     @app.post("/auth/logout")
     def logout(request: Request) -> Response:
         cookie = request.cookies.get(COOKIE_NAME, "")
-        try:
-            verify_csrf(engine, settings.auth.session_key, cookie,
-                        request.headers.get("X-CSRF-Token", ""),
-                        request.headers.get("Origin"), settings.auth.allowed_origins)
-        except PermissionError:
-            return JSONResponse(status_code=403, content={"error": {"code": "CSRF_DENIED"}})
-        revoke_session(engine, settings.auth.session_key, cookie)
+        if not revoke_renewable(engine, entra, settings.auth, request):
+            try:
+                verify_csrf(engine, settings.auth.session_key, cookie,
+                            request.headers.get("X-CSRF-Token", ""),
+                            request.headers.get("Origin"), settings.auth.allowed_origins)
+            except PermissionError:
+                return JSONResponse(status_code=403, content={"error": {"code": "CSRF_DENIED"}})
+            revoke_session(engine, settings.auth.session_key, cookie)
         response = Response(status_code=204)
         response.delete_cookie(COOKIE_NAME, path="/", secure=True, httponly=True, samesite="lax")
         response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=True, samesite="lax")
@@ -397,6 +530,7 @@ def create_local_auth_app(
 
 def register_local_login(
     app: FastAPI, engine: Engine, settings: LocalAuthApiSettings, *, emergency: OidcSettings | None = None,
+    entra: EntraStore | None = None,
 ) -> None:
     dummy_password_hash = hash_password(secrets.token_urlsafe(32))
 
@@ -441,6 +575,9 @@ def register_local_login(
                 verify_password(password, dummy_password_hash)
                 return None
             encoded = identity.password_hash
+            if managed and encoded == "!":
+                verify_password(password, dummy_password_hash)
+                return None
             primary = account is not None and account.principal_id == settings.auth.principal_id
             mode: BootMode = "hybrid" if emergency else "local"
             initial = None
@@ -466,7 +603,7 @@ def register_local_login(
             if primary and (initial == encoded or change_cookie is not None):
                 if new_password is None:
                     return "PASSWORD_SETUP_REQUIRED"
-                if (not new_password.strip() or new_password == password
+                if (new_password == password
                         or (initial and verify_password(new_password, initial))):
                     return "CHOOSE_DIFFERENT_PASSWORD"
                 change_password(connection, settings.auth, mode, encoded, new_password, change_cookie)
@@ -475,6 +612,8 @@ def register_local_login(
                     return "PASSWORD_SETUP_REQUIRED"
                 if new_password == password:
                     return "CHOOSE_DIFFERENT_PASSWORD"
+                validate_new_password(new_password, username=identity.username,
+                                      context=origin_context(*settings.auth.allowed_origins))
                 connection.execute(update(Account).where(Account.principal_id == identity.principal_id)
                                    .values(password_hash=hash_password(new_password), temporary_until=None))
                 authorize(connection, TrustedPrincipal(identity.principal_id), tenant)
@@ -483,9 +622,11 @@ def register_local_login(
                     identity.principal_id,
                 )
             elif managed and change_cookie is not None:
-                if new_password is None or not new_password.strip() or new_password == password:
+                if new_password is None or new_password == password:
                     return "CHOOSE_DIFFERENT_PASSWORD"
                 authorize(connection, TrustedPrincipal(identity.principal_id), tenant)
+                validate_new_password(new_password, username=identity.username,
+                                      context=origin_context(*settings.auth.allowed_origins))
                 connection.execute(update(Account).where(Account.principal_id == identity.principal_id)
                                    .values(password_hash=hash_password(new_password)))
                 connection.execute(delete(AuthSession).where(
@@ -556,6 +697,10 @@ def register_local_login(
                 check_credentials, body["username"], body["password"], body.get("new_password"),
                 cookie if change else None, request.client.host if request.client else None,
             )
+        except PasswordPolicyError as exc:
+            # Only reached after a valid setup credential or current password.
+            # No password input or digest is reflected to the caller.
+            return JSONResponse(status_code=422, content={"error": {"code": exc.code}})
         except PermissionError:
             tokens = None
         if tokens is None:
@@ -564,6 +709,9 @@ def register_local_login(
             return Response(status_code=400)
         if isinstance(tokens, str):
             return JSONResponse(status_code=200, content={"login_state": tokens})
+        if entra is not None and not change:
+            await run_in_threadpool(lambda: revoke_renewable(engine, entra, settings.auth,
+                                                            request, replacement=True))
         response = Response(status_code=204)
         set_session_cookie(response, tokens.cookie, minutes=settings.auth.session_minutes)
         set_csrf_cookie(response, tokens.csrf, minutes=settings.auth.session_minutes)

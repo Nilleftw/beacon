@@ -108,6 +108,12 @@ def test_cutover_fails_closed_in_terminals_and_preserves_entra(cutover, mode):
             begin_cutover(
                 conn, old, mode=mode, verified_backup_id=backup, current_password=NEW, new_password=OLD
             )
+        from fortiwatch.password_policy import PasswordPolicyError
+        with pytest.raises(PasswordPolicyError) as rejected:
+            begin_cutover(conn, old, mode=mode, verified_backup_id=backup, current_password=OLD,
+                          new_password="1234567890123456")
+        assert rejected.value.code == "PASSWORD_BLOCKED"
+        assert conn.scalar(text("SELECT count(*) FROM bootstrap_local_credential")) == 0
         plan = begin_cutover(
             conn,
             old,
@@ -212,12 +218,20 @@ def test_downgrade_refuses_after_pending_and_active_binding(cutover):
     with owner.connect() as conn:
         head = conn.scalar(text("SELECT version_num FROM alembic_version"))
     config = Config("alembic.ini")
-    with pytest.raises(RuntimeError, match="Restore a matching backup"):
+    with pytest.raises(
+        RuntimeError,
+        match=(r"Restore (?:a matching|a verified pre-upgrade) backup|"
+               r"Destructive downgrade requires backup restore"),
+    ):
         command.downgrade(config, "0055_recovery_http_boundary")
     with owner.begin() as conn:
         active = replace(old, password_hash=plan.marker, bootstrap_database_credential=True)
         activate_cutover(conn, active, mode="local", verified_backup_id=backup)
-    with pytest.raises(RuntimeError, match="Restore a matching backup"):
+    with pytest.raises(
+        RuntimeError,
+        match=(r"Restore (?:a matching|a verified pre-upgrade) backup|"
+               r"Destructive downgrade requires backup restore"),
+    ):
         command.downgrade(config, "0055_recovery_http_boundary")
     with owner.begin() as conn:
         assert (
@@ -263,6 +277,10 @@ def test_operator_change_requires_setup_then_current_session_and_password(cutove
         body = dict(username=old.username, password=OLD, new_password=OLD)
         assert first.post("/auth/local/login", headers=HEADERS, json=body).json() == {
             "login_state": "CHOOSE_DIFFERENT_PASSWORD"}
+        body["new_password"] = "1234567890123456"
+        blocked = first.post("/auth/local/login", headers=HEADERS, json=body)
+        assert blocked.status_code == 422 and blocked.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
+        assert not first.get("/auth/session").json()["authenticated"]
         body["new_password"] = NEW
         assert first.post("/auth/local/login", headers=HEADERS, json=body).status_code == 204
         assert _login(second, old.username, OLD).status_code == 401
@@ -288,6 +306,9 @@ def test_operator_change_requires_setup_then_current_session_and_password(cutove
         assert first.post(path, headers=headers, json=payload | {"username": "other"}).status_code == 400
         assert first.post(path, headers=headers, json=payload | {"password": OLD}).status_code == 401
         assert first.post(path, headers=headers, json=payload | {"new_password": OLD}).status_code == 400
+        blocked = first.post(path, headers=headers, json=payload | {"new_password": "1234567890123456"})
+        assert blocked.status_code == 422 and blocked.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
+        assert second.get("/auth/session").json()["authenticated"]
         assert first.post(path, headers=headers, json=payload).status_code == 204
         assert first.get("/auth/session").json()["authenticated"]
         assert not second.get("/auth/session").json()["authenticated"]

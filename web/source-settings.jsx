@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {InlineNotification,Stack,Toggle} from '@carbon/react';
+import {Button,InlineNotification,Stack,TextInput,Toggle} from '@carbon/react';
 import {SourceControlRow,SourceState,SourceRunTimes} from './source-control-row.jsx';
 import {api} from './live-api.mjs';
 import {CiscoCheckerControl} from './cisco-checker-controls.jsx';
@@ -59,7 +59,7 @@ function KevControl(){
   times={state&&<SourceRunTimes unavailable={state?.phase==='unavailable'} finished={state?.last_finished_at} success={state?.last_success_at} result={state?.last_result}/>}
   feedback={error&&<InlineNotification kind="error" hideCloseButton title="Could not update CISA KEV sync."
    subtitle="Check the sync status and try again."/>}>
-  <p>CISA’s Known Exploited Vulnerabilities catalog tracks CVEs with evidence of exploitation. A listing does not confirm that your devices are exposed.</p>
+  <p className="settings-section-description">CISA’s Known Exploited Vulnerabilities catalog tracks CVEs with evidence of exploitation. A listing does not confirm that your devices are exposed.</p>
   {React.cloneElement(status,{role:undefined})}
   {state?.catalog_released_at?<p>Verified catalog: {formatRegionalDateTime(state.catalog_released_at)}.</p>:
    state&&<p>No verified CISA KEV catalog is available. Beacon cannot tell whether a CVE is listed.</p>}
@@ -68,10 +68,12 @@ function KevControl(){
 }
 
 const releaseFamilies=[
+ ['fortiswitch','FortiSwitchOS'],['fortiap','FortiAP'],['fortiap-w2','FortiAP-W2'],
  ['fortimanager','FortiManager'],['fortianalyzer','FortiAnalyzer'],
  ['forticlient-ems','FortiClient EMS'],['fortiauthenticator','FortiAuthenticator'],
  ['cisco-asa','Cisco ASA','compatibility data'],
  ['cisco-ftd','Cisco FTD','7.6 release notes and Firepower 1000 compatibility data'],
+ ['cisco-ise','Cisco ISE','Published 3.1–3.5 patch histories; model compatibility not verified'],
 ];
 
 export function SourceSettings({Page}){
@@ -85,16 +87,20 @@ export function SourceSettings({Page}){
    if(!signal.aborted){loadProductReleases(items);window.dispatchEvent(new Event('fortios-catalog-changed'));}
   }).catch(()=>{});
  },[]);
- return <Page className="settings-subpage" title="Sources" description="Manage sources that add context to advisories and populate firmware catalogs. Check vendor advisory sync in System status."
+ return <Page className="settings-subpage" title="Sources" description="Manage advisory sources, enrichment and firmware catalogs. Check vendor advisory sync in System status."
   returnLink={['#/settings','Settings']}>
   <Stack gap={6}>
    <section aria-labelledby="advisory-source-controls"><Stack gap={3}>
     <h2 id="advisory-source-controls">Advisory enrichment</h2>
     <ul className="settings-source-list"><KevControl/><CiscoCheckerControl compact/></ul>
    </Stack></section>
+   <section aria-labelledby="vendor-source-controls"><Stack gap={3}>
+    <h2 id="vendor-source-controls">Microsoft advisories</h2>
+    <ul className="settings-source-list"><MicrosoftSource/></ul>
+   </Stack></section>
    <section aria-labelledby="firmware-source-controls"><Stack gap={3}>
     <h2 id="firmware-source-controls">Firmware catalogs</h2>
-    <p>These sources populate the catalog. They do not change firmware recorded in Inventory or upgrade devices.</p>
+    <p className="settings-section-description">These sources populate the catalog. They do not change firmware recorded in Inventory or upgrade devices.</p>
     <ul className="settings-source-list">
      <FortiosCatalogSync compact onSynced={syncCompleted}/>
      {releaseFamilies.map(([key,name,evidence])=><FortiosCatalogSync key={key} compact sourceKey={key} name={name} evidence={evidence}
@@ -103,4 +109,58 @@ export function SourceSettings({Page}){
    </Stack></section>
   </Stack>
  </Page>;
+}
+
+export const microsoftMonthLabel=value=>{
+ const m=String(value??'').match(/^(\d{4})-([A-Za-z]{3})$/);
+ const n=m&&['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[2])+1;
+ return n?m[1]+'-'+String(n).padStart(2,'0'):value;
+};
+function MicrosoftSource(){
+ const [state,setState]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+ const [month,setMonth]=useState(()=>new Date().toISOString().slice(0,7));
+ useEffect(()=>{
+  let timer,active=true;
+  async function check(){
+   try{
+    const result=await api('/api/sources/msrc');
+    if(active){setState(result);if(result.queued||result.automatic_enabled)timer=setTimeout(check,5000);}
+   }catch{if(active)setError(true);}
+  }
+  if(!busy)check();
+  return()=>{active=false;clearTimeout(timer);};
+ },[busy]);
+ async function sync(){
+  setBusy(true);setError(false);
+  try{await api('/api/sources/msrc?month='+encodeURIComponent(month),{method:'POST'});}
+  catch{setError(true);}
+  finally{setBusy(false);}
+ }
+ async function toggle(enabled){
+  if(busy||!state?.available)return;
+  setBusy(true);setError(false);
+  try{
+   const next=await api('/api/sources/msrc/automatic/'+(enabled?'enabled':'disabled'),{method:'PUT'});
+   setState(current=>({...current,...next}));
+  }catch{setError(true);}
+  finally{setBusy(false);}
+ }
+ const status=state?.available===false?'Unavailable in offline mode':
+  state?.queued?(state.running?'Syncing · ':'Queued · ')+microsoftMonthLabel(state.queued):
+  state?.index_status==='FAILED'?'Microsoft index unavailable':
+  state?.status?microsoftMonthLabel(state.month)+' · '+({COMPLETE:'Synced',FAILED:'Sync failed',INCOMPLETE:'Incomplete'}[state.status]??'Status unavailable'):state?.automatic_enabled?'Automatic sync on':'No release synced';
+ return <SourceControlRow compact title="Microsoft Security Response Center"
+  status={<p role="status">{status}</p>}
+  times={<SourceRunTimes finished={state?.finished} success={state?.success} result={state?.status==='COMPLETE'?'success':'failed'}/>}
+  feedback={error&&<InlineNotification lowContrast kind="error" title="Microsoft sync unavailable" hideCloseButton/>}
+  toggle={state?.can_manage&&state.available!==false&&<Toggle id="msrc-periodic-sync" size="sm" labelA="Off" labelB="On"
+   aria-label="Automatic Microsoft advisory sync" toggled={state.automatic_enabled===true} aria-disabled={busy||undefined} onToggle={toggle}/>}>
+  <p className="settings-section-description">Automatically discover Windows Server advisory revisions and import newer or missing months first. Unchanged months are not downloaded again.</p>
+  {state?.index_checked&&<p>Last index check: {formatRegionalDateTime(state.index_checked)}.</p>}
+  {state?.known_months>0&&<p>Verified releases: {state.confirmed_months} of {state.known_months}. Missing or changed releases leave coverage incomplete.</p>}
+  {state?.can_manage&&state.available!==false&&<Stack gap={3}>
+   <TextInput id="msrc-month" type="month" labelText="Release month" value={month} onChange={event=>setMonth(event.target.value)}/>
+   <Button kind="secondary" size="sm" onClick={sync} disabled={busy||!month||!!state.queued}>Sync month</Button>
+  </Stack>}
+ </SourceControlRow>;
 }

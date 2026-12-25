@@ -47,9 +47,28 @@ def test_restricted_intake_rate_and_idempotency():
         assert seen == [[RECIPIENT]]
         with app.connect() as conn:
             assert conn.scalar(status, {"key": key}) == "ACCEPTED"
-        with owner.connect() as conn:
+        with owner.begin() as conn:
             row = conn.execute(text("SELECT recipient, attempts FROM public.smtp_test_outbox")).one()
             assert row == (None, 1)
+            conn.execute(text("TRUNCATE public.smtp_test_outbox"))
+        key = uuid4()
+        with app.begin() as conn:
+            enqueue_notification = text("SELECT public.request_notification_test(:key, :recipient)")
+            assert conn.scalar(enqueue_notification, {"key": key, "recipient": RECIPIENT}) == "QUEUED"
+            assert conn.scalar(enqueue_notification, {"key": key, "recipient": RECIPIENT}) == "QUEUED"
+            assert conn.scalar(enqueue, {"key": uuid4(), "recipient": RECIPIENT}) == "THROTTLED"
+        messages = []
+        result = process_test_one(
+            worker, SMTPSettings("smtp.example.test", 587, "starttls", "beacon@example.test"),
+            sender=lambda _, **message: messages.append(message),
+        )
+        assert result and result.state == "ACCEPTED"
+        assert len(messages) == 1
+        assert messages[0]["recipients"] == [RECIPIENT]
+        assert "Synthetic test notification only" in messages[0]["body"]
+        assert "Example customer" in messages[0]["html_body"]
+        assert "Test:" in messages[0]["subject"]
+
     finally:
         for engine in (owner, worker, app):
             engine.dispose()

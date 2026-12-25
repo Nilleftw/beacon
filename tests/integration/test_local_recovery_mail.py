@@ -98,7 +98,7 @@ def test_worker_claim_isolate_and_one_reset_email(recovery_accounts, worker, rel
         assert len(relay.messages) == 1
         message = BytesParser(policy=policy.default).parsebytes(relay.messages[0])
         assert message["To"] == ADDRESS
-        url = re.search(r"https://[^\s]+", message.get_content()).group()
+        url = re.search(r"https://[^\s]+", _recovery_plain(message)).group()
         assert url.startswith(ORIGIN + "/#/local-recovery/reset/")
         token = url.rsplit("/", 1)[1]
         assert all(secure for secure, verb in relay.transcript if verb in {b"MAIL", b"RCPT", b"DATA"})
@@ -157,10 +157,21 @@ def _enrollment(conn, principal, sid, email=ADDRESS, password=OLD):
     )
 
 
+def _recovery_plain(message):
+    """Both MIME alternatives carry the same recovery action, without tracking."""
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    html = message.get_body(preferencelist=("html",)).get_content()
+    url = re.search(r"https://[^\s]+", plain).group()
+    assert f'href="{url}"' in html and url in html
+    assert 'src="cid:beacon-wordmark"' in html and 'src="http' not in html
+    assert any(part["Content-ID"] == "<beacon-wordmark>" for part in message.walk())
+    return plain
+
+
 def _message_token(data, address):
     message = BytesParser(policy=policy.default).parsebytes(data)
     assert message["To"] == address
-    return re.search(r"https://[^\s]+", message.get_content()).group().rsplit("/", 1)[1]
+    return re.search(r"https://[^\s]+", _recovery_plain(message)).group().rsplit("/", 1)[1]
 
 
 def test_enrollment_replaces_proposal_without_replacing_verified_address_before_proof(

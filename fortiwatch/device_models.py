@@ -21,6 +21,7 @@ _FAMILIES = {
         "forticlient": "FortiClient", "forticlient_ems": "FortiClient EMS",
     },
     "cisco": {
+        "ise": "Cisco ISE", "aireos": "Cisco AireOS",
         "ios": "Cisco IOS", "ios_xe": "Cisco IOS XE", "asa": "Cisco ASA", "ftd": "Cisco FTD",
         "meraki_mx": "Meraki MX", "meraki_z": "Meraki Z", "meraki_ms": "Meraki MS", "meraki_mr": "Meraki MR",
     },
@@ -195,7 +196,8 @@ def list_models(
                 if len(items) == 50:
                     break
             items.sort(key=lambda item: (str(item["name"]).lower(), str(item["name"])))
-        return {"family": family, "items": items, "can_edit": role in {"admin", "analyst"}}
+        return {"family": family, "items": items, "can_edit": role in {"admin", "analyst"}
+                or "models_write" in (principal.feature_permissions or ())}
 
 
 
@@ -254,7 +256,13 @@ def save_model(
         ).with_for_update(read=True))
         authorize(connection, principal, tenant_id)
         role = connection.scalar(select(global_role(principal.id, principal.entra_session_hash)))
-        if role not in {"admin", "analyst"} or (confirm_device_count is not None and role != "admin"):
+        from fortiwatch.feature_permissions import account_features
+        access = (account_features(connection, principal.id)
+                  if principal.required_feature_permissions else None)
+        delegated = bool(access and "models_write" in principal.required_feature_permissions
+                         and set(principal.required_feature_permissions) <= access.permissions)
+        if ((role not in {"admin", "analyst"} and not delegated)
+                or (confirm_device_count is not None and role != "admin")):
             raise PermissionError("shared model catalogue requires a global write grant")
         lock_catalogue(connection)
         match = _by_name(connection, scope, name)

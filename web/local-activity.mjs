@@ -2,7 +2,7 @@ import {api} from './live-api.mjs';
 
 // Bind events to the session that mounted this view. A later sign-in in
 // another tab must never lend its CSRF token to this page's old events.
-export function watchLocalActivity(invalidate){
+export function watchLocalActivity(invalidate,{entra=false,role=null}={}){
  const token=()=>document.cookie.split('; ').find(x=>x.startsWith('__Host-fortiwatch-csrf='))?.split('=')[1];
  const initial=token();
  if(!initial)return;
@@ -16,7 +16,7 @@ export function watchLocalActivity(invalidate){
   checking=true;
   try{
    const session=await api('/auth/session',{signal});
-   if(!session.authenticated||token()!==initial)expired();
+   if(!session.authenticated||token()!==initial||(entra&&session.entra_role!==role))expired();
   }catch{/* A network failure is not proof of logout. */}
   finally{checking=false;}
  }
@@ -28,10 +28,14 @@ export function watchLocalActivity(invalidate){
   last=now;
   pending=true;
   try{
-   await api('/auth/local/activity',{method:'POST',json:{},signal,
+   const result=await api(entra?'/auth/entra/activity':'/auth/local/activity',{method:'POST',json:{},signal,
     headers:{'X-CSRF-Token':decodeURIComponent(initial)}});
+   if(entra&&result?.role_changed){
+    try{localStorage.setItem('fortiwatch-session-change',crypto.randomUUID());}catch{}
+    expired();
+   }
   }catch(error){
-   if(error.status===401||error.status===403)void check();
+   if(error.status===401||error.status===403||error.status===409)void check();
   }finally{pending=false;}
  }
  // No renewable timer or delayed trailing event. Checks are strictly read-only.

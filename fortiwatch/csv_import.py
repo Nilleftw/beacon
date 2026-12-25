@@ -12,8 +12,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, insert, select, tuple_
 
+from fortiwatch.cisco_aireos import aireos_release
 from fortiwatch.cisco_firewall import FIREWALL_PRODUCTS, firewall_hardware, firewall_release
 from fortiwatch.cisco_ios import ios_release
+from fortiwatch.cisco_ise import ise_release
 from fortiwatch.cisco_matching import ios_xe_release
 from fortiwatch.db import Asset, Site
 from fortiwatch.fortinet import PRODUCTS
@@ -52,7 +54,7 @@ def assessment_warnings(
 ) -> tuple[CSVProblem, ...]:
     """Explain matcher limits without changing valid inventory or its identity."""
     families = {
-        "cisco": {"ios", "ios_xe", *FIREWALL_PRODUCTS, *MERAKI_PRODUCTS},
+        "cisco": {"ios", "ios_xe", "ise", "aireos", *FIREWALL_PRODUCTS, *MERAKI_PRODUCTS},
         "fortinet": {product for product, _ in PRODUCTS.values()},
     }
     warnings = []
@@ -82,6 +84,14 @@ def assessment_warnings(
                 code = "UNSUPPORTED_VERSION_FORMAT"
             else:
                 continue
+        elif vendor == "cisco" and product == "ise":
+            if unknown or ise_release(asset.version) is not None:
+                continue
+            code = "UNSUPPORTED_VERSION_FORMAT"
+        elif vendor == "cisco" and product == "aireos":
+            if unknown or aireos_release(asset.version) is not None:
+                continue
+            code = "UNSUPPORTED_VERSION_FORMAT"
         elif vendor == "cisco" and product == "ios":
             if unknown or ios_release(asset.version) is not None:
                 continue

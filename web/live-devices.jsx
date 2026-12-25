@@ -1,3 +1,5 @@
+import {formatRegionalDateTime} from './display-datetime.mjs';
+import {servers} from './work-area.mjs';
 import {CustomerSiteValue,siteFilterValue} from './site-id.jsx';
 import {deviceTeamLabel,effectiveTeamName} from './device-team.mjs';
 import React,{useState} from 'react';
@@ -16,7 +18,8 @@ import {api} from './live-api.mjs';
 import {displayVendor,releaseProduct} from './parity.jsx';
 
 const deviceStates=['Active','Decommissioned'];
-export const canWriteDevice=workspace=>workspace?.can_record===true||workspace?.can_manage===true;
+export const canWriteDevice=workspace=>workspace?.can_write_devices!==undefined?workspace.can_write_devices===true:workspace?.can_record===true||workspace?.can_manage===true;
+export const canRetireDevice=workspace=>workspace?.can_write_devices!==undefined?workspace.can_decommission_devices===true:canWriteDevice(workspace)||workspace?.can_decommission_devices===true;
 const workspaceQuery=customer=>'?'+new URLSearchParams({workspace_id:customer.id});
 const moveDestinations=(customer,assets)=>customer.locations.filter(s=>!s.retired_at&&assets.some(a=>a.site_id!==s.site_id));
 
@@ -92,7 +95,7 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
   return Boolean(scope&&(canWriteDevice(scope)||scope.can_edit_devices||scope.can_decommission_devices||customer?.id===scope.id&&canManageDefault));
  }
  const canEditRow=(a,scope)=>Boolean(scope&&(canWriteDevice(scope)||scope.can_edit_devices||scope.id===customer?.id&&canManageDefault));
- const canRetireRow=(a,scope)=>Boolean(scope&&(canWriteDevice(scope)||scope.can_decommission_devices||scope.id===customer?.id&&canManageDefault));
+ const canRetireRow=(a,scope)=>Boolean(scope&&(canRetireDevice(scope)||scope.can_write_devices===undefined&&scope.id===customer?.id&&canManageDefault));
  const canRemoveRow=(a,scope)=>a.tenant_id===customer?.id?canRemove:scope?.can_manage;
  const canMoveRow=(a,scope)=>Boolean(siteList&&canBatch&&!a.retired_at&&(scope?.can_manage||scope?.can_batch_devices)&&moveDestinations(scope,[a]).length);
  const hasActions=(a,scope)=>Boolean(
@@ -102,9 +105,9 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
  const canSelectBatch=canBatch&&assets.some(a=>!a.retired_at&&(scopedCustomers.get(a.tenant_id)?.can_manage||scopedCustomers.get(a.tenant_id)?.can_batch_devices));
  const locationHeaders=siteList?[]:customize?[['customer','Customer / Site']]:[['customer','Customer'],['site','Site']];
  const headers=[['host',customize?'Device':'Hostname'],...locationHeaders,['vendor','Vendor'],
-  ['model','Model'],['firmware','Installed firmware'],['product','Product'],['sku',deviceCmdbIdLabel],['team','Team'],['lifecycle','Status'],...(showActions?[['action','Actions',false]]:[]),...(customize?[['open','Open',false]]:[])];
+  ['model',servers?'Edition':'Model'],['firmware',servers?'Installed build':'Installed firmware'],['product','Product'],['sku',deviceCmdbIdLabel],['team','Team'],['lifecycle','Status'],...(showActions?[['action','Actions',false]]:[]),...(customize?[['open','Open',false]]:[])];
  const required=headers.map(([key])=>key).filter(key=>(customize?['host','open']:['host','lifecycle','action']).includes(key));
- const preferences=useTableColumns({storageKey:customize?'fortiwatch-inventory-device-columns-v1':null,headers,required,defaults:headers.map(([key])=>key).filter(key=>!customize||!['product','sku','team','lifecycle','action'].includes(key))});
+ const preferences=useTableColumns({storageKey:customize?(servers?'beacon-server-columns-v1':'fortiwatch-inventory-device-columns-v1'):null,headers,required,defaults:headers.map(([key])=>key).filter(key=>!customize||!(servers?['vendor','sku','lifecycle','action']:['product','sku','team','lifecycle','action']).includes(key))});
  const suppressed=team==null?[]:['team'];
  const chosen=(customize?preferences.visible:headers).filter(([key])=>!suppressed.includes(key));
  const visible=customize?[...chosen.filter(([key])=>key!=='open'),['open','Open',false]]:chosen;
@@ -118,9 +121,9 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
   const siteValue=site;
   const row={id:a.id,href,selectionLabel:a.hostname,open:customize?
    <OpenRecordLink href={href} label={'Open '+a.hostname}/>:undefined,sku:a.external_id||'—',
-   customer:customize?<CustomerSiteValue customer={customerName} code={siteCode} name={siteName}/>:customerName,
+   customer:servers&&compact?customerName:customize?<CustomerSiteValue customer={customerName} code={siteCode} name={siteName}/>:customerName,
    customerName,customerId:a.tenant_id,site:siteValue,siteCode:siteCode||'—',siteName,siteFilter:siteFilterValue(a.tenant_id,a.site_id,siteCode,customerName),searchValues:[customerName,siteName,siteCode,a.external_id,a.version,releaseProduct(a.product),effectiveTeamName(a)],vendor:displayVendor(a.vendor),product:releaseProduct(a.product),
-   firmware:firmwareLabel(a.vendor,a.product,a.version,a.model),model:a.model_display||a.model||'—',team:deviceTeamLabel(a),lifecycle:a.retired_at?'Decommissioned':'Active',
+   firmware:firmwareLabel(a.vendor,a.product,a.version,a.model),model:servers?a.edition:a.model_display||a.model||'—',team:deviceTeamLabel(a),lifecycle:a.retired_at?'Decommissioned':'Active',
    disabled:!!a.retired_at||!(scope?.can_manage||scope?.can_batch_devices),sortValues:{host:a.hostname,site,customer:customize?[customerName,siteCode??'']:customerName,team:effectiveTeamName(a)},action:hasActions(a,scope)?<DeviceLifecycle asset={a} customer={scope} editHref={editHref(a)} onSaved={onSaved}
     canRemove={canRemoveRow(a,scope)} canEdit={canManage&&canEditRow(a,scope)} canDecommission={canRetireRow(a,scope)} showRetire={false}
     extraAction={canMoveRow(a,scope)?disabled=><Button kind="ghost" size="sm" hasIconOnly autoAlign disabled={disabled} renderIcon={MigrateAlt}
@@ -139,7 +142,7 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
   const scope=scopedCustomers.get(selected[0].tenant_id);
   setBatch({operation,selected,clear,single,customer:selected.every(a=>a.tenant_id===scope.id)?scope:null});
  }
- const filters=[['customer','Customer'],['site','Site'],['vendor','Vendor'],['product','Product'],['model','Model'],['firmware','Firmware'],['team','Team']]
+ const filters=[['customer','Customer'],['site','Site'],['vendor','Vendor'],['product','Product'],['model',servers?'Edition':'Model'],['firmware',servers?'Installed build':'Firmware'],['team','Team']]
   .map(([key,label])=>({key,label}));
  if(customize){
   Object.assign(filters[0],{value:row=>({value:row.customerId,label:row.customerName})});
@@ -192,8 +195,11 @@ export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSa
    </dl></section></Column>
    <Column sm={4} md={4} lg={8}><section aria-label="Device information"><h2>Device information</h2><dl className="record-facts">
     <div><dt>{deviceCmdbIdLabel}</dt><dd>{asset.external_id||'—'}</dd></div><div><dt>Vendor</dt><dd>{displayVendor(asset.vendor)}</dd></div>
-    <div><dt>Product</dt><dd>{releaseProduct(asset.product)}</dd></div><div><dt>Model</dt><dd>{asset.model_display||asset.model||'—'}</dd></div>
-    <div><dt>Installed firmware</dt><dd>{firmwareLabel(asset.vendor,asset.product,asset.version,asset.model)}</dd></div>
+    <div><dt>Product</dt><dd>{releaseProduct(asset.product)}</dd></div>{servers?<><div><dt>Edition</dt><dd>{asset.edition}</dd></div>
+     <div><dt>Platform</dt><dd>{asset.platform}</dd></div>
+     <div><dt>Observed</dt><dd>{formatRegionalDateTime(asset.last_verified_at)}</dd></div>
+    </>:<div><dt>Model</dt><dd>{asset.model_display||asset.model||'—'}</dd></div>}
+    <div><dt>{servers?'Installed build':'Installed firmware'}</dt><dd>{firmwareLabel(asset.vendor,asset.product,asset.version,asset.model)}</dd></div>
     <div><dt>Status</dt><dd>{asset.retired_at?'Decommissioned':'Active'}</dd></div>
    </dl></section></Column>
    {(editHref||canDecommission&&!asset.retired_at)&&<Column sm={4} md={8} lg={16}>
@@ -207,11 +213,12 @@ export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSa
  </>;
 }
 
-const productKeys={'FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems'};
+const productKeys={'Cisco ISE':'ise','Cisco IOS':'ios','Cisco IOS XE':'ios_xe','Cisco AireOS':'aireos','FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems'};
 export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
  const [site,setSite]=useState(siteId??''),[hostname,setHostname]=useState(''),[id,setId]=useState(''),[model,setModel]=useState('');
  const [product,setProduct]=useState(''),[version,setVersion]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const products=Object.keys(productKeys);
+ const vendor=product.startsWith('Cisco ')?'cisco':'fortinet';
  const valid=Boolean(site&&hostname.trim()&&product&&version?.trim());
  async function submit(event){
   event.preventDefault();
@@ -219,7 +226,7 @@ export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
   setBusy(true);setError('');
   try{
    const created=await api('/api/assets'+workspaceQuery(customer),{method:'POST',json:{
-    site_id:site,hostname:hostname.trim(),external_id:id.trim()||null,model:model.trim()||null,vendor:'fortinet',product:productKeys[product],version:version.trim(),
+    site_id:site,hostname:hostname.trim(),external_id:id.trim()||null,model:model.trim()||null,vendor,product:productKeys[product],version:version.trim(),
    }});
    onSaved(created.id,site);
   }catch(e){setError(e.code==='DUPLICATE_EXTERNAL_ID'?duplicateDeviceCmdbId:'The device could not be created. Check the hostname, site and permissions.');}
@@ -236,9 +243,9 @@ export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
    <SelectItem value="" text="Select a product" disabled/>{products.map(name=><SelectItem key={name} value={name} text={name}/>)}
   </Select></Column>
   <Column sm={4} md={4} lg={6}><DeviceModelPicker key={product} id="new-device-model"
-   workspace={customer.id} vendor="fortinet" family={productKeys[product]} value={model} onChange={setModel} disabled={busy}/></Column>
+   workspace={customer.id} vendor={vendor} family={productKeys[product]} value={model} onChange={setModel} disabled={busy}/></Column>
   <Column sm={4} md={4} lg={6}><DeviceFirmwarePicker id="new-device-firmware"
-   vendor="Fortinet" product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
+   vendor={vendor==='cisco'?'Cisco':'Fortinet'} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
   <Column sm={4} md={8} lg={16}><Stack gap={4}>
    <p>You can record installed firmware even when the catalog is empty. Use CSV import for other software families.</p>
    {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}

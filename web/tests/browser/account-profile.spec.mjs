@@ -204,3 +204,46 @@ for(const width of [1512,390])test('operator recovery keeps verified links priva
  await page.screenshot({path:info.outputPath('requested.png')});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });
+
+for(const [width,theme] of [[1512,'dark'],[1512,'light'],[390,'dark'],[320,'dark']])test('email invitation account setup '+width+' '+theme,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ let account=null,writes=[];
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const request=route.request(),u=new URL(request.url());
+  if(u.pathname==='/api/system/accounts/invite'){
+   const body=request.postDataJSON();writes.push(body);
+   account={id:'invite',username:body.username,roles:[body.role],status:'Invitation queued',invitation_status:'PENDING',recovery_email:body.recovery_email};
+   return route.fulfill({status:201,json:{invitation_requested:true,id:'invite'}});
+  }
+  if(u.pathname==='/api/system/accounts')return route.fulfill({json:{items:account?[account]:[],has_more:false}});
+  if(u.pathname.endsWith('/cancel-invitation')){account={...account,status:'Invitation revoked',invitation_status:'CANCELLED'};return route.fulfill({status:204});}
+  if(u.pathname==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+  return route.fulfill({json:{items:[],has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ if(theme==='light')await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await page.getByRole('button',{name:'Create account',exact:true}).press('Enter');
+ const form=page.getByRole('dialog',{name:'Create account'});
+ await form.getByLabel('Username',{exact:true}).fill('invite-user');
+ await form.getByLabel('Account setup').selectOption('invite');
+ const send=form.getByRole('button',{name:'Send invitation'});
+ await expect(send).toBeDisabled();
+ await form.getByLabel('Recipient email').fill('recipient@example.test');
+ await form.getByLabel('Role',{exact:true}).selectOption('technician');
+ await page.screenshot({path:info.outputPath('invite-form.png'),animations:'disabled'});
+ expect(writes).toEqual([]);
+ if(width===1512)await send.press('Enter');else await send.click();
+ await expect(page.getByRole('dialog',{name:'Invitation requested'})).toBeVisible();
+ expect(writes).toEqual([{username:'invite-user',recovery_email:'recipient@example.test',role:'technician'}]);
+ await page.getByRole('dialog',{name:'Invitation requested'}).getByRole('button',{name:'Close',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Invitation requested'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Create account',exact:true})).toBeFocused();
+ const action=page.getByRole('button',{name:'Actions for invite-user'});
+ if(width===1512)await action.press('Enter');else await action.click();
+ await expect(page.getByRole('menuitem',{name:'Reset password'})).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'Resend invitation'})).toBeVisible();
+ await page.getByRole('menuitem',{name:'Revoke invitation'}).press('Enter');
+ await page.getByRole('dialog',{name:'Revoke invitation'}).getByRole('button',{name:'Revoke invitation'}).press('Enter');
+ await expect(page.getByText('Invitation revoked',{exact:width===1512})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+});

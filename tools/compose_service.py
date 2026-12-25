@@ -24,6 +24,7 @@ from psycopg import sql
 from sqlalchemy import create_engine
 
 from fortiwatch.local_auth import hash_password
+from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
 from fortiwatch.production_guard import verify_production_database
 
 TLS = Path("/run/fortiwatch/tls")
@@ -33,11 +34,40 @@ DB_NAME = "fortiwatch"
 OWNER = "fortiwatch_owner"
 APP = "fortiwatch_app"
 SOURCE = "fortiwatch_ingest"
+ENTRA_SYNC = "fortiwatch_entra_sync"
+ENTRA_SYNC_GRANTS = (
+    "USAGE ON SCHEMA public",
+    "EXECUTE ON FUNCTION public.entra_graph_heartbeat(uuid)",
+    "EXECUTE ON FUNCTION public.claim_entra_graph_target(uuid)",
+    "EXECUTE ON FUNCTION public.finish_entra_graph_target(uuid,uuid,uuid,uuid,text)",
+    "EXECUTE ON FUNCTION public.claim_entra_graph_test(uuid)",
+    "EXECUTE ON FUNCTION public.finish_entra_graph_test(uuid,uuid,uuid,text)",
+)
 SMTP = "fortiwatch_smtp"
-SMTP_GRANTS = ("USAGE ON SCHEMA public", "SELECT, INSERT, UPDATE ON smtp_test_outbox")
+SMTP_GRANTS = (
+    "EXECUTE ON FUNCTION public.claim_assignment_notice_mail()",
+    "EXECUTE ON FUNCTION public.request_assignment_notice_recheck(uuid,text)",
+    "EXECUTE ON FUNCTION public.assignment_notice_recheck_status(uuid)",
+    "EXECUTE ON FUNCTION public.dispatch_assignment_notice(uuid,text)",
+    "EXECUTE ON FUNCTION public.finish_assignment_notice_mail(uuid,text)",
+    "EXECUTE ON FUNCTION public.claim_entra_advisory_code(text)",
+    "EXECUTE ON FUNCTION public.personal_advisory_dispatch(uuid,text)",
+    "EXECUTE ON FUNCTION public.request_personal_advisory_recheck(uuid,text)",
+    "EXECUTE ON FUNCTION public.personal_advisory_recheck_status(uuid)",
+    "EXECUTE ON FUNCTION public.claim_personal_advisory(text)",
+    "EXECUTE ON FUNCTION public.finish_personal_advisory(uuid,text)",
+    "USAGE ON SCHEMA public", "SELECT, INSERT, UPDATE ON smtp_test_outbox",
+    "EXECUTE ON FUNCTION public.claim_finding_alert()",
+    "EXECUTE ON FUNCTION public.claim_external_finding_alert(text)",
+    "EXECUTE ON FUNCTION public.claim_external_verification(text)",
+    "EXECUTE ON FUNCTION public.finish_external_verification(uuid,uuid,uuid,text)",
+    "EXECUTE ON FUNCTION public.finish_finding_alert(uuid,uuid,text)",
+)
 RECOVERY_MAIL = "fortiwatch_recovery_mail"
 RECOVERY_CLEANUP = "fortiwatch_recovery_cleanup"
 RECOVERY_MAIL_GRANTS = (
+    "EXECUTE ON FUNCTION public.claim_account_invitation(text)",
+    "EXECUTE ON FUNCTION public.finish_account_invitation(uuid,text,text)",
     "EXECUTE ON FUNCTION public.claim_account_security_notice()",
     "USAGE ON SCHEMA public",
     "EXECUTE ON FUNCTION public.claim_local_reset_mail(text)",
@@ -54,6 +84,9 @@ RECOVERY_MAIL_GRANTS = (
     "EXECUTE ON FUNCTION public.signal_bootstrap_recovery_worker(text)",
 )
 RECOVERY_CLEANUP_GRANTS = (
+    "EXECUTE ON FUNCTION public.prune_expired_auth_sessions()",
+    "EXECUTE ON FUNCTION public.prune_assignment_notices()",
+    "EXECUTE ON FUNCTION public.prune_account_invitations()",
     "EXECUTE ON FUNCTION public.prune_account_security_notices()",
     "USAGE ON SCHEMA public", "EXECUTE ON FUNCTION public.prune_local_recovery()",
     "EXECUTE ON FUNCTION public.prune_local_recovery_intake()",
@@ -61,6 +94,15 @@ RECOVERY_CLEANUP_GRANTS = (
     "EXECUTE ON FUNCTION public.prune_bootstrap_reset_mail()",
 )
 RECOVERY_APP_GRANTS = (
+    "EXECUTE ON FUNCTION public.known_entra_assignment_targets(uuid,uuid)",
+    "EXECUTE ON FUNCTION public.assignment_notice_preference(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.set_assignment_notice_preference(uuid,uuid,uuid,boolean)",
+    "EXECUTE ON FUNCTION public.record_assignment_notice(uuid,uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.list_assignment_notices(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.assignment_notice_history(uuid,uuid,uuid,boolean,integer,integer)",
+    "EXECUTE ON FUNCTION public.assignment_notice_counts(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.assignment_notice_unread(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.read_assignment_notices(uuid,uuid,uuid,uuid)",
     "SELECT, INSERT, UPDATE ON local_recovery_rate_windows",
     "INSERT ON local_reset_intake",
     "SELECT, INSERT, UPDATE ON local_enrollment_mail_jobs",
@@ -77,6 +119,29 @@ RECOVERY_APP_GRANTS = (
 LOCK = 1198874301
 
 APP_GRANTS = (
+    "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
+    "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
+    "EXECUTE ON FUNCTION public.set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)",
+    "EXECUTE ON FUNCTION public.invalidate_entra_mail(uuid)",
+    "EXECUTE ON FUNCTION public.bind_entra_sync_context(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.entra_sync_status()",
+    "EXECUTE ON FUNCTION public.entra_graph_config_status()",
+    "EXECUTE ON FUNCTION public.configure_entra_graph(uuid,uuid)",
+    "EXECUTE ON FUNCTION public.request_entra_graph_test(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION public.enable_entra_graph(uuid,uuid)",
+    "EXECUTE ON FUNCTION public.entra_advisory_action(uuid,text,text,text,text[])",
+    "EXECUTE ON FUNCTION public.personal_advisory_status(uuid)",
+    "EXECUTE ON FUNCTION public.configure_personal_advisory_subscription(uuid,boolean,text[])",
+    "EXECUTE ON FUNCTION public.personal_advisory_candidates()",
+    "EXECUTE ON FUNCTION public.enqueue_personal_advisory(text,text,text[],jsonb)",
+    "EXECUTE ON FUNCTION public.unsubscribe_personal_advisory(text)",
+    "SELECT, INSERT, UPDATE, DELETE ON external_notification_contacts",
+    "SELECT, DELETE ON external_notification_tokens",
+    "EXECUTE ON FUNCTION public.redeem_external_notification_token(text,text)",
+    "SELECT, INSERT, UPDATE ON account_invitations",
+    "SELECT, INSERT, UPDATE ON finding_alert_subscriptions, finding_alert_jobs",
+    "SELECT, INSERT ON finding_alert_seen",
+    "EXECUTE ON FUNCTION public.finding_alert_options()",
     "USAGE ON SCHEMA public",
     "SELECT ON tenants, principal_grants, msp_grants, sites, assets, alembic_version",
     "SELECT, INSERT, DELETE ON team_registry",
@@ -86,7 +151,10 @@ APP_GRANTS = (
     "EXECUTE ON FUNCTION public.change_operator_password(uuid,uuid,text,text,text,text,text,text,text)",
     "EXECUTE ON FUNCTION public.lock_operator_login_credential(uuid,uuid,text,text,text,text)",
     "EXECUTE ON FUNCTION public.request_smtp_test(uuid,text)",
+    "EXECUTE ON FUNCTION public.request_notification_test(uuid,text)",
     "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
+    "SELECT, INSERT ON msrc_requests",
+    "SELECT, UPDATE(automatic_enabled) ON msrc_settings",
     "SELECT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
     " fortinet_rating_evidence, ingestion_runs, kev_snapshots, kev_entries, epss_snapshots, epss_scores",
     "SELECT ON findings, evaluation_history, audit_events, asset_observations",
@@ -104,15 +172,19 @@ APP_GRANTS = (
     "DELETE ON sites, assets",
 )
 SOURCE_GRANTS = (
+    "SELECT, INSERT ON advisory_live_publications",
     "USAGE ON SCHEMA public",
     "SELECT, INSERT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
     " fortinet_rating_evidence, kev_snapshots, kev_entries",
     "SELECT, INSERT, UPDATE ON ingestion_runs",
+    "SELECT, DELETE, UPDATE(lease_id,lease_until) ON msrc_requests",
+    "SELECT ON msrc_settings",
 )
 SOURCE_COMMANDS = {
     "fortinet": ("tools.run_fortinet_source_worker", "FORTIWATCH_ENABLE_SOURCE_WORKER"),
     "fortinet-history": ("tools.run_fortinet_history_worker", "FORTIWATCH_ENABLE_HISTORY_WORKER"),
     "cisco": ("tools.run_cisco_source_worker", "FORTIWATCH_ENABLE_CISCO_WORKER"),
+    "msrc": ("tools.run_msrc_source_worker", "FORTIWATCH_ENABLE_MSRC_WORKER"),
     "kev": ("tools.run_kev_source_worker", "FORTIWATCH_ENABLE_KEV_WORKER"),
 }
 
@@ -261,6 +333,34 @@ def web_auth_env(port: int) -> dict[str, str]:
     }
 
 
+def provision_backup(conn: psycopg.Connection, password: str) -> None:
+    # Separate login for this single-application cluster. No blanket future grants.
+    if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='beacon_backup'").fetchone():
+        conn.execute(sql.SQL("CREATE ROLE beacon_backup LOGIN NOINHERIT BYPASSRLS "
+                             "CONNECTION LIMIT 2 PASSWORD {}").format(sql.Literal(password)))
+    if not conn.execute(
+        "SELECT 1 FROM pg_roles WHERE rolname='beacon_backup' AND rolbypassrls AND rolcanlogin "
+        "AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit) "
+        "AND rolconnlimit=2 AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid "
+        "OR roleid=pg_roles.oid)"
+    ).fetchone():
+        raise RuntimeError("Unsafe backup role")
+    conn.execute("ALTER ROLE beacon_backup SET default_transaction_read_only = on")
+    conn.execute("GRANT USAGE ON SCHEMA public TO beacon_backup")
+    conn.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO beacon_backup")
+    conn.execute("GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO beacon_backup")
+    if conn.execute(
+        "SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v') "
+        "AND has_table_privilege('beacon_backup',oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')"
+    ).fetchone():
+        raise RuntimeError("Unexpected write access for backup role")
+    if conn.execute(
+        "SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace AND prosecdef "
+        "AND has_function_privilege('beacon_backup',oid,'EXECUTE')"
+    ).fetchone():
+        raise RuntimeError("Unexpected privileged function access for backup role")
+
+
 def setup() -> None:
     owner_password, app_password, source_password = (
         secret("FW_OWNER_DB_PASSWORD"), secret("FW_APP_DB_PASSWORD"), secret("FW_SOURCE_DB_PASSWORD"),
@@ -278,6 +378,8 @@ def setup() -> None:
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True,
                        env={**os.environ, "FORTIWATCH_DATABASE_URL": db_url(OWNER, owner_password)})
         with conn.transaction():
+            if os.environ.get("FW_BACKUP_DB_PASSWORD"):
+                provision_backup(conn, secret("FW_BACKUP_DB_PASSWORD"))
             provision_role(conn, APP, app_password, APP_GRANTS)
             recovery_mode = os.environ.get("FW_LOCAL_RECOVERY_ENABLED", "0")
             recovery_credentials = all(os.environ.get(key) for key in
@@ -302,6 +404,23 @@ def setup() -> None:
                 ).fetchone()
                 if unsafe_smtp != (False,):
                     raise RuntimeError("SMTP worker has unexpected database access")
+            if os.environ.get("FW_ENTRA_SYNC_DB_PASSWORD"):
+                graph_password = secret("FW_ENTRA_SYNC_DB_PASSWORD")
+                if graph_password in {owner_password, app_password, source_password,
+                                      os.environ.get("FW_SMTP_DB_PASSWORD"),
+                                      os.environ.get("FW_RECOVERY_MAIL_DB_PASSWORD"),
+                                      os.environ.get("FW_RECOVERY_CLEANUP_DB_PASSWORD")}:
+                    raise ValueError("Use a separate Entra sync database credential")
+                provision_role(conn, ENTRA_SYNC, graph_password, ENTRA_SYNC_GRANTS)
+                unsafe_graph = conn.execute(
+                    "SELECT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                    "WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND "
+                    "has_table_privilege(%s,c.oid,"
+                    "'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) "
+                    "OR has_schema_privilege(%s,'public','CREATE')", (ENTRA_SYNC, ENTRA_SYNC),
+                ).fetchone()
+                if unsafe_graph != (False,):
+                    raise RuntimeError("Entra sync role has unexpected database access")
             provision_recovery_roles(conn, {
                 owner_password, app_password, source_password, os.environ.get("FW_SMTP_DB_PASSWORD", ""),
             })
@@ -427,6 +546,10 @@ def main() -> None:
     service = parser.parse_args().service
     if service == "configure":
         password = sys.stdin.readline(1026).rstrip("\n")
+        try:
+            validate_new_password(password, username="operator")
+        except PasswordPolicyError as exc:
+            sys.exit(f"{exc.code}: {exc}")
         for key in (
             "FW_OWNER_DB_PASSWORD", "FW_APP_DB_PASSWORD", "FW_SOURCE_DB_PASSWORD",
             "FW_SMTP_DB_PASSWORD", "FW_RECOVERY_MAIL_DB_PASSWORD",

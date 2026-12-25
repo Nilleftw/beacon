@@ -35,6 +35,23 @@ environment, notable changes and known issues. If the deployed frontend and
 backend use different revisions, record both. For a release candidate or stable
 release, also record verification results and any migration or rollback steps.
 
+## Release notes for every version
+
+For every new tag, including patches and release candidates, create a separate
+`docs/releases/<tag>.md` and a matching GitHub Release body. Keep previous
+notes intact. List each note in the [release index](releases/README.md) and add its own row to
+the [documentation map](DOCUMENTATION.md). Mark unapproved drafts clearly.
+
+Describe changes since the preceding version, required operator actions,
+migration and rollback constraints, known limitations, checks performed and
+checks still outstanding. Separate synthetic results from live validation.
+After explicit approval, finalize the version note before publishing the source.
+
+At publication, include the actual date, exact tagged commit and verified
+image digest in the GitHub Release body. Resolve relative links against the
+tagged source. Link to that immutable release record from the version note;
+do not require a separate source commit or retag just to add publication metadata.
+
 ## Container images
 
 Once explicitly enabled, **Publish Docker image** runs after successful push CI on the current
@@ -64,8 +81,9 @@ network rules or restore on the intended host.
 3. Require green CI for the application revision and the published candidate digest.
    Verify the public package can be pulled anonymously. CI never changes package
    visibility itself. Keep public publishing deliberately enabled for `beacon-app`.
-4. Create a new version tag and GitHub release for the exact tested revision.
-   Attach standalone `compose.yaml` and `beacon-compose.zip` with matching Compose
+4. After approval, create a new tag for the exact tested revision and publish
+   its [version-specific release notes](#release-notes-for-every-version) as the GitHub Release body.
+   Attach standalone `compose.yaml`, `backup_installation.py` (from `tools/`) and `beacon-compose.zip` with matching Compose
    files and `.env.example`;
    never include generated credentials, inventory or local configuration.
    Record the immutable image digest and known limitations in the release notes.
@@ -90,7 +108,8 @@ both with the same project. Never point a fresh install at populated volumes.
    docker compose config --volumes
    ```
 
-2. Quiesce writes and follow the [backup and restore drill](OPERATIONS.md#backup-and-restore-drill).
+2. For upgrade rollback, schedule maintenance and quiesce writes. Routine
+   [online backups](OPERATIONS.md#online-application-backup) can run during normal use. Follow the [backup and restore drill](OPERATIONS.md#backup-and-restore-drill).
    Save a consistent database backup including roles, plus a cold snapshot of
    all stopped volumes, keeping ownership, modes and SELinux labels. Include
    pgdata, TLS, bootstrap_config, database_config, all service configs, settings,
@@ -154,7 +173,8 @@ values, never installer inputs. Do not copy them into the deployment environment
 Keep `smtp_heartbeat` distinct from `smtp_settings`. Only SMTP writes the
 heartbeat and web reads it. Normal stacks start Checker and SMTP workers
 without enabling lookups or sending mail. Preserve the matching offline
-override to exclude those workers and public feeds. Recovery remains opt-in.
+override to exclude those workers and public feeds. Online stacks start `recovery-mail` in auto mode. The offline overlay
+excludes it and the prebuilt Graph worker by default.
 
 The distribution is Beacon. The Python import path stays `fortiwatch` for
 existing entry points and migrations. PostgreSQL database and role names,
@@ -165,3 +185,15 @@ examples use Beacon unit names and a Beacon checkout. Keep existing timers
 until their paths have been reviewed, then disable the old pair before
 enabling replacements. Never run duplicate workers. Retire internal names
 only with a versioned reader, tested conversion and rollback for each format.
+
+
+### Online recovery release gate
+
+Ship the prebuilt Compose definition and image together. Verify the Debian
+trixie runtime includes PostgreSQL client 17, migration 0099_backup_audit,
+the private backup credential projection, internal backup service and optional
+host-admin recover service. On both fresh and upgraded stacks, download both
+modes during writes and complete the [isolated drill](OPERATIONS.md#online-application-backup).
+Check Operator sign-in, Technician and Viewer denial, history, file quarantine,
+delivery suppression and refusal to reuse a target. Retain the separate cold
+recovery tool. Do not claim production recovery from a successful download alone.

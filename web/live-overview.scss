@@ -68,3 +68,35 @@
   td[data-table-column="product"] > span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
  }
 }
+
+// Keep the exact-count trigger above the metric's full-card navigation target.
+.overview-compact-metric {position:relative;z-index:1;display:inline-flex;align-items:baseline;}
+.overview-compact-trigger {cursor:help;}
+
+
+.server-update-page {
+ > .cds--css-grid-column {min-inline-size:0;}
+ .server-update-layout {grid-template-columns:minmax(0,1fr);}
+ [data-fortiwatch-table="server-updates-table"] {
+  table-layout:fixed;
+  th {white-space:normal;}
+  :is(td,th) {overflow-wrap:anywhere;}
+ }
+
+ [data-table-column="hostname"],[data-table-column="product"],.row-detail-heading {overflow-wrap:anywhere;}
+}
+.server-update-members {
+ list-style:none;
+ padding:0;
+ margin:0;
+ > li {padding-block:s.$spacing-03;border-block-start:1px solid var(--cds-border-subtle-01);overflow-wrap:anywhere;}
+}
+
+.server-update-cve-links {
+ list-style:none;
+ padding:0;
+ margin:0;
+ display:flex;
+ flex-wrap:wrap;
+ gap:s.$spacing-03 s.$spacing-05;
+}

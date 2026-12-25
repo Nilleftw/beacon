@@ -6,6 +6,7 @@ import hashlib
 import json
 from typing import Any
 
+from fortiwatch.cisco_aireos import REVIEWED_AIREOS_SCOPES
 from fortiwatch.cisco_discovery import IOS_FAMILY, IOS_XE_FAMILY
 from fortiwatch.cisco_firewall import (
     FIREWALL_PRODUCTS,
@@ -14,6 +15,7 @@ from fortiwatch.cisco_firewall import (
     InstalledOn,
     firewall_relationships,
 )
+from fortiwatch.cisco_ise import ise_only, reviewed_ise
 from fortiwatch.cisco_source import MAX_DOCUMENT_BYTES, PUBLISHED_CSAF_STATES, _json
 from fortiwatch.meraki_matching import (
     MX_MODELS,
@@ -201,6 +203,11 @@ def derive_cisco_scope(advisory_id: str, raw: bytes) -> list[str] | None:
         if (not isinstance(header, dict) or header.get("csaf_version") != "2.0"
             or tracking.get("status") not in PUBLISHED_CSAF_STATES):
             return None
+        review_key = (advisory_id, hashlib.sha256(raw).hexdigest())
+        if ise_only(doc) or reviewed_ise(*review_key):
+            return ["ise"]
+        if review_key in REVIEWED_AIREOS_SCOPES:
+            return list(REVIEWED_AIREOS_SCOPES[review_key])
         # Exact reviewed MX/Z docs share a single firmware leaf, not a hardware family.
         tree = doc.get("product_tree")
         if tree == REVIEWED_MX_TREE:

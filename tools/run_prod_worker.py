@@ -13,8 +13,10 @@ from sqlalchemy import Engine, case, create_engine, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from fortiwatch.db import PrincipalGrant, Tenant
+from fortiwatch.finding_alerts import stage_digest
 from fortiwatch.inventory import TrustedPrincipal, global_role
 from fortiwatch.jobs import ReconciliationCursor, process_one, reconcile_tenant, reconcile_tenant_page
+from fortiwatch.personal_advisories import stage_personal_advisories
 from fortiwatch.production_guard import verify_production_database
 
 
@@ -53,6 +55,7 @@ def process_cycle(
 
 def run_evaluation_loop(engine: Engine, principal: TrustedPrincipal, tenant_id: UUID) -> None:
     next_reconciliation = 0.0
+    next_alert = 0.0
     cursor: ReconciliationCursor | None = None
     while True:
         if cursor is not None or time.monotonic() >= next_reconciliation:
@@ -60,6 +63,10 @@ def run_evaluation_loop(engine: Engine, principal: TrustedPrincipal, tenant_id: 
             if cursor is None:
                 next_reconciliation = time.monotonic() + 30
         result = process_one(engine, principal, tenant_id)
+        if time.monotonic() >= next_alert:
+            next_alert = time.monotonic() + 60
+            _stage_alert(engine, principal, tenant_id)
+            _stage_personal(engine, principal)
         if result is None and cursor is None:
             time.sleep(0.5)
 
@@ -84,6 +91,25 @@ class CustomerWork:
     cursor: ReconciliationCursor | None = None
     reconcile_at: float = 0.0
     retry_at: float = 0.0
+    alert_at: float = 0.0
+
+
+def _stage_alert(engine: Engine, principal: TrustedPrincipal, tenant_id: UUID) -> None:
+    try:
+        stage_digest(engine, principal, tenant_id)
+    except Exception as exc:  # noqa: BLE001 - optional alerts must not stop evaluation
+        logging.getLogger(__name__).warning("Alert staging deferred: %s", type(exc).__name__)
+
+
+def _stage_personal(engine: Engine, principal: TrustedPrincipal) -> None:
+    try:
+        # A scoped evaluator cannot produce a complete installation-wide count.
+        with engine.begin() as conn:
+            if conn.scalar(select(global_role(principal.id))) not in {"admin", "analyst"}:
+                return
+        stage_personal_advisories(engine, principal, authorized_customer_ids(engine, principal))
+    except Exception as exc:  # noqa: BLE001 - optional alerts cannot stop evaluation
+        logging.getLogger(__name__).warning("Personal advisory staging deferred: %s", type(exc).__name__)
 
 
 def run_customer_round(
@@ -103,6 +129,9 @@ def run_customer_round(
                     work.reconcile_at = now + 30.0
             active = (process_one(engine, principal, tenant_id) is not None
                       or work.cursor is not None or active)
+            if now >= work.alert_at:
+                work.alert_at = now + 60
+                _stage_alert(engine, principal, tenant_id)
         except (PermissionError, SQLAlchemyError) as exc:
             # One revoked grant or database failure does not starve other customers.
             work.retry_at = now + 5.0
@@ -114,6 +143,7 @@ def run_authorized_customer_loop(engine: Engine, principal: TrustedPrincipal) ->
     tenant_ids: tuple[UUID, ...] = ()
     states: dict[UUID, CustomerWork] = {}
     refresh_at = 0.0
+    personal_at = 0.0
     while True:
         now = time.monotonic()
         if now >= refresh_at:
@@ -126,7 +156,11 @@ def run_authorized_customer_loop(engine: Engine, principal: TrustedPrincipal) ->
             allowed = set(tenant_ids)
             states = {tenant: work for tenant, work in states.items() if tenant in allowed}
             refresh_at = now + 15.0
-        if not run_customer_round(engine, principal, tenant_ids, states, now):
+        active = run_customer_round(engine, principal, tenant_ids, states, now)
+        if now>=personal_at:
+            personal_at=now+60
+            _stage_personal(engine, principal)
+        if not active:
             time.sleep(0.5)
 
 

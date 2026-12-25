@@ -9,7 +9,7 @@ const assets=[
  {...record,id:'retired',hostname:'retired-manager.example.test',retired_at:'2026-01-01'},
  {...record,id:'other-build',hostname:'other-build.example.test',product:'fortios',version:'v7.4.12-build2902',model:'FG-90G'},
  {...record,id:'unlisted',hostname:'unlisted-build.example.test',version:'v7.4.99-build0000'},
- {...record,id:'other-switch',hostname:'unsupported-switch.example.test',product:'fortiswitch',version:'7.4.9',model:'FS-148F'},
+ {...record,id:'other-switch',hostname:'inventory-only-switch.example.test',product:'fortiswitch',version:'7.4.9',model:'FS-148F'},
 ];
 
 for(const width of [1512,390,320])test('firmware usage deep-links to the exact active release and team at '+width+'px',async({page,baseURL},testInfo)=>{
@@ -55,11 +55,12 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  const zero=rows('Firmware releases').filter({hasText:'7.4.13'});
  await expect(zero).toHaveCount(1);
  await expect(zero.getByRole('link',{name:/installed device/})).toHaveCount(0);
- await expect(rows('Firmware releases')).toHaveCount(5);
+ await expect(rows('Firmware releases')).toHaveCount(6);
+ await expect(releases.getByRole('link',{name:'1 installed device using FortiSwitchOS 7.4.9',exact:true})).toBeVisible();
  await button('Filter firmware releases').press('Enter');
  await expect(button('Reset filters')).toBeFocused();
  await page.getByRole('radio',{name:'In use',exact:true}).press('Space');
- await expect(rows('Firmware releases')).toHaveCount(4);
+ await expect(rows('Firmware releases')).toHaveCount(5);
  await expect(zero).toHaveCount(0);
  await page.keyboard.press('Escape');
  await expect(button('Filter firmware releases')).toBeFocused();
@@ -80,9 +81,9 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await page.goBack();
  await expect(tab('Firmware catalog')).toHaveAttribute('aria-selected','true');
  await expect(firmwareSearch).toHaveValue('7.4');
- await expect(rows('Firmware releases')).toHaveCount(4);
- await button('Reset filters').click();
  await expect(rows('Firmware releases')).toHaveCount(5);
+ await button('Reset filters').click();
+ await expect(rows('Firmware releases')).toHaveCount(6);
  const otherBuildLink=releases.getByRole('link',{name:'1 installed device using FortiOS 7.4.12 · build 2902',exact:true});
  await otherBuildLink.press('Enter');
  await expect(rows('Devices')).toHaveCount(1);

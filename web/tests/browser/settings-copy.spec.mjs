@@ -2,10 +2,11 @@ import {expect,test} from '@playwright/test';
 
 const sections=[
  ['Teams','They do not control access'],
- ['Users & roles','Accounts configured on the server cannot be edited here'],
+ ['Users & roles','Manage accounts, local roles and team membership.'],
  ['Single sign-on','Saving a draft does not change the active sign-in settings'],
  ['Sources','Check vendor advisory sync in System status'],
  ['SMTP','Beacon uses the SMTP configuration on the server, if one is set'],
+ ['Notifications','Manage vulnerability email notifications for customers.'],
  ['System status','see Settings → Sources'],
  ['Audit log','Custom date ranges use the same time zone.'],
  ['Region settings','These preferences apply to this browser'],
@@ -20,7 +21,9 @@ async function settingsFixture(page,operator=true,authMode="local"){
    case '/auth/session':return route.fulfill({json:{authenticated:true,auth_mode:authMode,can_manage_accounts:operator,can_manage_sso:operator}});
    case '/api/settings/teams':return route.fulfill({json:{items:['Synthetic network operations'],counts:{'Synthetic network operations':{customers:2,devices:3,retained_customers:1,retained_devices:0}}}});
    case '/api/system/accounts':return items([{id:'synthetic-viewer',username:'synthetic.viewer',roles:['viewer'],status:'Active',comment:'Synthetic account'}]);
+   case '/api/system/team-memberships':return route.fulfill({json:{items:[{id:'synthetic-entra',provider:'entra',name:'Synthetic Microsoft user',handle:'synthetic@example.test',role:'Viewer',team:null}],teams:[]}});
    case '/api/settings/entra':return route.fulfill({json:{available:true,active:false,managed:false,redirect_uri:'https://beacon.example.test/auth/callback'}});
+   case '/api/sources/msrc':return route.fulfill({json:{available:true,can_manage:true,automatic_enabled:false,status:'COMPLETE',month:'2026-Dec',known_months:36,confirmed_months:1}});
    case '/api/settings/smtp':return route.fulfill({json:{source:'deployment',managed:true,can_manage:operator}});
    case '/api/context':return route.fulfill({json:{running_build_revision:'0123456789abcdef',fortinet_history_enabled:false}});
    case '/api/kev/sync':return route.fulfill({json:{phase:'ready',enabled:true,can_manage:operator}});
@@ -53,19 +56,37 @@ for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('settings
   await main.screenshot({path:info.outputPath(section.replaceAll(/[^a-zA-Z0-9]+/g,'-')+'.png'),animations:'disabled'});
   if(section==='Sources'){
    const details=main.getByRole('button',{name:'Details for CISA KEV'});
+   await expect(main.getByText('2026-12 · Synced',{exact:true})).toBeVisible();
    await details.press('Enter');
    await expect(main.getByText('No verified CISA KEV catalog is available.',{exact:false})).toBeVisible();
    await main.screenshot({path:info.outputPath('source-expanded.png'),animations:'disabled'});
    await details.click();
   }
   if(section==='Users & roles'){
+   const account=main.getByRole('button',{name:'Create account',exact:true});
+   const roleButton=main.getByRole('button',{name:'Create role',exact:true});
+   await expect(account).toHaveClass(/cds--btn--primary/);
+   await expect(roleButton).toHaveClass(/cds--btn--secondary/);
+   const [accountBox,roleBox]=await Promise.all([account.boundingBox(),roleButton.boundingBox()]);
+   expect(roleBox.y).toBeGreaterThanOrEqual(accountBox.y+accountBox.height);
+   expect(roleBox.x).toBe(accountBox.x);expect(roleBox.width).toBe(accountBox.width);
+   await expect(main.getByRole('heading',{name:'Local accounts',level:2})).toBeVisible();
+   await expect(main.getByRole('heading',{name:'Microsoft accounts',level:2})).toBeVisible();
+   expect(await main.locator('.settings-section-description').first().evaluate(el=>{
+    const ref=document.createElement('span');ref.style.color='var(--cds-text-secondary)';el.append(ref);
+    const match=getComputedStyle(el).color===getComputedStyle(ref).color;ref.remove();return match;
+   })).toBe(true);
    await main.getByRole('button',{name:'Create role'}).click();
    const role=page.getByRole('dialog',{name:'Create role'});
-   await expect(role.getByText('Custom roles add device permissions.',{exact:false})).toBeVisible();
+   await expect(role.getByText('Custom-only roles grant just the selected areas.',{exact:false})).toBeVisible();
    await role.screenshot({path:info.outputPath('create-role.png'),animations:'disabled'});
    await role.getByRole('button',{name:'Cancel'}).press('Escape');
    await expect(role).toHaveCount(0);
   }
+  expect(await main.locator('.settings-section-description,.page-description').evaluateAll(nodes=>nodes.every(el=>{
+   const ref=document.createElement('span');ref.style.color='var(--cds-text-secondary)';el.append(ref);
+   const match=getComputedStyle(el).color===getComputedStyle(ref).color;ref.remove();return match;
+  }))).toBe(true);
   await main.getByRole('link',{name:'Back to Settings',exact:true}).press('Enter');
   await expect(main.getByRole('heading',{name:'Settings',level:1,exact:true})).toBeVisible();
  }

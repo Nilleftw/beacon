@@ -6,7 +6,7 @@ import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Annotated, Literal, cast
@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import Connection, create_engine, func, select, text, tuple_
+from sqlalchemy import Connection, create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -64,8 +64,13 @@ from fortiwatch.entra_setup_http import require_managed_entra
 from fortiwatch.epss_db import advisory_epss
 from fortiwatch.export import ExportTooLarge, export_findings
 from fortiwatch.finding_assignments import (
-    MAX_ASSIGNMENT_BATCH_SIZE, AssignmentConflict, AssignmentTarget, assignment_details,
-    change_assignment, change_assignment_batch, my_work,
+    MAX_ASSIGNMENT_BATCH_SIZE,
+    AssignmentConflict,
+    AssignmentTarget,
+    assignment_details,
+    change_assignment,
+    change_assignment_batch,
+    my_work,
 )
 from fortiwatch.findings import finding_overview, list_findings
 from fortiwatch.inventory import (
@@ -415,7 +420,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         raise RuntimeError("production API requires authentication and explicit enablement")
     if not settings.database_url.startswith("postgresql+psycopg://"):
         raise RuntimeError("API requires PostgreSQL")
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    engine = create_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
 
     catalog_indices = CatalogIndices()
     entra = EntraStore.from_env(os.environ)
@@ -457,17 +462,40 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if scope is None:
             raise PermissionError("authenticated session required")
         device_write = False
+        features: frozenset[str] | None = None
+        restricted_features = False
+        required_features: tuple[str, ...] = ()
         entra_session_hash = None
         if isinstance(settings.oidc, LocalAuthSettings):
             if scope[0].tenant_id.int:
                 require_managed_entra(engine, entra, settings.oidc, request, *scope)
                 entra_session_hash = _digest(settings.oidc.session_key, cookie)
             else:
-                device_write = local_access(
-                    settings.oidc, scope[0].principal_id,
-                    mutating=write or request.method not in {"GET", "HEAD", "OPTIONS"},
-                    device_permission=device_permission,
-                )
+                if settings.oidc.username_for(scope[0].principal_id) is not None:
+                    device_write = local_access(
+                        settings.oidc, scope[0].principal_id,
+                        mutating=write or request.method not in {"GET", "HEAD", "OPTIONS"},
+                    )
+                else:
+                    from fortiwatch.feature_permissions import account_features, allowed_read, required_write
+                    with engine.connect() as connection:
+                        access = account_features(connection, scope[0].principal_id)
+                    if access is None:
+                        raise PermissionError("managed account has no required access")
+                    path = getattr(request.scope.get("route"), "path", "")
+                    if not access.legacy_read or not access.unrestricted_write:
+                        features = access.permissions if not access.unrestricted_write else None
+                        restricted_features = not access.legacy_read
+                    if (path == "/api/account/advisory-subscription"
+                        or path.startswith("/api/account/assignment-notifications")):
+                        pass  # Own-account preference; service checks advisory eligibility.
+                    elif write or request.method not in {"GET", "HEAD", "OPTIONS"}:
+                        result = required_write(access, request.method, path, device_permission)
+                        if result is None:
+                            raise PermissionError("feature write permission required")
+                        required_features = result
+                    elif not allowed_read(access, path, dict(request.query_params)):
+                        raise PermissionError("feature read permission required")
         else:
             with engine.begin() as connection:
                 require_identity(connection, settings.oidc, scope[0].tenant_id,
@@ -485,7 +513,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             raise PermissionError("Entra workspace is fixed")
         if requested_workspace is not None and requested_workspace != tenant_id:
             raise PermissionError("conflicting customer tenant selection")
-        if write:
+        if write or request.method not in {"GET", "HEAD", "OPTIONS"}:
             auth = settings.oidc
             origins = auth.allowed_origins if isinstance(auth, LocalAuthSettings) else auth.public_origin
             verify_csrf(engine, auth.session_key, cookie,
@@ -493,7 +521,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         request.headers.get("Origin"), origins)
         principal = TrustedPrincipal(
             scope[0].principal_id, device_permission=device_permission if device_write else None,
-            entra_session_hash=entra_session_hash,
+            entra_session_hash=entra_session_hash, feature_permissions=features,
+            required_feature_permissions=required_features, restricted_features=restricted_features,
         )
         return principal, tenant_id
 
@@ -505,6 +534,20 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     engine, manage_local_accounts=isinstance(settings.oidc, LocalAuthSettings),
                 )
                 local_mode = isinstance(settings.oidc, LocalAuthSettings)
+                # Reconcile a missing, replaced or disabled registration before serving requests.
+                try:
+                    active_state = entra.read() if local_mode else None
+                    activation = active_state.activation_id if active_state else None
+                except EntraSettingsError:
+                    active_state, activation = None, None
+                with engine.begin() as conn:
+                    conn.execute(text("SELECT public.invalidate_entra_mail(:activation)"),
+                                 {"activation": activation})
+                    if active_state and active_state.active and activation:
+                        conn.execute(text("SELECT public.bind_entra_sync_context("
+                                          ":directory,:app,:activation)"),
+                                     {"directory": active_state.active.tenant_id,
+                                      "app": active_state.active.client_id, "activation": activation})
                 local = (
                     settings.oidc if isinstance(settings.oidc, LocalAuthSettings) else settings.oidc.emergency
                 )
@@ -573,6 +616,113 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def can_manage_checker(request: Request) -> bool:
         principal, _ = request_scope(request)
         return can_manage_source_sync(principal)
+
+    @app.get("/api/settings/vulnerability-notifications")
+    def finding_alert_status(request: Request) -> dict[str, object]:
+        from fortiwatch.finding_alerts import alert_settings
+
+        principal, tenant = request_scope(request)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            return alert_settings(conn, tenant)
+
+    @app.put("/api/settings/vulnerability-notifications")
+    async def save_finding_alerts(request: Request) -> dict[str, object]:
+        from fortiwatch.finding_alerts import alert_settings, configure_alerts
+
+        require_source_sync_operator(request)
+        principal, tenant = request_scope(request, write=True)
+        try:
+            body = await request.json()
+            if (not isinstance(body, dict) or set(body) != {"enabled", "critical", "kev", "recipient"}
+                or any(type(body[key]) is not bool for key in ("enabled", "critical", "kev"))):
+                raise ValueError
+            recipient = UUID(body["recipient"]) if body["recipient"] else None
+            with engine.begin() as conn:
+                authorize(conn, principal, tenant, write=True)
+                from fortiwatch.directory_admin import directory_role
+                if directory_role(conn, principal, lock=True) != "admin":
+                    raise PermissionError("Operator required")
+                configure_alerts(conn, tenant, recipient, enabled=body["enabled"],
+                                 critical=body["critical"], kev=body["kev"])
+                from fortiwatch.audit import record_audit
+                record_audit(conn, tenant, principal.id, "NOTIFICATION_SETTINGS_CHANGED", tenant)
+                return alert_settings(conn, tenant)
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(422, detail={"code": "INVALID_NOTIFICATION_SETTINGS"}) from None
+
+    from fortiwatch.external_contacts import install_routes as install_contact_routes
+
+    install_contact_routes(app, engine, request_scope)
+
+    from fortiwatch.personal_advisories import install_routes as install_personal_advisory_routes
+
+    install_personal_advisory_routes(
+        app, engine, request_scope,
+        local_auth_mode=isinstance(settings, ApiSettings) or isinstance(settings.oidc, LocalAuthSettings),
+    )
+
+    from fortiwatch.backup_api import install_backup_routes
+
+    install_backup_routes(app, engine, request_scope)
+
+    @app.get("/api/settings/maintenance")
+    def maintenance(request: Request) -> dict[str, object]:
+        from fortiwatch.maintenance_status import maintenance_status
+
+        principal, _ = request_scope(request)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        from fortiwatch.maintenance_status import pending_request
+        value = os.environ.get("FW_MAINTENANCE_STATUS_DIR")
+        directory = os.environ.get("FW_MAINTENANCE_REQUEST_DIR")
+        result = maintenance_status(Path(value) if value else None)
+        try:
+            pending = pending_request(Path(directory) if directory else None)
+        except ValueError:
+            pending = None
+            directory = None
+        return {**result, "can_request": bool(directory), "pending": pending}
+
+    @app.post("/api/settings/maintenance/request", status_code=202, response_model=None)
+    def request_backup(request: Request) -> dict[str, object] | JSONResponse:
+        from uuid import uuid4
+
+        from fortiwatch.audit import record_audit
+        from fortiwatch.directory_admin import directory_role
+        from fortiwatch.maintenance_status import pending_request, request_lock, write_request
+
+        principal, tenant = request_scope(request, write=True)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        configured = os.environ.get("FW_MAINTENANCE_REQUEST_DIR")
+        if not configured:
+            return JSONResponse(status_code=503, content={"error": {"code": "BACKUP_HOST_UNAVAILABLE"}})
+        directory = Path(configured)
+        identifier = uuid4()
+        published = False
+        try:
+            with request_lock(directory):
+                current = pending_request(directory)
+                if current is not None and not current["expired"]:
+                    return JSONResponse(status_code=409, content={"error": {"code": "BACKUP_PENDING"}})
+                try:
+                    with engine.begin() as connection:
+                        if directory_role(connection, principal, lock=True) != "admin":
+                            raise PermissionError("Operator required")
+                        authorize(connection, principal, tenant)
+                        record_audit(connection, tenant, principal.id, "BACKUP_REQUESTED", identifier)
+                        write_request(directory, identifier, principal.id)
+                        published = True
+                    return {"pending": pending_request(directory)}
+                except BaseException:
+                    if published:
+                        (directory / "request.json").unlink(missing_ok=True)
+                    raise
+        except (OSError, ValueError):
+            return JSONResponse(status_code=503, content={"error": {"code": "BACKUP_HOST_UNAVAILABLE"}})
 
     from fortiwatch.cisco_checker_control import install_routes as install_checker_routes
 
@@ -758,7 +908,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             search.strip(),
             retired,
             include_directory=directory,
-            include_finding_impact=include_finding_impact,
+            include_finding_impact=include_finding_impact, servers=server_area(request),
         )
 
     @app.get("/api/sources/fortinet/review")
@@ -812,10 +962,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         return {
             "tenant_id": scope.tenant_id,
             "name": name,
-            "can_create_site": scope.role in {"admin", "analyst"},
-            "can_manage_sites": scope.role in {"admin", "analyst"} and bool(lifecycle_access[0]),
+            "can_create_site": scope.role in {"admin", "analyst"}
+            or "customers_write" in (principal.feature_permissions or ()),
+            "can_manage_sites": (
+                scope.role in {"admin", "analyst"}
+                or "customers_write" in (principal.feature_permissions or ())
+            )
+            and bool(lifecycle_access[0]),
             "can_remove_inventory": scope.role == "admin" and bool(lifecycle_access[1]),
-            "can_assign_team": scope.role in {"admin", "analyst"},
+            "can_assign_team": scope.role in {"admin", "analyst"}
+            or "devices_write" in (principal.feature_permissions or ()),
             "running_build_revision": running_revision(),
             "technician_workqueue": True,
             "approved_workqueue": True,
@@ -825,28 +981,38 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             "last_complete_sync": last_complete_sync,
             "fortinet_history": historical_coverage,
             "fortinet_history_enabled": {"1": True, "0": False}.get(
-                os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")),
+                os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")
+            ),
             "fortinet_history_years": {"1": 1, "2": 2, "3": 3}.get(
-                os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")),
+                os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+            ),
             "fortinet_scope_review": scope_review,
             "source_health_by_vendor": {
                 "fortinet": {
-                    "coverage": "CURRENT_RSS_ONLY", "latest_run": source_health,
+                    "coverage": "CURRENT_RSS_ONLY",
+                    "latest_run": source_health,
                     "last_complete_sync": last_complete_sync,
                     "history": {
                         "mode": "separate",
-                        "enabled": {"1": True, "0": False}.get(os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")),
-                        "years": {"1": 1, "2": 2, "3": 3}.get(os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")),
+                        "enabled": {"1": True, "0": False}.get(
+                            os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")
+                        ),
+                        "years": {"1": 1, "2": 2, "3": 3}.get(
+                            os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+                        ),
                         "latest": historical_coverage["latest"] if historical_coverage else None,
                     },
                 },
                 "cisco": {
-                    "coverage": "CISCO_INCREMENTAL_CHANGES", "latest_run": cisco_health,
+                    "coverage": "CISCO_INCREMENTAL_CHANGES",
+                    "latest_run": cisco_health,
                     "last_complete_sync": last_complete_cisco,
                     "history": {
                         "mode": "combined",
                         "enabled": True,
-                        "years": {"1": 1, "2": 2, "3": 3}.get(os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")),
+                        "years": {"1": 1, "2": 2, "3": 3}.get(
+                            os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+                        ),
                         "latest": cisco_health,
                     },
                 },
@@ -880,7 +1046,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                                   match_state, vendor, product, asset_id, advisory_id, decision,
                                   software=_software_pairs(software), uncertain_only=uncertain_only,
                                   team_scope=team_scope, site_ids=tuple(site_ids or ()),
-                                  include_assignment=True)
+                                  include_assignment=True, servers=server_area(request))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_FINDING_FILTER"}) from exc
         return {"items": items}
@@ -894,7 +1060,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     ) -> dict[str, object]:
         principal, tenant = request_scope(request)
         try:
-            return action_notices(engine, principal, tenant, site_id, team_scope, customer)
+            return action_notices(engine, principal, tenant, site_id, team_scope, customer,
+                                  servers=server_area(request))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_ACTION_NOTICE_FILTER"}) from exc
 
@@ -917,10 +1084,80 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             return technician_work_items(
                 engine, principal, tenant, queue, site_id, team_scope, customer,
                 search=search, vendor=vendor, limit=limit, offset=offset, asset_id=asset_id,
-                site_ids=tuple(site_ids or ()),
+                site_ids=tuple(site_ids or ()), servers=server_area(request),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_TECHNICIAN_FILTER"}) from exc
+
+    def server_area(request: Request) -> bool:
+        return request.query_params.get("area") == "servers"
+
+    def microsoft_available() -> bool:
+        return os.environ.get("BEACON_MSRC_SYNC_AVAILABLE", "1") == "1"
+
+    @app.get("/api/sources/msrc")
+    def msrc_status(request: Request) -> dict[str, object]:
+        from sqlalchemy import text
+
+        from fortiwatch.msrc import coverage_status, latest_run
+
+        principal, tenant = request_scope(request)
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            last = latest_run(conn)
+            success = latest_run(conn, True)
+            index = latest_run(conn, index=True)
+            pending = conn.execute(text(
+                "SELECT month, lease_until > now() AS running FROM msrc_requests"
+            )).first()
+            enabled = conn.scalar(text("SELECT automatic_enabled FROM msrc_settings"))
+            checked, total = coverage_status(conn)
+        return {"can_manage": can_manage_source_sync(principal),
+                "available": microsoft_available(), "automatic_enabled": enabled,
+                "queued": pending.month if pending else None,
+                "running": bool(pending and pending.running),
+                "finished": last.completed_at if last else None,
+                "status": last.status if last else None,
+                "month": last.coverage_details["month"] if last else None,
+                "success": success.completed_at if success else None,
+                "index_status": index.status if index else None,
+                "index_checked": index.completed_at if index else None,
+                "confirmed_months": checked, "known_months": total}
+
+    @app.put("/api/sources/msrc/automatic/{state}")
+    def msrc_automatic(request: Request, state: Literal["enabled", "disabled"]) -> dict[str, bool]:
+        from sqlalchemy import text
+
+        require_source_sync_operator(request)
+        if not microsoft_available():
+            raise HTTPException(409, detail={"code": "MSRC_OFFLINE"})
+        enabled = state == "enabled"
+        with engine.begin() as conn:
+            conn.execute(text(
+                "UPDATE msrc_settings SET automatic_enabled=:enabled"
+            ), {"enabled": enabled})
+        return {"automatic_enabled": enabled}
+
+    @app.post("/api/sources/msrc")
+    def msrc_run(request: Request, month: str) -> dict[str, int]:
+        from sqlalchemy import text
+
+        require_source_sync_operator(request)
+        if not microsoft_available():
+            raise HTTPException(409, detail={"code": "MSRC_OFFLINE"})
+        try:
+            selected = date.fromisoformat(month + "-01")
+        except ValueError as exc:
+            raise HTTPException(422, detail={"code": "INVALID_MONTH"}) from exc
+        if not date(2018, 10, 1) <= selected <= date.today():
+            raise HTTPException(422, detail={"code": "INVALID_MONTH"})
+        with engine.begin() as conn:
+            queued = conn.scalar(text(
+                "INSERT INTO msrc_requests(month) VALUES (:month) ON CONFLICT DO NOTHING RETURNING month"
+            ), {"month": selected.strftime("%Y-%b")})
+        if not queued:
+            raise HTTPException(409, detail={"code": "SYNC_ALREADY_QUEUED"})
+        return {"queued": 1}
 
     @app.get("/api/msp/advisory-status")
     def status(
@@ -930,7 +1167,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if "workspace_id" in request.query_params or "X-FortiWatch-Tenant" in request.headers:
             raise PermissionError("aggregate scope cannot select a customer")
         try:
-            return advisory_status(engine, principal, team_scope, catalog_indices)
+            return advisory_status(engine, principal, team_scope, catalog_indices,
+                                   servers=server_area(request))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_STATUS_SCOPE"}) from exc
 
@@ -971,6 +1209,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             return finding_overview(engine, principal, tenant_id, site_id, vendor,
                                     product, include_unresolved, limit, offset, search, severity,
                                     group_by=group_by, decision=decision, sort=sort, direction=direction,
+                                    servers=server_area(request),
                                     uncertain_only=uncertain_only, asset_id=asset_id,
                                     software=_software_pairs(software),
                                     include_unassessed=include_unassessed,
@@ -986,12 +1225,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/internal-advisory-report")
     def internal_advisory_report_preview(
         request: Request,
-        vendor: Literal["fortinet", "cisco"],
+        vendor: Literal["fortinet", "cisco", "microsoft"],
         advisory_id: str = Query(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
     ) -> dict[str, object]:
         from fortiwatch.internal_advisory_report import AdvisoryReportTooLarge, internal_advisory_report
 
         principal, _ = request_scope(request)
+        if (request.query_params.get("area") not in {None, "network", "servers"}
+                or (vendor == "microsoft") != server_area(request)):
+            raise HTTPException(422, detail={"code": "INVALID_REPORT_AREA"})
         try:
             return internal_advisory_report(engine, principal, vendor, advisory_id)
         except AdvisoryReportTooLarge as exc:
@@ -1003,12 +1245,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def customer_advisory_response(
         request: Request,
         customer_id: UUID,
-        vendor: Literal["fortinet", "cisco"],
+        vendor: Literal["fortinet", "cisco", "microsoft"],
         advisory_id: str = Query(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
     ) -> Response:
         from fortiwatch.internal_advisory_report import AdvisoryReportTooLarge, internal_advisory_report
 
         principal, _ = request_scope(request)
+        if (request.query_params.get("area") not in {None, "network", "servers"}
+                or (vendor == "microsoft") != server_area(request)):
+            raise HTTPException(422, detail={"code": "INVALID_REPORT_AREA"})
         try:
             result = internal_advisory_report(engine, principal, vendor, advisory_id, customer_id=customer_id)
         except AdvisoryReportTooLarge as exc:
@@ -1026,7 +1271,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         principal, tenant_id = request_scope(request)
         try:
             content = export_findings(engine, principal, tenant_id, match_state, site_id,
-                                      vendor, product, decision, asset_id=asset_id, team_scope=team_scope)
+                                      vendor, product, decision, asset_id=asset_id, team_scope=team_scope,
+                                      servers=server_area(request))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_FINDING_FILTER"}) from exc
         return Response(content=content, media_type="text/csv; charset=utf-8", headers={
@@ -1035,13 +1281,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         })
 
     @app.get("/api/advisories")
-    def advisories(request: Request, limit: int = Query(default=50, ge=1, le=50),
+    def advisories(request: Request, limit: int = Query(default=50, ge=1, le=500),
                    offset: int = Query(default=0, ge=0, le=10000),
                    include_asset_impact: bool = True,
                    site_id: UUID | None = None,
                    sort: str = Query(default="published", pattern="^(published|updated)$"),
                    direction: str = Query(default="desc", pattern="^(asc|desc)$")) -> dict[str, object]:
         principal, tenant_id = request_scope(request)
+        if limit > 50 and (include_asset_impact or not server_area(request)):
+            raise HTTPException(422, detail={"code": "INVALID_ADVISORY_LIMIT"})
         ranked = select(
             AdvisoryRevision.vendor.label("vendor"),
             AdvisoryRevision.vendor_advisory_id.label("advisory_id"),
@@ -1053,12 +1301,14 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 partition_by=(AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id),
                 order_by=advisory_revision_order(),
             ).label("revision_rank"),
-        ).where(AdvisoryRevision.vendor.in_(("fortinet", "cisco"))).subquery()
+        ).where(AdvisoryRevision.vendor.in_(
+            ("microsoft",) if server_area(request) else ("fortinet", "cisco"),
+        )).subquery()
         date_column = ranked.c.published_date if sort == "published" else ranked.c.updated_date
         date_order = date_column.desc() if direction == "desc" else date_column.asc()
         with engine.begin() as connection:
             authorize(connection, principal, tenant_id)
-            rows = connection.execute(select(
+            page = (select(
                 ranked.c.vendor, ranked.c.advisory_id, ranked.c.content_sha256,
                 ranked.c.source_url, ranked.c.imported_at, ranked.c.published_date, ranked.c.updated_date,
                 ((ranked.c.vendor == "cisco") & ~has_product_scope(
@@ -1066,22 +1316,43 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 )).label("product_scope_needs_review"),
             ).where(ranked.c.revision_rank == 1)
                 .order_by(date_order.nulls_last(), ranked.c.vendor, ranked.c.advisory_id)
-                .offset(offset).limit(limit + 1)).mappings().all()
-            items = [dict(row) for row in rows[:limit]]
-            keys = {(item["vendor"], item["advisory_id"], item["content_sha256"]) for item in items}
+                .offset(offset).limit(limit + 1).subquery())
+            # Fetch evidence only for the bounded page. Joining the immutable
+            # revision key avoids expanding hundreds of three-column OR terms.
+            page_date = page.c.published_date if sort == "published" else page.c.updated_date
+            page_order = page_date.desc() if direction == "desc" else page_date.asc()
+            rows = connection.execute(
+                select(page, AdvisoryRevision.raw_evidence)
+                .join(AdvisoryRevision, (AdvisoryRevision.vendor == page.c.vendor)
+                      & (AdvisoryRevision.vendor_advisory_id == page.c.advisory_id)
+                      & (AdvisoryRevision.content_sha256 == page.c.content_sha256))
+                .order_by(page_order.nulls_last(), page.c.vendor, page.c.advisory_id)
+            ).mappings().all()
+            items = [{key: row[key] for key in page.c.keys()} for row in rows[:limit]]
             summaries: dict[tuple[str, str, str], dict[str, object]] = {}
-            if keys:
-                source_rows = connection.execute(select(
-                    AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id,
-                    AdvisoryRevision.content_sha256,
-                    AdvisoryRevision.source_url, AdvisoryRevision.raw_evidence,
-                ).where(
-                    tuple_(AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id,
-                           AdvisoryRevision.content_sha256).in_(keys),
-                )).mappings()
-                for source in source_rows:
-                    key = (source["vendor"], source["vendor_advisory_id"], source["content_sha256"])
+            if items:
+                for source in rows[:limit]:
+                    key = (source["vendor"], source["advisory_id"], source["content_sha256"])
                     try:
+                        if source["vendor"] == "microsoft":
+                            from fortiwatch.msrc import month_order
+                            from fortiwatch.windows import PRODUCTS, advisory_rating
+
+                            doc = json.loads(source["raw_evidence"])
+                            year, month = month_order(doc["month"])
+                            products_ms = doc["products"]
+                            severity_ms, score_ms = advisory_rating(doc)
+                            summaries[key] = {
+                                "title": doc["title"], "cves": [key[1]], "kev_cves": [key[1]],
+                                "affected_products": [PRODUCTS[p] for p in products_ms
+                                                      if products_ms[p]["statuses"] == ["Known Affected"]],
+                                "advisory_severity": severity_ms,
+                                "advisory_cvss_base_score": score_ms,
+                                "product_scope_needs_review": bool(doc.get("ambiguous_months")),
+                                "vendor_summary": f"MSRC {year:04d}-{month:02d} · "
+                                                  + ", ".join(doc["components"]),
+                            }
+                            continue
                         if source["vendor"] == "cisco":
                             metadata = cisco_finding_metadata(source["raw_evidence"], key[1])
                             products, severity, score = cisco_catalog_ratings(metadata)
@@ -1116,7 +1387,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             "title": parsed["title"], "cves": cves,
                             "fortinet_affected_ranges": affected_ranges_by_vulnerability(entries),
                             "source_descriptions": reference_descriptions(
-                                entries, source["vendor_advisory_id"]),
+                                entries, source["advisory_id"]),
                             "csaf_note_summary": csaf_note_summary(entries),
                             "affected_products": affected_product_names(source["raw_evidence"], entries),
                             "advisory_severity": severity,
@@ -1183,7 +1454,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         for vendor in sorted({item["vendor"] for item in items}):
             vendor_items = [item for item in items if item["vendor"] == vendor]
             impact_result = finding_overview(
-                engine, principal, tenant_id, site_id=site_id, vendor=vendor,
+                engine, principal, tenant_id, site_id=site_id, vendor=vendor, servers=server_area(request),
                 include_unresolved=True, limit=50,
                 advisory_ids=frozenset(cast(str, item["advisory_id"]) for item in vendor_items),
             )
@@ -1220,6 +1491,18 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 (vendor, advisory_id, revision_sha256),
             }).get((vendor, advisory_id, revision_sha256))
             raw = result.pop("raw_evidence")
+            if vendor == "microsoft":
+                from fortiwatch.windows import advisory_facts as windows_facts
+
+                doc = json.loads(raw)
+                result["windows"] = doc
+                result["title"] = doc["title"]
+                result["cves"] = [advisory_id]
+                result["source_format"] = "CVRF"
+                result["advisory_facts"] = windows_facts(doc)
+                result["cisa_kev"] = advisory_kev(connection, raw, verified_cves=[advisory_id])
+                result["first_epss"] = advisory_epss(connection, result["cisa_kev"]["cves"])
+                return result
             cvrf = None
             if vendor == "fortinet" and result["source_url"].startswith(CVRF_URL_PREFIX):
                 try:
@@ -1313,7 +1596,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                                    include_retired=include_retired,
                                    team_scope=team_scope, external_id=external_id,
                                    site_ids=tuple(site_ids or ()), vendors=tuple(vendors or ()),
-                                   software=_software_pairs(software), include_assessment=include_assessment)
+                                   software=_software_pairs(software), include_assessment=include_assessment,
+                                   servers=server_area(request))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_ASSET_FILTER"}) from exc
 
@@ -1425,6 +1709,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/customers/capabilities")
     def customer_capabilities(request: Request) -> dict[str, bool]:
         principal, _ = request_scope(request)
+        if principal.feature_permissions is not None and "customers_write" in principal.feature_permissions:
+            principal = replace(principal, required_feature_permissions=("customers_write",))
         return {"can_create": can_create_customer(engine, principal)}
 
     @app.post("/api/customers", status_code=201)
@@ -1737,7 +2023,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         profiles = verified_profile_labels(connection, directory, unknown) if directory is not None else {}
         for item in items:
             identity = cast(UUID, item["actor_id"])
-            item["actor_label"] = local_labels.get(identity) or profiles.get(identity)
+            item["actor_label"] = ("External contact" if item.get("action") in {
+                "NOTIFICATION_CONTACT_VERIFIED", "NOTIFICATION_CONTACT_UNSUBSCRIBED"
+            } else local_labels.get(identity) or profiles.get(identity))
         return {identity: local_labels.get(identity) or profiles.get(identity) for identity in principals}
 
     @app.get("/api/audit")
@@ -1840,6 +2128,19 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/assets/import/capabilities")
     def csv_import_capabilities(request: Request) -> dict[str, bool]:
         principal, tenant_id = request_scope(request)
+        if principal.feature_permissions is not None:
+            if "devices_write" not in principal.feature_permissions:
+                return {"single_customer": False, "directory": False}
+            single = replace(principal, required_feature_permissions=("devices_write",))
+            directory_allowed = {"devices_write", "customers_write"} <= principal.feature_permissions
+            with engine.begin() as connection:
+                authorize(connection, single, tenant_id, write=True)
+                if directory_allowed:
+                    directory_principal = replace(
+                        principal, required_feature_permissions=("devices_write", "customers_write"),
+                    )
+                    require_directory_import(connection, directory_principal, pilot_import=False)
+            return {"single_customer": True, "directory": directory_allowed}
         # request_scope already verifies the Entra session. Only local accounts
         # need the additional local authentication-mode write gate.
         if (isinstance(settings, ProductionApiSettings) and isinstance(settings.oidc, LocalAuthSettings)
@@ -1999,13 +2300,58 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             and isinstance(settings.oidc, OidcSettings) and settings.oidc.viewer_id == principal.id
             else None
         )
-        return my_work(engine, principal, limit, offset, fixed_workspace=fixed_workspace)
+        return my_work(engine, principal, limit, offset, fixed_workspace=fixed_workspace,
+                       servers=server_area(request))
 
-    def assignment_directory() -> UUID | None:
+    @app.get("/api/server-updates")
+    def windows_update_groups(
+        request: Request,
+        limit: int = Query(default=25, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=100_000),
+        team_scope: str | None = Query(default=None, max_length=120),
+        search: str = Query(default="", max_length=253),
+        asset_id: UUID | None = None,
+        kb: str | None = Query(default=None, pattern=r"^(?:KB[0-9]{7}|unverified)$"),
+        fixed_build: str | None = Query(default=None, pattern=r"^[0-9]{1,6}\.[0-9]{1,7}$"),
+    ) -> dict[str, object]:
+        from fortiwatch.server_updates import server_updates
+
+        principal, tenant_id = request_scope(request)
+        if not server_area(request):
+            raise HTTPException(status_code=404, detail={"code": "SERVER_AREA_REQUIRED"})
+        detail = asset_id is not None
+        selected_workspace = request.query_params.get("workspace_id")
+        if (detail != (kb is not None) or detail and not selected_workspace
+            or ((fixed_build is not None) != (kb not in (None, "unverified")))):
+            raise HTTPException(status_code=422, detail={"code": "INVALID_UPDATE_GROUP"})
+        fixed = (
+            tenant_id if selected_workspace or isinstance(settings, ProductionApiSettings)
+            and isinstance(settings.oidc, OidcSettings) and settings.oidc.viewer_id == principal.id
+            else None
+        )
         try:
-            return entra.read().pinned_tenant_id
+            return server_updates(
+                engine, principal, limit, offset, search=search, team=team_scope, fixed_workspace=fixed,
+                asset_id=asset_id,
+                selected=(("" if kb == "unverified" else kb), fixed_build or "") if kb else None,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={"code": "INVALID_UPDATE_GROUP"}) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail={"code": "UPDATE_GROUP_NOT_FOUND"}) from exc
+
+    def assignment_directory() -> dict[str, UUID | None]:
+        try:
+            state = entra.read()
+            return {"directory": state.pinned_tenant_id, "registration": state.activation_id}
         except EntraSettingsError:
-            return None
+            return {"directory": None, "registration": None}
+
+    from fortiwatch.assignment_notifications import install_routes as install_assignment_notice_routes
+
+    install_assignment_notice_routes(app, engine, request_scope,
+                                     settings.oidc if isinstance(settings, ProductionApiSettings) else None,
+                                     assignment_directory)
 
     @app.post("/api/findings/assignment/batch")
     def assign_findings(request: Request, body: AssignmentBatchRequest) -> dict[str, object]:
@@ -2015,7 +2361,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             items = change_assignment_batch(
                 engine, auth, principal, tenant_id, body.vendor, body.advisory_id, body.assignee_id,
                 [AssignmentTarget(item.asset_id, item.expected_assignee_id, item.expected_revision)
-                 for item in body.items], directory=assignment_directory(),
+                 for item in body.items], **assignment_directory(),
             )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail={"code": "FINDING_NOT_FOUND"}) from exc
@@ -2032,7 +2378,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         auth = settings.oidc if isinstance(settings, ProductionApiSettings) else None
         try:
             return assignment_details(engine, auth, principal, tenant_id, (asset_id, vendor, advisory_id),
-                                      directory=assignment_directory())
+                                      **assignment_directory())
         except LookupError as exc:
             raise HTTPException(status_code=404, detail={"code": "FINDING_NOT_FOUND"}) from exc
 
@@ -2043,8 +2389,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         auth = settings.oidc if isinstance(settings, ProductionApiSettings) else None
         try:
             return change_assignment(
-                engine, auth, principal, tenant_id, (asset_id, vendor, advisory_id),
-                body.assignee_id, body.expected_assignee_id, body.expected_revision, directory=assignment_directory(),
+                engine,
+                auth,
+                principal,
+                tenant_id,
+                (asset_id, vendor, advisory_id),
+                body.assignee_id,
+                body.expected_assignee_id,
+                body.expected_revision,
+                **assignment_directory(),
             )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail={"code": "FINDING_NOT_FOUND"}) from exc

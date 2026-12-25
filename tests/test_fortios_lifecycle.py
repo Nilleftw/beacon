@@ -77,3 +77,18 @@ def test_remaining_inventory_families_require_model_or_sku_not_a_guess():
         row = fortios_lifecycle("fortinet", family, model)
         assert row["state"] == "sku_needed" and "end_of_support" not in row
     assert "end_of_support" not in fortios_lifecycle("fortinet", "FortiSwitch", "FortiAP 231F")
+
+
+def test_lan_installed_branch_evidence_is_separate_from_model_scope(monkeypatch):
+    monkeypatch.setattr("fortiwatch.fortios_lifecycle.reference", lambda: {
+        "hardware": {}, "software": {"FortiSwitchOS": {"7.4": "2029-01-01"},
+                                      "FortiAP": {"7.4": "2028-01-01"}},
+    })
+    for family in ("FortiSwitch", "FortiSwitchOS"):
+        row = fortios_lifecycle("fortinet", family, "FS-999F", installed="v7.4.99-build0007")
+        assert row["firmware_end_of_support"] == "2029-01-01"
+        assert "end_of_support" not in row
+    assert fortios_lifecycle("fortinet", "FortiAP", "FAP-999F", installed="7.4.99.0007")[
+        "firmware_end_of_support"] == "2028-01-01"
+    assert "firmware_end_of_support" not in fortios_lifecycle(
+        "fortinet", "FortiAP-W2", "FAP-999F", installed="7.4.99.0007")

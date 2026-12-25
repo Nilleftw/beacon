@@ -80,7 +80,7 @@ def change_customer_teams(
     if not 1 <= len(customers) <= 25 or len(set(customer[0] for customer in customers)) != len(customers):
         raise ValueError("INVALID_CUSTOMER_SELECTION")
     with engine.begin() as conn:
-        role = conn.scalar(select(global_role(principal.id, principal.entra_session_hash)))
+        role = directory_role(conn, principal, lock=True)
         lock_team_assignment(conn, team)
         for tenant_id, expected in sorted(customers, key=lambda customer: customer[0]):
             scope = authorize(conn, principal, tenant_id, write=True)
@@ -104,7 +104,13 @@ def directory_role(connection: Connection, principal: TrustedPrincipal, *, lock:
         connection.scalar(select(ManagedLocalAccount.principal_id).where(
             ManagedLocalAccount.principal_id == principal.id,
         ).with_for_update(read=True))
-    return connection.scalar(select(global_role(principal.id, principal.entra_session_hash)))
+    role = connection.scalar(select(global_role(principal.id, principal.entra_session_hash)))
+    if role == "viewer" and "customers_write" in principal.required_feature_permissions:
+        from fortiwatch.feature_permissions import account_features
+        access = account_features(connection, principal.id)
+        if access is not None and set(principal.required_feature_permissions) <= access.permissions:
+            return "analyst"
+    return role
 
 
 def _can_create_customer(connection: Connection, principal: TrustedPrincipal, *, lock: bool = False) -> bool:

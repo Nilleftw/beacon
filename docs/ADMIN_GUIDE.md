@@ -2,7 +2,8 @@
 
 This guide is for the person configuring an installation. For installation,
 updates and backups, use the [Docker Compose guide](COMPOSE.md). For daily
-technician work, open **Help** in Beacon (English or Swedish).
+technician work, open **Help** in Beacon. The active workspace guide opens
+first. General, Network & Security and Servers are available in English and Swedish.
 
 These instructions describe the current source revision. Check the
 [deployment compatibility notes](COMPOSE.md#prebuilt-docker-install)
@@ -24,9 +25,13 @@ interface are not proof that the corresponding service is installed.
    match your inventory. Each source row shows its last completed run and last successful sync or lookup when available. See [supported sources](SOURCES.md) and
    [catalog coverage](fortios-release-catalog.md).
 4. Create teams under **Settings → Teams**. In **Settings → Users & roles**, open a user's row menu and choose **Assign team**. Microsoft identities appear after their first verified sign-in; their application roles remain managed in Entra ID. Choose **Unassigned** to remove membership. In **Teams**, select the user count to see members.
+   To create a local account, use **Create account** and choose the existing one-time password or [Invite by email](account-invitations.md) when SMTP is configured.
    Assign customer responsibility as needed. Devices inherit customer responsibility unless manually overridden. Team membership is responsibility metadata; teams are work filters, not permissions.
 
 ## 2. Add customers and devices
+
+For the Servers work area, see the [Windows Server guide](WINDOWS_SERVER.md) for source setup,
+CSV fields, supported builds and assessment limits.
 
 Create a customer from **Customers → New customer**, then create a site in
 its customer detail page. Devices can be added from that site's Devices view.
@@ -125,7 +130,16 @@ password. Beacon does not let an Operator set another user’s password or
 read their reset link. An Operator who controls the SMTP relay is trusted
 with mail delivery; use a host-managed recovery relay if this trust is inappropriate.
 See [password recovery setup](COMPOSE.md#optional-local-account-recovery).
-Reports are not automatically emailed by enabling the SMTP test worker.
+Reports are not automatically emailed by enabling the SMTP test worker. The [advisory reports guide](REPORTS.md) explains the internal and customer-facing previews and Excel export.
+
+Optional [vulnerability notifications](vulnerability-notifications.md) are disabled by default.
+Configure them per customer under Settings → Notifications. Separate external contacts can confirm
+consent without a Beacon account and unsubscribe without signing in.
+Personal preferences in **Account → Advisory notifications** subscribe to newly
+published advisories with confirmed matches; these are distinct from customer
+priority alerts. See the [notification guide](vulnerability-notifications.md#personal-advisory-subscriptions)
+for verified-email requirements, eligible local and managed Microsoft account types,
+and the explicit Beacon offboarding step required for Microsoft advisory mail.
 
 ## 5. Operate and maintain the installation
 
@@ -149,8 +163,13 @@ They may be stale until the next successful check. If access is denied or
 your session expires, Beacon clears the counts instead.
 
 Use **Settings → System status** to check background jobs and
-**Settings → Audit log** for recorded actions. Keep the installation backed up,
-review the [network requirements](NETWORK.md) and verify the exact release
+**Settings → Audit log** for recorded actions. On a matching prebuilt stack,
+Operators can use [Settings → Maintenance](OPERATIONS.md#online-application-backup)
+while users continue working. Choose Full Beacon or Database only, store the
+passphrase separately and download once within ten minutes. Rehearse recovery
+offline in a new project and review credentials before cutover.
+
+Review the [network requirements](NETWORK.md) and verify the exact release
 before using customer data. Follow [safe updates](COMPOSE.md#upgrades-and-backups).
 
 If a vendor, product or workflow is missing, see [Contributing](../CONTRIBUTING.md#request-or-add-a-feature).

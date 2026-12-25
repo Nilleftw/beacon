@@ -36,7 +36,9 @@ for(const width of [1512,390,320])test('navigation cards use their full hit area
  await fixture(page);
  await page.goto('/#/settings');
  const settings=page.locator('.settings-directory li');
- await expect(settings).toHaveCount(8);
+ await expect(settings).toHaveCount(10);
+ await expect(settings.getByRole('link',{name:/Notifications/})).toHaveAttribute('href','#/settings/notifications');
+ await expect(settings.getByRole('link',{name:/Maintenance/})).toHaveAttribute('href','#/settings/maintenance');
  await expect(settings.getByRole('link',{name:/Region settings/})).toHaveAttribute('href','#/settings/region');
  for(const tile of await settings.all()){
   const link=tile.getByRole('link');

@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from fortiwatch.account_invitations import deliver_invitation_one
 from fortiwatch.local_recovery import _validate_origin
 from fortiwatch.local_recovery_mail import (
     deliver_account_security_notice_one,
@@ -26,6 +27,8 @@ from tools.smtp_delivery import _deadline
 
 CONFIG = Path("/run/fortiwatch/recovery-config/service.json")
 MAIL_FUNCS = (
+    "public.claim_account_invitation(text)",
+    "public.finish_account_invitation(uuid,text,text)",
     "public.claim_account_security_notice()",
     "public.claim_local_reset_mail(text)",
     "public.finish_local_reset_mail(uuid,text,text)",
@@ -41,9 +44,10 @@ MAIL_FUNCS = (
     "public.signal_bootstrap_recovery_worker(text)",
 )
 CLEANUP_FUNC = "public.prune_local_recovery()"
-CLEANUP_FUNCS = (CLEANUP_FUNC, "public.prune_local_recovery_intake()",
+CLEANUP_FUNCS = (CLEANUP_FUNC, "public.prune_account_invitations()", "public.prune_local_recovery_intake()",
                  "public.cleanup_bootstrap_recovery()", "public.prune_bootstrap_reset_mail()",
-                 "public.prune_account_security_notices()")
+                 "public.prune_account_security_notices()", "public.prune_assignment_notices()",
+                 "public.prune_expired_auth_sessions()")
 
 
 def _read_credential(key: str) -> str:
@@ -147,7 +151,9 @@ def main() -> int:
                         )
                     with _deadline(30):
                         notice = deliver_account_security_notice_one(engine, settings=settings)
-                    outcomes = (verification, reset, boot_verify, boot_reset, notice)
+                    with _deadline(30):
+                        invite = deliver_invitation_one(engine, settings=settings, configured_origin=origin)
+                    outcomes = (verification, reset, boot_verify, boot_reset, notice, invite)
                     if all(status is None for status in outcomes):
                         time.sleep(2)
         finally:

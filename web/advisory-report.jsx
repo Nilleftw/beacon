@@ -1,19 +1,21 @@
-import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
-import {Button,InlineLoading,InlineNotification,MenuButton,MenuItem,Modal,Stack,TextArea} from '@carbon/react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {Button,InlineLoading,InlineNotification,MenuButton,MenuItem,Modal,Stack} from '@carbon/react';
 import {Download} from '@carbon/react/icons';
 import {buildAdvisoryWorkbook} from './advisory-workbook.mjs';
 import {CustomerInformation} from './customer-advisory.jsx';
 import {api} from './live-api.mjs';
 import {TableExport} from './table-export.jsx';
+import {ReportEmailPreview} from './report-email-preview.jsx';
 import {formatAdvisoryEmail,copyAdvisoryEmail} from './advisory-email.mjs';
 
 const workbookMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const reportPath=advisory=>'/api/internal-advisory-report?'+new URLSearchParams({
  vendor:advisory.vendorKey,advisory_id:advisory.key,
+ ...(advisory.vendorKey==='microsoft'?{area:'servers'}:{}),
 });
 
 function ReportPreview({advisory,onClose,launcher}){
- const id=useId(), text=useRef(null);
+ const [selectRequest,setSelectRequest]=useState(0);
  const [report,setReport]=useState(null), [error,setError]=useState('');
  const [feedback,setFeedback]=useState(null), [attempt,setAttempt]=useState(0);
  const path=reportPath(advisory);
@@ -36,7 +38,7 @@ function ReportPreview({advisory,onClose,launcher}){
   return()=>controller.abort();
  },[path,attempt]);
  function retry(){
-  setError('');setReport(null);setAttempt(value=>value+1);
+  setError('');setReport(null);setFeedback(null);setSelectRequest(0);setAttempt(value=>value+1);
  }
  async function copy(){
   if(!report)return;
@@ -44,7 +46,7 @@ function ReportPreview({advisory,onClose,launcher}){
    const type=await copyAdvisoryEmail(email);
    setFeedback({kind:'success',message:type==='html'?'Formatted email summary copied.':'Email summary copied as plain text.'});
   }catch{
-   text.current?.focus();text.current?.select();
+   setSelectRequest(value=>value+1);
    setFeedback({kind:'info',message:'Copy the selected summary manually.'});
   }
  }
@@ -68,17 +70,17 @@ function ReportPreview({advisory,onClose,launcher}){
   secondaryButtonText="Close" onRequestClose={onClose} onRequestSubmit={copy}
   launcherButtonRef={launcher}>
   <Stack gap={5}>
-   <p>Includes all customers you are authorized to report on. Team selection and table filters do not apply. Nothing is sent automatically.</p>
+   <p>Includes all customers you are authorized to report on within the {advisory.vendorKey==='microsoft'?'Servers':'Network & Security'} area. Team selection and table filters do not apply. The report and Excel file are for internal use only. Check recipients before sharing. Nothing is sent automatically.</p>
    {!report&&!error&&<InlineLoading description="Preparing the report…"/>}
    {error&&<Stack gap={3}>
     <InlineNotification kind="error" lowContrast hideCloseButton title={error}/>
     {!error.startsWith('You do not')&&!error.includes('too large')&&<div><Button size="sm" kind="ghost" onClick={retry}>Try again</Button></div>}
    </Stack>}
-   {report&&<>
-    <TextArea ref={text} id={id} labelText="Email summary" readOnly rows={8} value={email.plain}/>
-    <div><Button size="sm" kind="ghost" renderIcon={Download} onClick={download}>Download Excel</Button></div>
-   </>}
    {feedback&&<InlineNotification kind={feedback.kind} lowContrast hideCloseButton title={feedback.message}/>}
+   {report&&<>
+    <div><Button size="sm" kind="ghost" renderIcon={Download} onClick={download}>Download Excel</Button></div>
+    <ReportEmailPreview email={email} selectRequest={selectRequest}/>
+   </>}
   </Stack>
  </Modal>;
 }
@@ -93,7 +95,7 @@ export function AdvisoryReporting({advisory,customers,compact,canReport,exportPr
   setActive(null);
   requestAnimationFrame(()=>launcher.current?.focus());
  }
- const renderMenu=({ref,disabled,open:openExport}={})=><MenuButton ref={node=>{menu.current=node;if(ref)ref.current=node;}} kind="ghost" size={compact?'lg':'md'} menuAlignment={compact?'bottom-start':'bottom-end'} label="Reports & export">
+ const renderMenu=({ref,disabled,open:openExport}={})=><MenuButton ref={node=>{menu.current=node;if(ref)ref.current=node;}} kind="ghost" size={compact?'lg':'md'} menuAlignment={compact?'bottom-start':'bottom-end'} label={canReport?"Reports & export":"Export"}>
    {canReport&&<MenuItem label="Create internal report" onClick={()=>open('internal')}/>}
    {canReport&&<MenuItem label="Customer information" onClick={()=>open('customer')}/>}
    <MenuItem label="Export devices" disabled={!openExport||disabled} onClick={openExport}/>

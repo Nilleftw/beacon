@@ -9,6 +9,7 @@ from sqlalchemy import Connection, text
 from fortiwatch.bootstrap_credential import BootMode, bootstrap_password_hash, initial_password_hash
 from fortiwatch.local_auth import LocalAuthSettings, hash_password, verify_password
 from fortiwatch.local_recovery import RecoveryPasswordReuse, _digest, _token_digest
+from fortiwatch.password_policy import PasswordPolicyError, origin_context, validate_new_password
 from fortiwatch.smtp_delivery import valid_mailbox
 
 
@@ -89,6 +90,13 @@ def redeem_bootstrap_recovery(
     if verify_password(new_password, current) or (initial and verify_password(new_password, initial)):
         if explain_reuse:
             raise RecoveryPasswordReuse
+        return False
+    try:
+        validate_new_password(new_password, username=local.username,
+                              context=origin_context(*local.allowed_origins))
+    except PasswordPolicyError:
+        if explain_reuse:
+            raise
         return False
     return (
         conn.scalar(

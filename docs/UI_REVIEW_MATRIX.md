@@ -111,7 +111,9 @@ Review these current paths:
   [workbook regression](../web/test-advisory-workbook.mjs)
   and PostgreSQL tenant checks above.
 - Advisory details → Reports & export → Customer information. Check
-  explicit customer scope and prepared text or exports; no automatic sending.
+  explicit single-customer scope, aggregate counts without hostnames or internal notes,
+  and both formatted/plain-text previews; no automatic sending. Check Servers work area
+  separately using the documented KB and build evidence. See [Reports](REPORTS.md).
   Do not assume a standalone customer PDF is available.
 - Customers → edit customer → Sites → create, rename, decommission,
   restore and permanently delete an empty site with exact-name confirmation.
@@ -147,7 +149,11 @@ Review these current paths:
 - Settings → Teams, Users & roles, Single sign-on, Sources, SMTP, System status,
   Audit log: check every section, enabled/disabled states, permitted editing,
   read-only presentation, error feedback, password/secret masking and return
-  paths. Check the Help language switch and actual technician workflows using
+  paths. Include Notifications and [Maintenance](../web/tests/browser/maintenance-settings.spec.mjs)
+  with Operator access, unavailable service and one-time download. Check the
+  [assignment bell and history](../web/tests/browser/assignment-notifications.spec.mjs)
+  and [grouped server updates](../web/tests/browser/server-updates.spec.mjs).
+  Check the active workspace default and all three Help guides in both languages using
   the [Help tests](../web/tests/browser/quick-start.spec.mjs).
   Enable integrations only in a disposable synthetic test configuration.
 - Historical [Pilot UX browser review](../web/workspace-ux-review.cjs)

@@ -111,12 +111,13 @@ test('the built Carbon pilot renders the scoped inventory and documented firmwar
  await expect(inventory.getByRole('cell',{name:'Cisco IOS XE',exact:true})).toBeVisible();
  await expect(inventory.getByRole('cell',{name:'FortiManager',exact:true})).toBeVisible();
  const teamPicker=page.locator('#workspace-team');
- await expect(teamPicker).toContainText('All teams');
+ const selectedTeam=name=>teamPicker.getByText(name,{exact:true}).or(teamPicker.getByRole('combobox',{name:'Team: '+name,exact:true}));
+ await expect(selectedTeam('All teams')).toBeVisible();
  const teamColumn=inventory.getByRole('columnheader',{name:/\bTeam\b/});
  await expect(teamColumn).toBeVisible();
  await teamPicker.click();
  await page.getByRole('option',{name:team,exact:true}).click();
- await expect(teamPicker).toContainText(team);
+ await expect(selectedTeam(team)).toBeVisible();
  await expect(inventory.getByText('outside-team.example',{exact:true})).toHaveCount(0);
  await expect(inventory.getByText('team-manager.example',{exact:true})).toBeVisible();
  expect(assetScopes).toContain(team);
@@ -160,7 +161,7 @@ test('the built Carbon pilot renders the scoped inventory and documented firmwar
  await page.reload();
  await firmwareSearch.fill('7.4.9');
  await expect(firmware).toHaveAttribute('aria-selected','true');
- await expect(teamPicker).toContainText(team);
+ await expect(selectedTeam(team)).toBeVisible();
  await expect(source).toBeVisible();
  expect(scriptPaths.every(path=>/^\/assets\/.+\.js$/.test(path))).toBe(true);
  expect(scriptPaths.length).toBeGreaterThan(0);
@@ -466,7 +467,8 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
   await expect(summary.getByRole('link',{name:'Fortinet PSIRT',exact:true})).toHaveAttribute('href','https://fortiguard.fortinet.com/psirt/FG-IR-26-900');
   const expandedX=await advisoryContentX();
   expect(Math.abs(expandedX-closedX),'opening the summary must not move the advisory title').toBeLessThan(0.5);
-  await products.screenshot({path:testInfo.outputPath('advisory-preview-products-'+width+'.png')});
+  // Page capture avoids element screenshot scrolling the table sideways at laptop widths.
+  await page.screenshot({path:testInfo.outputPath('advisory-preview-products-'+width+'.png'),animations:'disabled'});
   await expand.click();
   await expect(products).toHaveCount(0);
   const collapsedX=await advisoryContentX();

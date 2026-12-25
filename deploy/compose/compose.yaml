@@ -45,10 +45,12 @@ services:
       - bootstrap_config:/bootstrap
       - database_config:/configs/db
       - setup_config:/configs/setup
+      - backup_config:/configs/backup
       - web_config:/configs/web
       - evaluator_config:/configs/evaluator
       - source_config:/configs/source
       - smtp_config:/configs/smtp
+      - entra_sync_config:/configs/entra-sync
       - recovery_mail_config:/configs/recovery-mail
       - recovery_cleanup_config:/configs/recovery-cleanup
     command:
@@ -69,13 +71,16 @@ services:
         generated_first_start = False
         master = Path("/bootstrap/installation.json")
         targets = {
-            "setup": ("OWNER_DB_PASSWORD", "APP_DB_PASSWORD", "SOURCE_DB_PASSWORD",
+            "backup": ("BACKUP_DB_PASSWORD", "TENANT_ID", "OPERATOR_ID", "EVALUATOR_ID"),
+            "setup": ("BACKUP_DB_PASSWORD", "OWNER_DB_PASSWORD", "APP_DB_PASSWORD", "SOURCE_DB_PASSWORD",
                       "SMTP_DB_PASSWORD", "RECOVERY_MAIL_DB_PASSWORD", "RECOVERY_CLEANUP_DB_PASSWORD",
+                      "ENTRA_SYNC_DB_PASSWORD",
                       "TENANT_ID", "OPERATOR_ID", "EVALUATOR_ID"),
             "web": ("APP_DB_PASSWORD", "TENANT_ID", "OPERATOR_ID", "OPERATOR_HASH", "SESSION_KEY"),
             "evaluator": ("APP_DB_PASSWORD", "TENANT_ID", "EVALUATOR_ID"),
             "source": ("SOURCE_DB_PASSWORD",),
             "smtp": ("SMTP_DB_PASSWORD",),
+            "entra-sync": ("ENTRA_SYNC_DB_PASSWORD",),
             "recovery-mail": ("RECOVERY_MAIL_DB_PASSWORD",),
             "recovery-cleanup": ("RECOVERY_CLEANUP_DB_PASSWORD",),
         }
@@ -116,6 +121,13 @@ services:
                     input=password + "\n", text=True, capture_output=True,
                 )
                 if result.returncode:
+                    reason = result.stderr.strip().partition(":")[0]
+                    if reason == "PASSWORD_BLOCKED":
+                        sys.exit("Initial Operator password is too common or predictable. Choose a unique password.")
+                    if reason == "PASSWORD_INVALID":
+                        sys.exit("Initial Operator password must be 16–1024 characters and not blank.")
+                    if reason == "PASSWORD_POLICY_UNAVAILABLE":
+                        sys.exit("Password screening is unavailable. Use an intact matching Beacon image.")
                     sys.exit("Could not initialize installation credentials.")
                 values = {}
                 for line in result.stdout.splitlines():
@@ -132,7 +144,7 @@ services:
                 put(master, json.dumps(values), 0o600)
             # Extend legacy installations without rotating any established credential.
             added = False
-            for key in ("FW_CHANGE_KEY", "FW_SMTP_DB_PASSWORD",
+            for key in ("FW_BACKUP_DB_PASSWORD", "FW_CHANGE_KEY", "FW_SMTP_DB_PASSWORD", "FW_ENTRA_SYNC_DB_PASSWORD",
                         "FW_RECOVERY_MAIL_DB_PASSWORD", "FW_RECOVERY_CLEANUP_DB_PASSWORD"):
                 if key not in values:
                     values[key] = secrets.token_urlsafe(48)
@@ -211,6 +223,38 @@ services:
       - setup_config:/run/fortiwatch/config:ro
       - tls:/run/fortiwatch/tls
 
+  backup:
+    <<: *app
+    networks: [database]
+    mem_limit: 896m
+    cpus: 0.75
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    command: [python, -m, tools.online_backup]
+    volumes:
+      - backup_config:/run/fortiwatch/config:ro
+      - backup_socket:/run/fortiwatch/backup
+      - tls:/var/lib/fortiwatch/tls:ro
+      - smtp_settings:/var/lib/fortiwatch/smtp-settings:ro
+      - entra_settings:/var/lib/fortiwatch/entra-settings:ro
+      - entra_graph_settings:/var/lib/fortiwatch/entra-graph-settings:ro
+      - checker_control:/var/lib/fortiwatch/checker-control:ro
+      - checker_credentials:/var/lib/fortiwatch/checker-credentials:ro
+
+  recover:
+    <<: *app
+    profiles: [host-admin]
+    user: "0:0"
+    restart: "no"
+    logging:
+      driver: "none"
+    networks: [database]
+    command: [python, -m, tools.recover_online]
+    volumes:
+      - bootstrap_config:/bootstrap
+      - recovery_review:/review
+
   web:
     <<: *app
     networks: [database, ingress]
@@ -220,7 +264,15 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_MSRC_SYNC_AVAILABLE: "${BEACON_MSRC_SYNC_AVAILABLE:-1}"
+      BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS: "${BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS:-7}"
+      BEACON_MSRC_MAX_AGE_DAYS: "${BEACON_MSRC_MAX_AGE_DAYS:-7}"
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
       FW_ENTRA_SETTINGS_DIR: /var/lib/fortiwatch/entra-settings
+      FW_ENTRA_GRAPH_SETTINGS_DIR: /var/lib/fortiwatch/entra-graph-settings
+      BEACON_ENTRA_SYNC_AVAILABLE: "1"
+      FW_MAINTENANCE_STATUS_DIR: /var/lib/fortiwatch/maintenance
+      FW_MAINTENANCE_REQUEST_DIR: /var/lib/fortiwatch/maintenance-requests
       FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
       FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
       FW_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${FW_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
@@ -228,7 +280,6 @@ services:
       FW_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${FW_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-19444}}}}}}
       FW_KEV_SYNC_DIR: /var/lib/fortiwatch/kev-sync
       FW_FORTINET_HISTORY_ENABLED: "${BEACON_FORTINET_HISTORY_ENABLED:-${FW_FORTINET_HISTORY_ENABLED:-1}}"
-      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
       FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
       FW_CISCO_CHECKER_DIR: /var/lib/fortiwatch/checker-control
       FW_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/fortiwatch/checker-credentials
@@ -244,12 +295,16 @@ services:
       - "${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-19444}}:8443"
     volumes:
       - entra_settings:/var/lib/fortiwatch/entra-settings
+      - entra_graph_settings:/var/lib/fortiwatch/entra-graph-settings
+      - maintenance_state:/var/lib/fortiwatch/maintenance:ro
+      - maintenance_requests:/var/lib/fortiwatch/maintenance-requests
       - smtp_settings:/var/lib/fortiwatch/smtp-settings
       - smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat:ro
       - kev_sync:/var/lib/fortiwatch/kev-sync
       - checker_control:/var/lib/fortiwatch/checker-control
       - checker_credentials:/var/lib/fortiwatch/checker-credentials
       - web_config:/run/fortiwatch/config:ro
+      - backup_socket:/run/fortiwatch/backup:ro
       - tls:/run/fortiwatch/tls:ro
       - checker_cache:/var/lib/fortiwatch/checker:ro
       - fortios_catalog:/var/lib/fortiwatch/fortios:ro
@@ -341,6 +396,13 @@ services:
       - source_archive:/var/lib/fortiwatch/sources
       - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco
 
+  msrc:
+    <<: *source
+    command: [msrc]
+
+    environment:
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
+
   kev:
     <<: *source
     command: [kev]
@@ -404,6 +466,21 @@ services:
         bind:
           create_host_path: false
 
+  entra-sync:
+    <<: *app
+    # Idle until the Operator configures Microsoft Graph in the GUI.
+    restart: "on-failure:5"
+    networks: [database, egress]
+    entrypoint: [python, -m, tools.entra_sync]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      FW_ENTRA_GRAPH_SETTINGS_DIR: /var/lib/fortiwatch/entra-graph-settings
+    volumes:
+      - entra_sync_config:/run/fortiwatch/entra-sync-config:ro
+      - entra_graph_settings:/var/lib/fortiwatch/entra-graph-settings:ro
+
   smtp:
     <<: *app
     restart: "on-failure:5"
@@ -415,6 +492,7 @@ services:
         condition: service_completed_successfully
     environment:
       FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
+      FW_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${FW_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-19444}}}}}}
       FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
       FW_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${FW_SMTP_ENABLED:-0}}
       FW_SMTP_HOST: ${BEACON_SMTP_HOST:-${FW_SMTP_HOST:-}}
@@ -450,10 +528,17 @@ networks:
   egress:
 
 volumes:
+  recovery_review:
+  backup_socket:
+  backup_config:
+  maintenance_state:
+  maintenance_requests:
   entra_settings:
   smtp_settings:
   smtp_heartbeat:
   smtp_config:
+  entra_sync_config:
+  entra_graph_settings:
   recovery_mail_config:
   recovery_cleanup_config:
   kev_sync:

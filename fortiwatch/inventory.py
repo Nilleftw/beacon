@@ -49,6 +49,9 @@ class TrustedPrincipal:
     id: UUID
     device_permission: str | None = None
     entra_session_hash: str | None = None
+    feature_permissions: frozenset[str] | None = None
+    restricted_features: bool = False
+    required_feature_permissions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,13 @@ def authorize(
         Tenant.id == tenant_id, Tenant.pilot_imported_by == principal.id,
     )) is not None:
         role = "analyst"
+    if principal.required_feature_permissions:
+        from fortiwatch.feature_permissions import account_features
+        access = account_features(connection, principal.id)
+        if access is None or not set(principal.required_feature_permissions) <= access.permissions:
+            raise PermissionError("feature grant changed")
+        if write and role == "viewer":
+            role = "analyst"
     if (write and role == "viewer" and principal.device_permission is not None
             and principal.device_permission in managed_device_permissions(connection, principal.id)):
         role = "analyst"
@@ -673,7 +683,7 @@ def list_asset_page(
     include_retired: bool = False, team_scope: str | None = None, external_id: str | None = None,
     site_ids: tuple[UUID, ...] = (), vendors: tuple[str, ...] = (),
     software: tuple[tuple[str, str], ...] = (),
-    include_assessment: bool = True,
+    include_assessment: bool = True, servers: bool = False,
 ) -> dict[str, object]:
     if include_retired and retired:
         raise ValueError("conflicting inventory lifecycle filters")
@@ -697,7 +707,8 @@ def list_asset_page(
         state_filter = () if include_retired else (
             Asset.retired_at.is_not(None) if retired else Asset.retired_at.is_(None),
         )
-        team_conditions = team_scope_conditions(team_scope, scope.tenant_id)
+        team_conditions = (*team_scope_conditions(team_scope, scope.tenant_id),
+                           (func.lower(Asset.vendor) == "microsoft") == servers)
         query = (
             select(
                 Asset.id, Asset.tenant_id, Asset.site_id, Asset.hostname, Asset.vendor,
@@ -766,12 +777,16 @@ def list_asset_page(
             _outside_current_product_scope,
         )
         from fortiwatch.matching import NO_FORTIOS_STATUS_REASON
+        from fortiwatch.msrc import evidence_context
         from fortiwatch.workflow_status import (
             COMPLETED_DECISIONS,
             current_workflow_state,
             latest_workflow_for_assets,
         )
 
+        windows = evidence_context(connection, any(
+            str(asset["vendor"]).lower() == "microsoft" for asset in assets
+        ))
         by_id = {asset["id"]: asset for asset in assets}
         for asset in assets:
             asset["assessment"] = {"affected": 0, "unknown": 0, "pending_recheck": 0}
@@ -804,9 +819,13 @@ def list_asset_page(
             asset = by_id[row["asset_id"]]
             assessment = asset["assessment"]
             fingerprint = _assessment_fingerprint(
-                asset, row["vendor_advisory_id"], row["latest_revision_sha256"], reason=row["reason"],
+                asset, row["vendor_advisory_id"], row["latest_revision_sha256"],
+                reason=row["reason"], windows=windows,
             )
-            if row["source_stale"] or row["latest_asset_fingerprint"] != fingerprint:
+            if (row["source_stale"] or row["latest_asset_fingerprint"] != fingerprint
+                or str(asset["vendor"]).lower() == "microsoft"
+                   and (windows.source_stale(row["vendor_advisory_id"])
+                    or windows.observation_stale(asset["last_verified_at"]))):
                 assessment["pending_recheck"] += row["count"]
             elif row["match_state"] == "AFFECTED":
                 assessment["affected"] += row["count"]
@@ -825,7 +844,7 @@ def list_asset_page(
                 assessment["unassessed"] = unassessed
         affected_rows = list(connection.execute(select(
             Finding.asset_id, Finding.vendor, Finding.vendor_advisory_id,
-            Finding.latest_revision_sha256, Finding.latest_asset_fingerprint,
+            Finding.latest_revision_sha256, Finding.latest_asset_fingerprint, Finding.reason,
             (Finding.latest_revision_sha256 != _latest_revision_hash()).label("source_stale"),
         ).where(
             Finding.tenant_id == scope.tenant_id,
@@ -838,8 +857,11 @@ def list_asset_page(
             asset = by_id[row["asset_id"]]
             fingerprint = _assessment_fingerprint(
                 asset, row["vendor_advisory_id"], row["latest_revision_sha256"],
+                reason=row["reason"], windows=windows,
             )
-            if row["source_stale"] or row["latest_asset_fingerprint"] != fingerprint:
+            if (row["source_stale"] or row["latest_asset_fingerprint"] != fingerprint
+                or row["vendor"] == "microsoft" and (windows.source_stale(row["vendor_advisory_id"])
+                    or windows.observation_stale(asset["last_verified_at"]))):
                 continue
             key = (cast(UUID, row["asset_id"]), cast(str, row["vendor"]),
                    cast(str, row["vendor_advisory_id"]))

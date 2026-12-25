@@ -19,7 +19,8 @@ below are for deployments that configure the database and application directly.
    (fixed UUIDs). Keep this configuration in a secret store, not source or
    shell history.
 3. Generate the hash interactively with
-   `.venv/bin/python -m tools.hash_local_password` (at least 16 characters).
+   `.venv/bin/python -m tools.hash_local_password --username operator` (at least 16 characters).
+   Replace `operator` with the actual configured account name if different.
    A PostgreSQL administrator must grant the configured principal access to
    the intended workspace in `principal_grants`. The client cannot choose a
    different workspace to grant itself access.
@@ -57,7 +58,8 @@ deadline on every authenticated request. The session and CSRF cookies last at
 most the absolute lifetime. Having cookies alone does not grant access.
 `BEACON_LOCAL_SESSION_MINUTES` remains an optional absolute limit for new
 logins (15–480 whole minutes, default 480). An explicit shorter value still
-wins. Entra sessions and OAuth state keep their existing lifetimes.
+wins. Managed Entra sessions with a renewal credential use this same bound;
+legacy host-managed Entra, old sessions, and OAuth state keep their existing lifetimes.
 
 The Carbon web app reports trusted pointer presses, non-repeating key presses
 and wheel input while visible, at most once every five seconds per tab.
@@ -137,8 +139,8 @@ precedence and the browser setup is read-only.
    no recognized role are denied, even if they belong to the directory.
    Existing GUI-managed Entra installations must configure these roles before
    upgrading; local sign-in stays available. Session roles are not permanent
-   database grants and are refreshed on the next Microsoft sign-in (sessions
-   expire after 30 minutes). `Beacon.Operator` has the same application
+   database grants; managed sign-in renews them from freshly verified Microsoft
+   ID tokens during active use, with a hard maximum role age of 30 minutes. `Beacon.Operator` has the same application
    administration rights as a local Operator, including local user management
    and SSO configuration. Password changes and recovery for Microsoft identities
    remain in Microsoft. Keep a working local Operator for emergency access.
@@ -152,9 +154,58 @@ precedence and the browser setup is read-only.
    GUI-configured Entra sessions, without ending local sessions. A local
    Operator can disable Microsoft sign-in even if Microsoft is unavailable.
 
+### Managed Microsoft session renewal
+
+The confidential Web application requests `openid profile offline_access` at
+ordinary Microsoft sign-in. `offline_access` is the standard OpenID Connect
+scope that permits renewal without asking the user to enter credentials at each
+30-minute boundary; it does not add Microsoft Graph API permissions. Tenant
+consent and Conditional Access still apply. If consent is refused or Microsoft
+returns no refresh token, use **Sign in without renewal** after a failed renewal
+sign-in or the ordinary fixed session. The legacy host-managed integration is
+unchanged. Existing managed sessions are not extended automatically: sign in
+again to acquire a renewal credential.
+
+Renewable sessions use 30 minutes of accepted user inactivity and the configured
+local maximum lifetime (8 hours by default). At about 20 minutes since the last
+verified ID token, a trusted, visible pointer/key/wheel event requests fresh
+Microsoft authentication evidence. Read-only/background polls never renew. The
+server will not authorize any API request using role evidence older than 30
+minutes, nor beyond the token expiration, idle or absolute deadline. An OAuth
+refresh access token alone is insufficient: Beacon requires a fresh signed ID
+token from the same tenant, application and identity, with continuous subject,
+object ID, timestamps and nonce when present. Role changes rotate local session
+and CSRF cookies; ordinary renewals preserve the current view. An explicit role
+removal ends that identity's sessions; Microsoft interaction/revocation errors
+end the affected session. A transient provider outage does not end otherwise
+valid role evidence early. Once role evidence expires, **Continue session**
+can revalidate only while idle and absolute deadlines are still live; missing
+or invalid evidence never grants access. Microsoft may require interactive
+sign-in under tenant policy, MFA or consent. No refresh is possible after the
+idle or maximum deadline. Settings activation changes revoke sessions immediately.
+
+The refresh credential is stored only as authenticated AES-GCM ciphertext in its
+server-side session row, using a domain-separated HKDF key from the installation
+session secret, bound to the session, tenant, application, identity and activation.
+Refresh requests are single-flight per session, rate-bounded, performed outside
+transaction locks and cannot revive logged-out sessions. Returned replacement
+refresh tokens replace the prior ciphertext; no refresh or access token is sent
+to the browser or logged. The metadata cleanup service erases expired session
+rows in bounded batches. Logout and activation changes delete these rows; never
+copy them into a restored installation. Database dumps can include session rows. The
+[online recovery helper](OPERATIONS.md#recover-on-an-isolated-host) clears
+sessions and uses a new session secret. A cold snapshot can contain both
+sessions and the original secret. Run the [cold restore transaction](OPERATIONS.md#verify-and-recover-into-a-new-project)
+before serving traffic. Protect the backup as authentication material.
+
+References: [Microsoft OIDC scopes](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc),
+[refresh tokens](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens),
+[OIDC Core §12.2](https://openid.net/specs/openid-connect-core-1_0-errata2.html#RefreshTokenResponse),
+[Microsoft session revocation](https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access).
+
 The private `entra_settings` volume holds the write-only credentials and the
-active/draft state. Restrict its backups as credentials. Do not mount it into
-other services or delete it to work around an active tenant pin. Back up
+active/draft state. Restrict its backups as credentials. Keep the prebuilt backup worker’s read-only mount. Do not share it with
+unrelated services or delete the volume to work around an active tenant pin. Back up
 the volume before a change and restore it only while the web service is
 stopped; invalidate prior browser sessions when restoring authentication
 state. Use one web replica with access to the private volume. Configure
@@ -316,13 +367,13 @@ cutover below has been performed.
 
 ### Managed account boundary
 
-Operators cannot reset an existing local account to a password they can use.
-The administrator reset action is intentionally unavailable, including for
-previous clients. An eligible user recovers their own account using a previously
-verified recovery email address; without enrollment and mail delivery, this
-self-service recovery path is not available. The bootstrap Operator emergency
-recovery procedure is separate. A newly created account still receives a
-one-time setup password and must change it at first sign-in.
+An Operator cannot obtain a password or reset link for an existing account
+with a verified recovery email. Without a verified address, the existing audited
+one-time password fallback remains available. The bootstrap Operator emergency
+recovery procedure is separate. New local accounts can receive a
+[secure email invitation](account-invitations.md) or an initial one-time setup
+password. An invitation leaves the account inaccessible until the recipient
+sets a password and verifies the intended mailbox.
 
 Recovery addresses are separate from usernames. An authenticated managed
 local account with its current permanent password can start enrollment.
@@ -416,6 +467,8 @@ cannot replace a verified recovery address. For an account with a verified addre
 without one, this action issues an audited temporary password and revokes existing
 local sessions. The user must change it at the next login. An Operator who sees
 a temporary password can use it, so distribute it securely and only to the owner.
+An outstanding invitation cannot be replaced with a temporary password: resend
+or revoke the invitation using its own controls.
 
 ### Protected bootstrap Operator cutover prerequisite
 
@@ -550,3 +603,127 @@ revokes only that identity's local sessions. Entra sessions and
 configured emergency policy are unchanged. During an Entra outage a
 working SMTP relay and access to the already verified mailbox are still
 necessary to recover the separately migrated local credential.
+
+## Feature permissions for local accounts
+
+The existing Operator, Technician and Viewer presets retain their hierarchy
+and effective privileges. Microsoft Entra application roles and the configured
+bootstrap Operator are unchanged. Teams remain responsibility/display filters,
+not security boundaries. A local account may instead use one or more custom
+roles without a preset. Such a custom-only account has no implicit Viewer
+access. Combining a custom role with Viewer preserves the Viewer baseline;
+combining roles adds permissions, not restrictions. Previously existing custom
+roles retain their legacy implicit Viewer read access on upgrade. This also
+applies to the legacy `edit_devices` permission used by older integrations;
+new roles use `devices_write` instead.
+
+Use Settings → Users & roles → Create role to select Read and Write. Write
+implies Read for that area; firmware and models also require device read for
+installed counts and model uses. Report permissions require advisory read;
+audit requires Settings read. A role change is enforced on the next request,
+including an already signed-in account; transaction-local write checks recheck
+assigned roles. Revocation does not require the user to log out. An open page
+may still show already-loaded content, but new protected requests are denied.
+
+| Feature | Read | Write / additional capability |
+| --- | --- | --- |
+| Overview | Dashboard and supporting advisory summaries | None |
+| Advisories | Advisory list/details, findings, work history and My work | Status, workflow changes and assignment |
+| Customers/sites | Customer/site directory, active counts and related device records | Customer/site create, edit, team assignment, reversible lifecycle |
+| Devices | Inventory, linked site/customer labels, model/firmware lookup | Create, edit, firmware/model observation, team assignment, single-customer import |
+| Firmware | Catalog and installed device counts (includes device read) | Source changes remain Operator-only |
+| Models | Catalog and linked-device use (includes device read) | New model and unlinked-name operations; linked correction/replacement/removal remain Operator-only |
+| Settings | Non-secret source, SMTP and system status, Region preferences | User/role/team administration, source configuration, SMTP/SSO configuration and maintenance operations remain Operator-only |
+| Audit | Audit history (includes Settings read) | None |
+| Reports and export | Explicit additional permission permits advisory report generation/CSV and enables UI report/export controls | No resource mutation |
+| Device decommission/restore | Explicit additional permission also includes device read | Reversible per-device decommission/restore; permanent removal remains Operator-only |
+
+Operational context is shared where a permitted screen needs it: advisory and
+inventory views can retrieve workspace/site/team labels and the minimal directory
+projection without finding impacts; Customers includes its own site-device
+records. Overview can retrieve the same advisory-list/aggregate data it shows.
+No role can prevent a person from copying data they may legitimately read;
+export policy governs Beacon's export/report functions, not copying visible text.
+New restricted role endpoints deny by default until the resource/action policy
+in `fortiwatch/feature_permissions.py` explicitly lists them. Existing preset
+permissions and all tenant/object checks remain in force. Multi-customer import
+requires both device and customer write; mixed device batch actions, privileged
+administration and linked model corrections remain delegated only to the existing
+presets supported by those workflows. Do not assign Operator just to work around
+a missing custom capability; review and implement the specific grant instead.
+
+### Programmatic API access
+
+Operators can grant or revoke the independent **API access** account flag via
+the local account's Actions menu. This is audited and ordinary accounts default
+to off; the configured administrator and existing managed Operators retain
+access on migration. It neither grants feature Read/Write nor changes ordinary
+browser session requests, which remain authenticated and CSRF-protected.
+**No programmatic API credential issuance or token authentication is available
+in this release.** The stored capability is reserved for that future workflow;
+there are no credentials to issue or revoke yet. A future token implementation
+must require this capability as well as each resource/action grant, check
+revocation on every request, and independently test credential lifecycle and
+Entra mapping before activation. Never interpret this flag as permission to
+bypass the browser authentication boundary.
+
+## Local password screening
+
+New local passwords must contain 16–1024 characters. There are no upper/lower
+case, digit, or symbol composition requirements. Beacon checks each complete
+candidate against a bundled offline blocklist, including common previously
+exposed passwords. Case folding is used only for screening; the original
+candidate is passed unchanged to the existing storage and verification hash.
+Beacon also rejects exact, predictable variations of its product and role names
+(`Beacon`, `FortiWatch`, `operator`, `administrator`, `password`, `changeme`), the
+actual account name, and configured origin host labels where available:
+case/separator variants, short numeric prefixes/suffixes, repeated terms and
+pairs of these terms. It does not reject arbitrary passphrases containing them.
+
+These checks run after authorization or proof of a valid temporary/reset
+credential, but before storing a new password or consuming a reset token.
+Existing passwords and normal sign-in are unaffected. Generated one-time
+credentials use a cryptographically secure random generator, retain their
+existing expiry and require replacement. Password rejection keeps a valid reset
+proof usable until its normal expiry and returns a specific field-level error.
+A missing or corrupt blocklist prevents establishing new passwords; recover an
+intact image instead of disabling screening.
+
+### Local blocklist provenance
+
+The list is based on the password-only frequency-ranked SecLists
+[`xato-net-10-million-passwords-1000000.txt`](https://github.com/danielmiessler/SecLists/blob/c205c36a445bff37f8e58a9ec829105cd4975c58/Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt)
+at commit `c205c36a445bff37f8e58a9ec829105cd4975c58`, SHA-256
+`424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51`.
+Mark Burnett released the underlying 2015 research dataset into the public
+domain ([original publication](https://medium.com/xato-security/today-i-am-releasing-ten-million-passwords-b6278bbe7495)).
+SecLists is MIT-licensed ([license](https://github.com/danielmiessler/SecLists/blob/c205c36a445bff37f8e58a9ec829105cd4975c58/LICENSE));
+its copyright and license are reproduced in NOTICE. Beacon includes no
+usernames, account associations or plaintext passwords from that dataset.
+
+To reproduce the included set, decode the downloaded list as UTF-8 by LF
+separated line, keep nonblank values of 16–1024 Unicode characters, casefold
+each full value and compute its SHA-256 UTF-8 digest. Deduplicate and sort the
+digests, encode as a JSON list (one two-space-indented quoted digest per line),
+and verify count 6,588 and file SHA-256
+`78aec225efe64a413312570d42a447e9b142256cbe96d9f99cbc2e41eaa2235d`.
+The digest set is not an authentication hash database. Review provenance,
+licensing, eligibility count and hash when updating it; do not download raw
+password pairs or add any customer or installation passwords.
+
+This addresses the local common-password screening requirements in
+[NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/)
+and [OWASP ASVS 5.0 §6.2.4](https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x15-V6-Authentication.md).
+It does not represent every compromised password or a full ASVS certification.
+
+The [Pwned Passwords range API](https://haveibeenpwned.com/API/v3#PwnedPasswords)
+was evaluated. It uses a truncated (20-bit) SHA-1 lookup prefix and padded TLS
+responses without sending a full password/hash; the provider still observes
+the prefix and request timing. Beacon intentionally does not implement external
+screening in this release: the web service has no integration egress and
+password establishment/recovery remains offline-capable. No external service
+receives password data, request prefixes or account identifiers. Future opt-in
+screening would have to preserve that network boundary, send only a single
+padded lookup after submit, use bounded timeouts and explicitly report an
+unavailable lookup rather than pretending it succeeded. Normal sign-in must
+never depend on a remote service.

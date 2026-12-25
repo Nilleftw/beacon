@@ -137,8 +137,8 @@ def list_notifications(
         raise ValueError("invalid notification filters")
     with engine.begin() as connection:
         scope = authorize(connection, principal, tenant_id)
-        if scope.role == "viewer":
-            raise PermissionError("notification status requires analyst grant")
+        if scope.role == "viewer" and "settings_read" not in (principal.feature_permissions or ()):
+            raise PermissionError("notification status requires analyst or delegated Settings grant")
         query = select(
             NotificationOutbox.id, NotificationOutbox.asset_id,
             Asset.hostname.label("asset_hostname"),

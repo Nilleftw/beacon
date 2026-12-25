@@ -2,6 +2,7 @@
 services:
   web:
     environment:
+      BEACON_MSRC_SYNC_AVAILABLE: "0"
       FW_KEV_SYNC_DIR: ""
       FW_FORTIOS_SYNC_DIR: ""
       FW_FORTINET_HISTORY_ENABLED: "0"
@@ -18,6 +19,8 @@ services:
   fortinet:
     profiles: [enable-public-advisories]
   cisco:
+    profiles: [enable-public-advisories]
+  msrc:
     profiles: [enable-public-advisories]
   kev:
     profiles: [enable-public-advisories]

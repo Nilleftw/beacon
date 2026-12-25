@@ -2,7 +2,11 @@ import {expect,test} from '@playwright/test';
 
 const oneTime='synthetic-initial-password';
 const replacement='synthetic-new-password';
-for(const width of [1512,390])test('one-time credential is retained and locked during password setup at '+width,async({page})=>{
+const weak='1234567890123456';
+const blockedMessage='Choose a less common or less predictable password. A unique passphrase works well.';
+const viewports=[[1512,false],[390,false],[1512,true]];
+for(const [width,light] of viewports)test('one-time credential is retained and locked during password setup at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+ if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
  const writes=[];
  await page.setViewportSize({width,height:width===1512?982:844});
  await page.route('**/auth/session',route=>route.fulfill({json:{authenticated:false,auth_mode:'local'}}));
@@ -11,6 +15,7 @@ for(const width of [1512,390])test('one-time credential is retained and locked d
   const body=route.request().postDataJSON();writes.push(body);
   if(!body.new_password)return route.fulfill({json:{login_state:'PASSWORD_SETUP_REQUIRED'}});
   if(body.new_password===oneTime)return route.fulfill({json:{login_state:'CHOOSE_DIFFERENT_PASSWORD'}});
+  if(body.new_password===weak)return route.fulfill({status:422,json:{error:{code:'PASSWORD_BLOCKED'}}});
   return route.fulfill({status:204});
  });
  await page.goto('/');
@@ -31,13 +36,18 @@ for(const width of [1512,390])test('one-time credential is retained and locked d
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await next.fill(oneTime);await page.getByRole('button',{name:'Set password and sign in'}).click();
  await expect(page.getByText('Choose a different password from the one-time password.')).toBeVisible();
+ await next.fill(weak);await page.getByRole('button',{name:'Set password and sign in'}).press('Enter');
+ await expect(page.getByText(blockedMessage)).toBeVisible();
+ await expect(next).toHaveAttribute('aria-invalid','true');await expect(next).toBeFocused();await expect(old).toHaveValue(oneTime);
+ await page.screenshot({path:info.outputPath('setup-blocked.png')});
  await next.fill(replacement);await page.getByRole('button',{name:'Set password and sign in'}).click();
- await expect.poll(()=>writes.length).toBe(4);
+ await expect.poll(()=>writes.length).toBe(5);
  expect(writes.at(-1)).toEqual({username:'synthetic-user',password:oneTime,new_password:replacement});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });
 
-for(const width of [1512,390])test('local user changes own password from Account at '+width,async({page},info)=>{
+for(const [width,light] of viewports)test('local user changes own password from Account at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+ if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
  await page.setViewportSize({width,height:900});
  const requests=[];
  await page.route(/\/(?:auth|api)\//,route=>{
@@ -46,7 +56,9 @@ for(const width of [1512,390])test('local user changes own password from Account
   if(path==='/auth/local/recovery')return route.fulfill({json:{available:true,can_enroll:true}});
   if(path==='/auth/local/password'){
    requests.push(r.postDataJSON());
-   return route.fulfill({status:requests.length===1?401:204,json:requests.length===1?{error:{code:'LOGIN_FAILED'}}:undefined});
+   if(requests.length===1)return route.fulfill({status:401,json:{error:{code:'LOGIN_FAILED'}}});
+   if(requests.at(-1).new_password===weak)return route.fulfill({status:422,json:{error:{code:'PASSWORD_BLOCKED'}}});
+   return route.fulfill({status:204});
   }
   return route.fulfill({json:{items:[],has_more:false}});
  });
@@ -67,6 +79,11 @@ for(const width of [1512,390])test('local user changes own password from Account
  await form.getByRole('button',{name:'Change password'}).click();
  await expect(form.getByText(/Password change failed/)).toBeVisible();
  await current.fill('synthetic-current-password');
+ await next.fill(weak);await repeat.fill(weak);
+ await form.getByRole('button',{name:'Change password'}).click();
+ await expect(form.getByText(blockedMessage)).toBeVisible();await expect(next).toHaveAttribute('aria-invalid','true');await expect(next).toBeFocused();
+ await page.screenshot({path:info.outputPath('change-password-blocked.png')});
+ await next.fill('synthetic-new-password');await repeat.fill('synthetic-new-password');
  await page.screenshot({path:info.outputPath('change-password.png')});
  await form.getByRole('button',{name:'Change password'}).press('Enter');
  await expect(page.getByRole('dialog',{name:'Password changed'})).toBeVisible();
@@ -96,6 +113,7 @@ for(const width of [1512,390,320])test('compact account disclosure keeps identit
  const logout=panel.getByRole('button',{name:'Log out'});
  await expect(change).toBeFocused();
  await page.keyboard.press('ArrowDown');await expect(recovery).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(panel.getByRole('button',{name:'Advisory notifications'})).toBeFocused();
  await page.keyboard.press('End');await expect(logout).toBeFocused();
  await page.keyboard.press('Home');await expect(change).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -105,7 +123,7 @@ for(const width of [1512,390,320])test('compact account disclosure keeps identit
  await account.click();await expect(panel).toBeVisible();
  await page.getByRole('heading',{name:'Priority advisories'}).click();await expect(panel).toHaveCount(0);
 });
-test('Entra account shows only logout with no empty account actions',async({page},info)=>{
+test('Entra account keeps advisory notifications and logout without local-only account actions',async({page},info)=>{
  await page.setViewportSize({width:320,height:900});
  await page.route(/\/(?:auth|api)\//,route=>{
   const path=new URL(route.request().url()).pathname;
@@ -115,6 +133,8 @@ test('Entra account shows only logout with no empty account actions',async({page
  await page.goto('/');
  await page.getByRole('button',{name:/^Account/}).press('Enter');
  const panel=page.getByRole('region',{name:'Account'});
+ await expect(panel.getByRole('button',{name:'Advisory notifications'})).toBeFocused();
+ await page.keyboard.press('End');
  await expect(panel.getByRole('button',{name:'Log out'})).toBeFocused();
  await expect(panel.getByRole('button',{name:'Change password'})).toHaveCount(0);
  await expect(panel.getByRole('button',{name:'Recovery email'})).toHaveCount(0);

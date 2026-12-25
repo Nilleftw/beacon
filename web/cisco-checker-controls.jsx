@@ -97,7 +97,7 @@ export function CiscoCheckerControl({compact=false}){
   {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
 </>}>
   {compact&&React.cloneElement(status,{role:undefined})}
-  <p>Checks Cisco for the first fixed ASA and FTD releases. Cisco API credentials are required. This is separate from public advisory sync.</p>
+  <p className="settings-section-description">Checks Cisco for the first fixed ASA and FTD releases. Cisco API credentials are required. This is separate from public advisory sync.</p>
   {!compact&&state?.last_lookup_at&&<p>Last successful lookup: {formatRegionalDateTime(state.last_lookup_at)}
    {state.last_lookup_confirmed===true?' (fix confirmed)':state.last_lookup_confirmed===false?' (fix not confirmed)':''}.</p>}
 
@@ -111,7 +111,7 @@ export function CiscoCheckerControl({compact=false}){
    </Button></div>
    {credentialsOpen&&<form id="cisco-checker-credentials" aria-label="Cisco API credentials" onSubmit={saveCredentials}>
     <Stack gap={4}>
-     <p>Credentials cannot be viewed after saving. Saving does not turn on authenticated lookups.</p>
+     <p className="settings-section-description">Credentials cannot be viewed after saving. Saving does not turn on authenticated lookups.</p>
      <TextInput id="cisco-client-id" name="client-id" labelText="Client ID" autoComplete="off"
       required maxLength={1024} disabled={busy}/>
      <PasswordInput id="cisco-client-secret" name="client-secret" labelText="Client secret"

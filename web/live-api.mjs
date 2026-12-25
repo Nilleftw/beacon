@@ -1,12 +1,17 @@
 export class ApiError extends Error {
  constructor(status,code){super(code||'Request failed');this.status=status;this.code=code;}
 }
-export async function api(path,{method='GET',json,body,headers={},csrf=true,signal}={}){
+export async function api(path,{method='GET',json,body,headers={},csrf=true,signal,binary=false}={}){
  if(!/^\/(?:api|auth)\//.test(path))throw new Error('Invalid API path');
+ if(method==='GET'&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('area')==='servers'
+    &&['/api/assets','/api/advisories','/api/findings','/api/my-work','/api/msp/advisory-status','/api/msp/overview','/api/findings/overview','/api/findings/technician-items','/api/findings/action-notices'].includes(path.split('?')[0])){
+  path+=(path.includes('?')?'&':'?')+'area=servers';
+ }
  const token=csrf&&method!=='GET'&&document.cookie.split('; ').find(x=>x.startsWith('__Host-fortiwatch-csrf='))?.split('=')[1];
  const res=await fetch(path,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
   body:json===undefined?body:JSON.stringify(json),headers:{...(json===undefined?{}:{'Content-Type':'application/json'}),
    ...(token?{'X-CSRF-Token':decodeURIComponent(token)}:{}),...headers}});
+ if(binary&&res.ok&&res.headers.get('content-type')==='application/octet-stream')return res.blob();
  if(res.status===204)return null;
  const data=await res.json().catch(()=>null);
  if(!res.ok)throw new ApiError(res.status,data?.error?.code??data?.detail?.code);

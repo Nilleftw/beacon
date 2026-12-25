@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from fortiwatch.advisory_metadata import advisory_severity
+from fortiwatch.cisco_aireos import SISF_REVISION, evaluate_aireos
 from fortiwatch.cisco_branch_fixes import BranchFixes, branch_fixes, first_fixed_reference
 from fortiwatch.cisco_discovery import IOS_FAMILY, IOS_XE_FAMILY
 from fortiwatch.cisco_firewall import (
@@ -25,12 +26,15 @@ from fortiwatch.cisco_firewall import (
     firewall_relationships,
 )
 from fortiwatch.cisco_ios import (
+    CATALYST_PORT_ADVISORY,
     RESTRICTED_IOS_ADVISORY_IDS,
     REVIEWED_IOS_MODEL_SCOPES,
     REVIEWED_IOS_REVISIONS,
+    REVIEWED_IOS_XE_EXCLUDED_MODELS,
     REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS,
     ios_release,
 )
+from fortiwatch.cisco_ise import evaluate_ise
 from fortiwatch.cisco_source import MAX_DOCUMENT_BYTES, PUBLISHED_CSAF_STATES, _json
 from fortiwatch.fix_versions import VERIFIED_RELEASE_FIX, meets_fix_floor
 from fortiwatch.matching import Applicability, AssetSoftware
@@ -723,7 +727,7 @@ def _evaluate_firewall(document: dict[str, Any], asset: AssetSoftware,
 def evaluate_cisco(
     raw: bytes, asset: AssetSoftware, *, reference: CiscoMetadata | None = None,
 ) -> Applicability:
-    """Confirm exact reviewed IOS, IOS XE or Secure Firewall applicability evidence."""
+    """Evaluate Cisco software against product-specific CSAF evidence."""
     asset = replace(asset, product=inventory_product("cisco", asset.product))
     document = _json(raw, MAX_DOCUMENT_BYTES)
     if not isinstance(document, dict):
@@ -742,6 +746,12 @@ def evaluate_cisco(
         return unknown("Cisco CSAF is not in a published tracking state")
     if asset.platform is not None or asset.edition is not None:
         return unknown("unsupported Cisco product or asset qualifiers")
+    if asset.product == "aireos":
+        return evaluate_aireos(document, asset, advisory_id, digest)
+    if (advisory_id, digest) == SISF_REVISION and asset.product in {"ios", "ios_xe"}:
+        return unknown("Verify SISF configuration on this Cisco platform", ("/document/notes/1/text",))
+    if asset.product == "ise":
+        return evaluate_ise(document, asset.version, advisory_id, digest)
     if asset.product in FIREWALL_PRODUCTS:
         return _evaluate_firewall(document, asset, advisory_id, digest, raw=raw, reference=reference)
     if asset.product == "meraki_mr":
@@ -750,6 +760,15 @@ def evaluate_cisco(
         return evaluate_meraki_ms(document, asset, advisory_id, digest)
     if asset.product in MERAKI_PRODUCTS:
         return evaluate_meraki_mx(document, asset, advisory_id, digest)
+    # An IOS XE service_pack leaf identifies the controller release. It
+    # cannot establish installation of a separate access point service pack.
+    if asset.product == "ios_xe" and isinstance(header, dict) and isinstance(header.get("notes"), list):
+        for index, note in enumerate(header["notes"]):
+            if (isinstance(note, dict) and note.get("title") == "Fixed Software"
+                and isinstance(note.get("text"), str)
+                and re.search(r"\b(?:APSPs?|(?:AP|access point) service packs?)\b", note["text"], re.I)):
+                return unknown("Verify the access point service pack separately from the controller release",
+                               (f"/document/notes/{index}/text",))
     xe_release = ios_xe_release(asset.version, asset.model) if asset.product == "ios_xe" else None
     model_scope = REVIEWED_IOS_MODEL_SCOPES.get((advisory_id, digest))
     scope_pointers: tuple[str, ...] = ()
@@ -758,6 +777,12 @@ def evaluate_cisco(
     restricted = advisory_id.casefold() in RESTRICTED_IOS_ADVISORY_IDS or any(
         reviewed_id.casefold() == advisory_id.casefold() for reviewed_id, _ in REVIEWED_IOS_MODEL_SCOPES
     )
+    excluded_models = REVIEWED_IOS_XE_EXCLUDED_MODELS.get((advisory_id, digest), frozenset())
+    if (asset.product == "ios_xe" and xe_release is not None
+            and (asset.model or "").upper() in excluded_models):
+        return Applicability("NOT_AFFECTED", "UNKNOWN", advisory_id, digest,
+                             ("/document/notes/1/text", "/document/notes/2/text"),
+                             "Cisco explicitly excludes this hardware family from the affected products")
     if asset.product in {"ios", "ios_xe"} and restricted:
         release_label = xe_release if asset.product == "ios_xe" else asset.version
         identity = (asset.product, (asset.model or "").upper(), release_label)
@@ -771,6 +796,9 @@ def evaluate_cisco(
             or not isinstance(note.get("text"), str) or not note["text"]):
             return unknown("missing reviewed Cisco hardware scope")
         scope_pointers = ("/document/notes/1/text",)
+        if advisory_id == CATALYST_PORT_ADVISORY:
+            return unknown("Verify a trunk, TrustSec or MACsec-enabled port on this Catalyst switch",
+                           scope_pointers)
     if asset.product == "ios":
         if model_scope is None and (advisory_id, digest) not in REVIEWED_IOS_REVISIONS:
             return unknown(IOS_SOURCE_REVIEW)

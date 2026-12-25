@@ -1,11 +1,11 @@
 import {test,expect} from '@playwright/test';
 for(const width of [1512,1065,390,320])test('CMDB fields and partial import at '+width,async({page,baseURL},info)=>{
  await page.setViewportSize({width,height:width===1512?982:844});
- const csv='customer_code,customer_name,site_name,hostname,vendor,product,version,platform,edition,model,external_id,site_code\n'+
- 'LAB,Synthetic distribution and network services customer,Main office,edge-one.example.test,,asa,,,,ASA 5512-X,REF2,SITE1\n'+
- 'LAB,,Main office,edge-two.example.test,cisco,asa,not-a-version,,,,REF3,SITE1\n'+
- 'LAB,,Main office,edge_three.example.test,cisco,asa,,,,,,SITE1\n'+
- 'LAB,,Main office,edge four.example.test,cisco,asa,,,,,,SITE1\n';
+ const csv='customer_code,customer_name,site_name,hostname,vendor,product,version,platform,edition,model,external_id,site_code,observed_at\n'+
+ 'LAB,Synthetic distribution and network services customer,Main office,edge-one.example.test,,asa,,,,ASA 5512-X,REF2,SITE1,2026-12-01T10:00:00Z\n'+
+ 'LAB,,Main office,edge-two.example.test,cisco,asa,not-a-version,,,,REF3,SITE1,\n'+
+ 'LAB,,Main office,edge_three.example.test,cisco,asa,,,,,,SITE1,\n'+
+ 'LAB,,Main office,edge four.example.test,cisco,asa,,,,,,SITE1,\n';
  const payloads=[];
  await page.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url());
@@ -59,6 +59,9 @@ for(const width of [1512,1065,390,320])test('CMDB fields and partial import at '
  await expect(table).toContainText('ASA 5512-X');
  await expect(table).toContainText('Platform (optional)');
  await expect(table).toContainText('Site ID (optional)');
+ await expect(table).toContainText('Observed at (optional)');
+ await expect(table).toContainText('2026-12-01T10:00:00Z');
+ await expect(table).not.toContainText('undefined');
  await table.locator('tr[data-child-row]').first().evaluate(e=>e.scrollIntoView({block:'center'}));
  await snap('details');
  await expand.click();

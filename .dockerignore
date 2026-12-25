@@ -8,6 +8,8 @@
 !fortiwatch/
 !fortiwatch/**/*.py
 !fortiwatch/**/*.json
+!fortiwatch/assets/
+!fortiwatch/assets/beacon-wordmark.png
 !migrations/
 !migrations/**/*.py
 !tools/
@@ -37,6 +39,9 @@
 !frontend/public/brand/beacon-wordmark-on-light.svg
 !frontend/public/asset-import-template.csv
 !frontend/public/cmdb-import-template.csv
+!frontend/public/windows-server.csv
+!frontend/public/favicon.ico
+!frontend/public/favicon.svg
 !frontend/public/licenses/
 !frontend/public/licenses/*.txt
 

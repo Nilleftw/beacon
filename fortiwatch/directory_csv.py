@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, Connection, Engine, insert, or_, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, insert, or_, select, text, update
 
 from fortiwatch.audit import record_audit
 from fortiwatch.cisco_firewall import firewall_release
@@ -43,7 +43,7 @@ from fortiwatch.software_identity import inventory_product, inventory_vendor
 
 FIELDS = (
     "customer_code", "customer_cmdb_id", "customer_name", "site_name", "hostname",
-    "vendor", "product", "version", "platform", "edition", "model", "external_id", "site_code",
+    "vendor", "product", "version", "platform", "edition", "model", "external_id", "site_code", "observed_at",
 )
 CMDB_COLUMNS = {
     "kund id": "customer_code", "kund": "customer_name", "kundsite": "site_name",
@@ -139,6 +139,7 @@ class Target:
     site_key: str | None
     group: str
     existing: ExistingDevice | None = None
+    observed: datetime | None = None
 
 
 @dataclass
@@ -347,6 +348,7 @@ def _resolve(
         site_id = None
         tenant = None
         existing_for_update = None
+        observed = None
         if not issue and not (code or cmdb):
             issue = "CUSTOMER_REFERENCE_REQUIRED"
         if not issue and (len(code_pairs.get(code or "", ())) > 1 or len(id_pairs.get(cmdb or "", ())) > 1):
@@ -411,7 +413,16 @@ def _resolve(
                     normalize_model(asset.model)
                 # Unsupported models belong in inventory; the matcher still decides
                 # whether an exact model is necessary for an assessment.
-                if warnings := assessment_warnings(
+                if asset.vendor == "microsoft":
+                    from fortiwatch.windows import PRODUCTS, build_number
+
+                    observed = datetime.fromisoformat(raw_asset["observed_at"])
+                    if (observed.tzinfo is None or observed > datetime.now(UTC)
+                            or not asset.external_id or asset.model or asset.product not in PRODUCTS
+                            or asset.platform != "x64 LTSC" or asset.edition not in {"Standard", "Datacenter"}
+                            or not build_number(asset.version, asset.product)):
+                        issue = "INVALID_ASSET_FIELD"
+                elif warnings := assessment_warnings(
                     [(number, asset)], allow_unknown_version=True, require_supported_model=False,
                 ):
                     issue = warnings[0].code
@@ -475,7 +486,9 @@ def _resolve(
                 other_id = existing_ids.get((tenant, asset.external_id)) if asset.external_id else None
                 if exact or other_id:
                     if (len(exact) == 1 and (other_id is None or other_id == exact[0].id)
-                        and exact[0].accepts(asset)):
+                        and exact[0].accepts(asset)
+                        and (observed is None or (observed > exact[0].last_verified_at
+                             and exact[0].edition == asset.edition and exact[0].platform == asset.platform))):
                         existing_for_update = exact[0]
                         approval_keys[number] = existing_for_update.approval_key(asset)
                         if retained_keys.get(number) == approval_keys[number]:
@@ -507,7 +520,7 @@ def _resolve(
             )
             review_destinations.append((review_group, review_key))
         if not issue:
-            target = Target(tenant, label, key, site_id, site_key, group, existing_for_update)
+            target = Target(tenant, label, key, site_id, site_key, group, existing_for_update, observed)
             accepted.append((target, asset, output))
 
     for output in payload_rows:
@@ -665,7 +678,7 @@ def commit_directory_csv(
                 processed_updates += 1
                 version = asset.version if asset.version != "UNKNOWN" else existing.version
                 model = asset.model if asset.model is not None else existing.model
-                if version == existing.version and model == existing.model:
+                if not target.observed and version == existing.version and model == existing.model:
                     continue
                 edit_asset_identity(
                     engine, principal, tenant, existing.id, existing.hostname, site, existing.hostname, site,
@@ -673,6 +686,10 @@ def commit_directory_csv(
                     model=(existing.model, model) if model != existing.model else None,
                     _connection=conn,
                 )
+                if target.observed:
+                    conn.execute(update(Asset).where(
+                        Asset.tenant_id == tenant, Asset.id == existing.id,
+                    ).values(last_verified_at=target.observed))
                 stored = conn.execute(select(Asset.version, Asset.model).where(
                     Asset.tenant_id == tenant, Asset.id == existing.id,
                 )).one()
@@ -685,7 +702,7 @@ def commit_directory_csv(
             if asset.model:
                 recorded_model(conn, asset.vendor, asset.product, asset.model)
             conn.execute(insert(Asset).values(
-                tenant_id=tenant, id=asset_id, last_verified_at=datetime.now(UTC), **data,
+                tenant_id=tenant, id=asset_id, last_verified_at=target.observed or datetime.now(UTC), **data,
             ))
             queued += enqueue_asset_evaluations(
                 conn, tenant, asset_id, asset.vendor, budget=INITIAL_CSV_JOBS - queued,

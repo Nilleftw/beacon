@@ -9,8 +9,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, delete, func, insert, select, text, update
 
+from fortiwatch.account_invitations import queue_invitation
 from fortiwatch.audit import record_audit
 from fortiwatch.db import AuthSession, ManagedLocalAccount, ManagedLocalRole, MspGrant, UserTeamMembership
+from fortiwatch.feature_permissions import GRANTABLE_PERMISSIONS, normalized_permissions
 from fortiwatch.inventory import TrustedPrincipal, authorize, global_role, managed_account_access
 from fortiwatch.local_auth import LocalAuthSettings, hash_password
 from fortiwatch.local_recovery import LocalRecoveryAddress
@@ -18,7 +20,8 @@ from fortiwatch.smtp_delivery import valid_mailbox
 
 Account = ManagedLocalAccount
 PRESET_ROLES = {"operator", "technician", "viewer"}
-ROLE_PERMISSIONS = {"edit_devices", "decommission_devices"}
+
+ROLE_PERMISSIONS = GRANTABLE_PERMISSIONS | {"edit_devices"}
 
 
 def is_account_operator(connection: Connection, auth: LocalAuthSettings, principal: UUID) -> bool:
@@ -58,24 +61,59 @@ def list_accounts(
 ) -> list[dict[str, object]]:
     configured = [
         {"id": principal, "username": name, "status": "Protected", "protected": True,
-         "built_in_admin": is_account_operator(connection, auth, principal)}
+         "built_in_admin": is_account_operator(connection, auth, principal),
+         "api_access": is_account_operator(connection, auth, principal)}
         for principal, name in auth.configured_identities()
     ]
     rows = connection.execute(select(
         Account.principal_id, Account.username, Account.blocked_at,
-        Account.temporary_until, Account.roles, Account.comment, Account.recovery_email_hint,
+        Account.temporary_until, Account.roles, Account.comment,
+        Account.recovery_email_hint, Account.api_access,
         LocalRecoveryAddress.verified_email,
     ).outerjoin(LocalRecoveryAddress, Account.principal_id == LocalRecoveryAddress.principal_id)
         .where(Account.removed_at.is_(None))
         .order_by(Account.username).offset(max(0, offset - len(configured))).limit(limit + 1)).all()
+    invitations = {row.principal_id: row for row in connection.execute(text("""
+      SELECT principal_id, CASE WHEN status IN ('PENDING','RUNNING','ACCEPTED','UNCERTAIN')
+            AND expires_at<=clock_timestamp() THEN 'EXPIRED'
+        WHEN status='RUNNING' AND lease_until<=clock_timestamp() THEN 'UNCERTAIN' ELSE status END AS status
+      FROM account_invitations WHERE status<>'REDEEMED' AND principal_id=ANY(CAST(:ids AS uuid[]))
+    """), {"ids": [row.principal_id for row in rows]})}
     now = datetime.now(UTC)
-    return configured[offset:][:limit + 1] + [
-        {"id": row.principal_id, "username": row.username, "protected": False, "roles": row.roles,
-         "is_self": row.principal_id == actor, "comment": row.comment,
-         "recovery_email": row.verified_email or row.recovery_email_hint,
-         "recovery_email_verified": row.verified_email is not None,
-         "status": ("Blocked" if row.blocked_at else "Active" if row.temporary_until is None else
-                    "One-time password expired" if row.temporary_until <= now else "Password setup required")}
+    return configured[offset:][: limit + 1] + [
+        {
+            "id": row.principal_id,
+            "username": row.username,
+            "protected": False,
+            "roles": row.roles,
+            "is_self": row.principal_id == actor,
+            "comment": row.comment,
+            "api_access": row.api_access,
+            "recovery_email": row.verified_email or row.recovery_email_hint,
+            "recovery_email_verified": row.verified_email is not None,
+            "invitation_status": invitations[row.principal_id].status
+            if row.principal_id in invitations
+            else None,
+            "status": (
+                "Blocked"
+                if row.blocked_at
+                else {
+                    "PENDING": "Invitation queued",
+                    "RUNNING": "Sending invitation",
+                    "ACCEPTED": "Invitation sent",
+                    "UNCERTAIN": "Invitation delivery uncertain",
+                    "FAILED": "Invitation failed",
+                    "CANCELLED": "Invitation revoked",
+                    "EXPIRED": "Invitation expired",
+                }.get(invitations[row.principal_id].status, "Invitation pending")
+                if row.principal_id in invitations
+                else "Active"
+                if row.temporary_until is None
+                else "One-time password expired"
+                if row.temporary_until <= now
+                else "Password setup required"
+            ),
+        }
         for row in rows
     ]
 
@@ -111,6 +149,27 @@ def create_account(connection: Connection, auth: LocalAuthSettings, actor: Trust
     ))
     _audit(connection, auth, actor, "ACCOUNT_CREATED", principal)
     return token
+
+
+def create_invited_account(connection: Connection, auth: LocalAuthSettings, actor: TrustedPrincipal,
+                           username: str, email: str, role: str) -> UUID:
+    name = username.strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{3,20}", name):
+        raise AccountProfileFieldError("ACCOUNT_USERNAME_INVALID")
+    name = name.lower()
+    if name in {value.lower() for _, value in auth.configured_identities()}:
+        raise ValueError("username unavailable")
+    address = _email_hint(email)
+    if address is None:
+        raise AccountProfileFieldError("ACCOUNT_EMAIL_INVALID")
+    if role not in PRESET_ROLES:
+        raise AccountProfileFieldError("INVALID_ACCOUNT_ROLES")
+    principal = uuid4()
+    connection.execute(insert(Account).values(principal_id=principal, username=name, password_hash="!",
+        roles=[role], recovery_email_hint=address, temporary_until=datetime.now(UTC)))
+    _audit(connection, auth, actor, "ACCOUNT_CREATED", principal)
+    queue_invitation(connection, auth, actor, principal)
+    return principal
 
 
 def _username_taken(connection: Connection, name: str, principal: UUID) -> bool:
@@ -221,12 +280,15 @@ def administrative_recovery(
     if auth.username_for(principal) is not None or actor.id == principal:
         raise PermissionError("protected account")
     authorize(connection, actor, auth.customer_tenant_id)
-    row = connection.execute(select(Account.username, Account.blocked_at, Account.removed_at)
-                             .where(Account.principal_id == principal).with_for_update()).one_or_none()
+    row = connection.execute(
+        select(Account.username, Account.blocked_at, Account.removed_at, Account.password_hash)
+        .where(Account.principal_id == principal)
+        .with_for_update()
+    ).one_or_none()
     if row is None or row.removed_at is not None:
         raise LookupError("account not found")
-    if row.blocked_at is not None:
-        raise PermissionError("blocked account")
+    if row.blocked_at is not None or row.password_hash == "!":
+        raise PermissionError("blocked or invited account")
     verified = connection.scalar(select(LocalRecoveryAddress.verified_email).where(
         LocalRecoveryAddress.principal_id == principal,
     ))
@@ -270,7 +332,9 @@ def create_role(
     if (connection.scalar(select(func.count()).select_from(ManagedLocalRole)) or 0) >= 100:
         raise ValueError("custom role limit reached")
     identifier = uuid4()
-    role: dict[str, object] = {"id": str(identifier), "name": name, "permissions": sorted(permissions)}
+    role: dict[str, object] = {
+        "id": str(identifier), "name": name, "permissions": sorted(normalized_permissions(set(permissions))),
+    }
     connection.execute(insert(ManagedLocalRole).values(**role))
     _audit(connection, auth, actor, "ACCOUNT_ROLE_CREATED", identifier)
     return role
@@ -293,6 +357,22 @@ def assign_roles(
         raise LookupError("account not found")
     keep_usable_operator(connection, auth)
     _audit(connection, auth, actor, "ACCOUNT_ROLES_CHANGED", principal)
+
+
+def assign_api_access(connection: Connection, auth: LocalAuthSettings, actor: TrustedPrincipal,
+                      principal: UUID, enabled: bool) -> None:
+    if auth.username_for(principal) is not None:
+        raise PermissionError("configured accounts are protected")
+    existing = connection.scalar(select(Account.api_access).where(
+        Account.principal_id == principal, Account.removed_at.is_(None),
+    ).with_for_update())
+    if existing is None:
+        raise LookupError("account not found")
+    if existing != enabled:
+        connection.execute(
+            update(Account).where(Account.principal_id == principal).values(api_access=enabled),
+        )
+        _audit(connection, auth, actor, "ACCOUNT_API_ACCESS_CHANGED", principal)
 
 
 def _audit(

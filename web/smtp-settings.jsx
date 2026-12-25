@@ -96,7 +96,7 @@ export function SmtpSettings({Page}){
    setPassword('');
   }finally{setBusy(false);}
  }
- return <Page title="SMTP" description="Set up the email relay Beacon uses to send messages, and verify it with a test email."
+ return <Page title="SMTP" description="Configure email delivery and send a test email."
   returnLink={['#/settings','Settings']}>
   <Tile aria-label="SMTP"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
   {!state?<InlineLoading description="Loading SMTP settings…"/>:state.unavailable?<p role="status">SMTP settings are unavailable.</p>:
@@ -135,7 +135,7 @@ export function SmtpSettings({Page}){
   {state?.can_manage&&state.enabled&&<Form onSubmit={sendTest}><Stack gap={3}>
    <h3>Send a test email</h3>
    {state.worker_ready===false&&<p role="status">{testLabels.WORKER_MISSING}</p>}
-   <p>Send a Beacon test message to the address below using the saved SMTP settings.</p>
+   <p className="settings-section-description">Send a Beacon test message to the address below using the saved SMTP settings.</p>
    <TextInput id="smtp-test-recipient" labelText="Recipient email address" type="email" required maxLength={254}
     value={recipient} disabled={sending||testPending} onChange={event=>setRecipient(event.target.value)}/>
    <div><Button kind="secondary" type="submit" disabled={busy||dirty||sending||testPending||state.worker_ready===false}>Send test email</Button></div>

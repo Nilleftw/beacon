@@ -1,5 +1,7 @@
 """Exact Cisco product-family discovery; not an applicability assessment."""
 
+AIREOS_FAMILY = "Cisco Wireless LAN Controller (WLC)"
+ISE_FAMILY = "Cisco Identity Services Engine Software"
 IOS_FAMILY = "IOS"
 IOS_XE_FAMILY = "Cisco IOS XE Software"
 MERAKI_MX_FAMILY = "Cisco Meraki MX Firmware"

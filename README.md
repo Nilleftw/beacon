@@ -6,11 +6,13 @@
 </h1>
 
 Beacon is a self-hosted vulnerability management workspace for network and
-security teams. Match vendor advisories against recorded devices, prioritize
+security and server teams. Match vendor advisories against recorded devices, prioritize
 findings, assign work and track remediation across customers and teams.
 
 **Early release:** Beacon is publicly available. Validate it in your own
-environment before production use. Beacon does not scan or patch managed devices,
+environment before production use. This README describes the source checkout;
+see [Releases](https://github.com/Nilleftw/beacon/releases) for features available
+in the published build. Beacon does not scan or patch managed devices,
 and vendor coverage is not exhaustive.
 
 [Try the interactive demo](https://nilleftw.github.io/beacon/) (synthetic data, no account required),
@@ -65,6 +67,10 @@ An initial empty advisory list is not
 proof that your inventory is clear.
 
 The image `ghcr.io/nilleftw/beacon-app:stable` tracks verified builds from `main` and can lag behind it.
+With the matching prebuilt stack, Operators can download an encrypted full Beacon or
+database backup under **Settings → Maintenance** while Beacon runs. See the
+[limits and isolated recovery procedure](docs/OPERATIONS.md#online-application-backup).
+
 For compatible Compose files, source builds, offline use, updates and backups,
 see the [installation guide](docs/COMPOSE.md). The database, configuration,
 TLS keys and source data live in [Docker volumes](docs/COMPOSE.md#where-beacon-stores-data).
@@ -72,7 +78,8 @@ TLS keys and source data live in [Docker volumes](docs/COMPOSE.md#where-beacon-s
 ## In action
 
 **Overview:** See critical advisories, remaining work, findings needing review
-and My work across teams.
+and My work across teams. The notification bell shows new assignments;
+optional email reminders can be enabled in Account.
 
 ![Beacon Overview with priority advisories and work counts](docs/images/beacon-overview.png)
 
@@ -85,24 +92,29 @@ inventory facts, assessment evidence and technician decisions.
 *Screenshots from the running application using demonstration data. Inventory,
 users, assignments, counts and assessment results are synthetic.*
 
-## Current coverage
+## Coverage in this source checkout
 
 | Capability | Supported sources |
 | --- | --- |
-| Public advisories | Fortinet PSIRT; Cisco CSAF (IOS, IOS XE, ASA, FTD and reviewed Meraki MX/Z/MR/MS) |
-| Firmware catalogs | FortiOS, FortiManager, FortiAnalyzer, FortiClient EMS, FortiAuthenticator, Cisco ASA and bounded Cisco FTD reference data |
+| Public advisories | Fortinet PSIRT; Cisco CSAF (IOS, IOS XE, ASA, FTD, reviewed Meraki MX/Z/MR/MS and bounded ISE, Catalyst and WLC applicability); optional Microsoft MSRC (initial Windows Server 2019/2022/2025 LTSC support) |
+| Firmware catalogs | FortiOS, FortiManager, FortiAnalyzer, FortiClient EMS, FortiAuthenticator, FortiSwitchOS, FortiAP and FortiAP-W2; Cisco ASA, bounded FTD and ISE release references |
 | Enrichment | CISA KEV and optional authenticated Cisco Software Checker for eligible ASA and FTD findings |
 
 Coverage varies by product, release and available vendor evidence. See
 [advisory sources](docs/SOURCES.md) and [firmware catalog coverage](docs/fortios-release-catalog.md).
-Some integrations require source-built Compose or a compatible published image.
+See the [Windows Server guide](docs/WINDOWS_SERVER.md) for precise build coverage, source controls and import requirements.
+Different product families use different assessment evidence: an OS build alone
+does not establish applicability for unsupported Windows components, and a firmware
+catalog entry is not proof of vulnerability coverage.
 
 ## Documentation
 
+- [Release notes by version](docs/releases/README.md) and [GitHub releases](https://github.com/Nilleftw/beacon/releases).
 - [Administrator quick start](docs/ADMIN_GUIDE.md): customers, devices, CSV import, SSO, SMTP and source configuration.
 - [Installation and updates](docs/COMPOSE.md): Docker, source builds, offline use and backups.
 - [Authentication and permissions](docs/AUTH.md), [operations](docs/OPERATIONS.md) and [network requirements](docs/NETWORK.md).
-- **Help** inside Beacon: English and Swedish workflow guide, including account recovery and setup.
+- [Advisory reports](docs/REPORTS.md), [email invitations](docs/account-invitations.md) and [notification subscriptions](docs/vulnerability-notifications.md). Personal subscriptions support authorized local accounts; Microsoft account subscriptions require optional read-only Graph authorization synchronization configured in Settings → Single sign-on (direct user app roles).
+- **Help** inside Beacon: opens the active workspace guide. Choose General, Network & Security or Servers in English or Swedish.
 - [Contributing](CONTRIBUTING.md) and [documentation map](docs/DOCUMENTATION.md): development, tests and guidance for AI-assisted changes.
 - [Security policy](SECURITY.md).
 

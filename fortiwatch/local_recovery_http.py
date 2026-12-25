@@ -17,6 +17,7 @@ from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from fortiwatch.account_invitations import invitation_principal, redeem_invitation
 from fortiwatch.bootstrap_credential import BootMode
 from fortiwatch.bootstrap_recovery import (
     _context,
@@ -38,6 +39,7 @@ from fortiwatch.local_recovery import (
     _validate_origin,
     redeem_reset,
 )
+from fortiwatch.password_policy import PasswordPolicyError, origin_context
 from fortiwatch.sessions import COOKIE_NAME, session_scope, verify_csrf
 from fortiwatch.sessions import _digest as session_digest
 from fortiwatch.smtp_delivery import SMTPConfigurationError
@@ -334,6 +336,8 @@ def register_recovery_http(
                                                              explain_reuse=True)
                         except RecoveryPasswordReuse:
                             return "PASSWORD_REUSE"
+                        except PasswordPolicyError as exc:
+                            return exc.code
             if not managed:
                 return False
             with engine.begin() as conn:
@@ -353,16 +357,49 @@ def register_recovery_http(
                     return redeem_reset(
                         conn, token=body["token"], new_password=body["new_password"],
                         tenant=auth.customer_tenant_id, check_tenant_grant=True, explain_reuse=True,
+                        password_context=origin_context(*auth.allowed_origins),
                     )
                 except RecoveryPasswordReuse:
                     return "PASSWORD_REUSE"
+                except PasswordPolicyError as exc:
+                    return exc.code
 
         try:
             success = await run_in_threadpool(redeem_transaction)
         except PermissionError:
             success = False
-        if success == "PASSWORD_REUSE":
-            return JSONResponse({"error": {"code": "PASSWORD_REUSE"}}, status_code=422, headers=HEADERS)
+        if isinstance(success, str):
+            return JSONResponse({"error": {"code": success}}, status_code=422, headers=HEADERS)
+        return Response(status_code=204 if success else 400, headers=HEADERS)
+
+    @app.post("/auth/local/recovery/invite")
+    async def accept_invitation(request: Request) -> Response:
+        if mode != "local":
+            return Response(status_code=404, headers=HEADERS)
+        body = await _payload(request, origin, {"token": (43, 43), "new_password": (16, 1024)})
+        if body is None:
+            return Response(status_code=403, headers=HEADERS)
+
+        def transaction() -> bool | str:
+            if not limit("redeem", request, ""):
+                return False
+            with engine.begin() as conn:
+                principal = invitation_principal(conn, body["token"])
+                if principal is None or not _limit(conn, auth.session_key, "redeem", None,
+                                                   str(principal), account_only=True):
+                    return False
+            with engine.begin() as conn:
+                try:
+                    return redeem_invitation(conn, auth, body["token"], body["new_password"])
+                except PasswordPolicyError as exc:
+                    return exc.code
+
+        try:
+            success = await run_in_threadpool(transaction)
+        except PermissionError:
+            success = False
+        if isinstance(success, str):
+            return JSONResponse({"error": {"code": success}}, status_code=422, headers=HEADERS)
         return Response(status_code=204 if success else 400, headers=HEADERS)
 
     @app.post("/auth/local/recovery/enroll")

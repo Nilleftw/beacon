@@ -32,6 +32,10 @@ class EntraIdentity:
     full_name: str | None = None
     app_roles: tuple[str, ...] = ()
     authorized_role: str | None = None
+    subject: str | None = None
+    issued_at: int | None = None
+    expires_at: int | None = None
+    auth_time: int | None = None
 
 
 def beacon_app_role(identity: EntraIdentity) -> str | None:
@@ -71,7 +75,7 @@ def _account_label(given: object, family: object) -> str | None:
 
 def verify_id_token(
     token: str | bytes, jwks: dict[str, object],
-    tenant_id: UUID, client_id: UUID, expected_nonce: str,
+    tenant_id: UUID, client_id: UUID, expected_nonce: str, *, refreshed: bool = False,
 ) -> EntraIdentity:
     """Validate signature and identity claims; tenant grants are checked separately."""
     if not isinstance(token, (str, bytes)) or len(token) > 32_000:
@@ -93,7 +97,7 @@ def verify_id_token(
             leeway=60,
             iss={"essential": True}, aud={"essential": True},
             exp={"essential": True}, iat={"essential": True}, nbf={"essential": True},
-            nonce={"essential": True}, tid={"essential": True}, oid={"essential": True},
+            nonce={"essential": not refreshed}, tid={"essential": True}, oid={"essential": True},
             sub={"essential": True}, ver={"essential": True},
         ).validate(claims)
     except (JoseError, ValueError, TypeError, KeyError) as exc:
@@ -102,19 +106,25 @@ def verify_id_token(
         or claims.get("tid") != str(tenant_id) or claims.get("ver") != "2.0"):
         raise InvalidIdentity("ID token issuer, audience or tenant mismatch")
     nonce = claims.get("nonce")
-    if not isinstance(nonce, str) or not secrets.compare_digest(nonce, expected_nonce):
+    if (not refreshed or "nonce" in claims) and (
+        not isinstance(nonce, str) or not secrets.compare_digest(nonce, expected_nonce)
+    ):
         raise InvalidIdentity("ID token nonce mismatch")
-    if not isinstance(claims.get("sub"), str) or not claims["sub"]:
+    if not isinstance(claims.get("sub"), str) or not 1 <= len(claims["sub"]) <= 256:
         raise InvalidIdentity("ID token subject missing")
-    if not all(isinstance(claims.get(name), int) for name in ("exp", "iat", "nbf")):
+    if not all(type(claims.get(name)) is int for name in ("exp", "iat", "nbf")):
         raise InvalidIdentity("ID token timestamps invalid")
     now = int(datetime.now(UTC).timestamp())
-    if cast(int, claims["exp"]) > now + 86_400 or cast(int, claims["iat"]) > now + 60:
+    if (cast(int, claims["exp"]) > now + 86_400 or cast(int, claims["iat"]) > now + 60
+        or cast(int, claims["exp"]) <= now or cast(int, claims["iat"]) <= 0):
         raise InvalidIdentity("ID token lifetime invalid")
     try:
         principal_id = UUID(cast(str, claims["oid"]))
     except (ValueError, TypeError, AttributeError) as exc:
         raise InvalidIdentity("ID token object ID invalid") from exc
+    auth_time = claims.get("auth_time")
+    if auth_time is not None and (type(auth_time) is not int or not 0 < auth_time <= now + 60):
+        raise InvalidIdentity("ID token authentication time invalid")
     preferred_username = claims.get("preferred_username")
     # The signed claim is a display label. Grants continue to use tenant/object IDs.
     username = None
@@ -134,4 +144,5 @@ def verify_id_token(
         app_roles=app_roles, tenant_id=tenant_id, principal_id=principal_id,
         username=username, account_label=label,
         full_name=full_name if full_name and len(full_name) <= 256 else None,
+        subject=claims["sub"], issued_at=claims["iat"], expires_at=claims["exp"], auth_time=auth_time,
     )

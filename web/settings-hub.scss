@@ -33,6 +33,10 @@
  }
 }
 
+// Carbon stacked actions share their width without making secondary actions primary.
+.settings-page-actions .cds--btn {inline-size:100%;}
+.settings-section-description {color:var(--cds-text-secondary);}
+
 .settings-local-nav {
  margin-block-end:s.$spacing-06;
  > ul {
@@ -53,4 +57,15 @@
  flex-wrap:wrap;
  align-items:center;
  gap:s.$spacing-03;
+}
+
+// A selected long account label must not expand the Carbon form grid.
+.entra-graph-settings {
+ .cds--css-grid-column, .cds--stack, .cds--list-box__wrapper, .cds--list-box,
+ .cds--list-box__field, .cds--list-box__label, .cds--inline-notification {
+  min-inline-size:0;
+  max-inline-size:100%;
+ }
+ .cds--inline-notification__title {overflow-wrap:anywhere;}
+ .cds--list-box__label {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 }

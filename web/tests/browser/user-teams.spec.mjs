@@ -61,8 +61,14 @@ for(const width of [1512,390,320])test('assign users to teams and list members a
   await expect(tip).toBeVisible();
   expect(await tableRegion.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({path:info.outputPath(tableName==='Local accounts'?'local-hover.png':'microsoft-hover.png'),animations:'disabled'});
+  await page.getByRole('heading',{name:'Users & roles',exact:true}).click();
   await page.mouse.move(1,1);
   await trigger.focus();
+  // Programmatic focus after a pointer action is intentionally neutral.
+  await expect(tip).toBeHidden();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
   await expect(tip).toBeVisible();
   expect(await tableRegion.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await trigger.blur();
@@ -115,10 +121,32 @@ test('Microsoft account without verified name or effective role is not duplicate
  await page.goto('/#/system/users');
  const table=page.getByRole('table',{name:'Microsoft accounts'});
  await expect(table.getByText('B.Simon',{exact:true})).toHaveCount(1);
- await expect(table.getByText('Unknown',{exact:true})).toBeVisible();
+ await expect(table.locator('[data-table-column="role"]')).toHaveText('Unknown');
  await page.screenshot({path:info.outputPath('unknown-name-role.png'),animations:'disabled'});
  await page.setViewportSize({width:390,height:844});
+ const compactName=table.locator('[data-table-column="name"]');
+ await expect(compactName.locator('.managed-account-compact')).toBeVisible();
  await expect(table.getByText('B.Simon',{exact:true})).toHaveCount(1);
- await expect(table.getByText('Unknown',{exact:true})).toBeVisible();
+ await expect(compactName.getByText('Unknown',{exact:true})).toHaveCount(1);
+ await expect(compactName.getByText('Unknown',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('unknown-name-role-mobile.png'),animations:'disabled'});
+});
+
+for(const width of [1440,320])test('operator sees Microsoft subscription gate '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:960});
+ const user={id:'11111111-2222-4333-8444-555555555555',provider:'entra',name:'Lab Viewer',display_name:'Lab Viewer',
+  handle:'viewer@example.test',last_verified_role:'viewer',advisory_mail:null};
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+  if(path==='/api/system/team-memberships')return route.fulfill({json:{items:[user],teams:[]}});
+  return route.fulfill({json:{items:[],has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ await expect(page.getByText(/requires automatic directory authorization/)).toBeVisible();
+ await page.getByRole('button',{name:'Actions for Lab Viewer'}).press('Enter');
+ await expect(page.getByRole('menuitem',{name:'Allow advisory email'})).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await page.screenshot({path:info.outputPath('entra-gate.png'),animations:'disabled'});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });

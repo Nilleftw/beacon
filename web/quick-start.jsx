@@ -1,36 +1,70 @@
+import {servers} from './work-area.mjs';
+import {SectionNavigation} from './settings-navigation.jsx';
 import React, {useState} from 'react';
 import {InlineNotification, Link, Select, SelectItem, Stack} from '@carbon/react';
 
 const languageKey='fortiwatch-help-language-v1';
 const guideLabels={
- sv:{title:'Snabbguide för tekniker',description:'Från ett säkerhetsmeddelande till rätt åtgärd för en enhet. Exemplet nedan är fiktivt.',back:"Tillbaka till Overview",language:'Språk'},
- en:{title:'Quick guide for technicians',description:'From a security advisory to the right action for a device. The example below is fictional.',back:'Back to Overview',language:'Language'},
+ sv:{title:'Hjälp',description:'Gemensam hjälp och guider för respektive arbetsområde.',back:"Tillbaka till Overview",language:'Språk'},
+ en:{title:'Help',description:'General help and guides for each workspace.',back:'Back to Overview',language:'Language'},
 };
 
 function savedLanguage(){
- try{return localStorage.getItem(languageKey)==='en'?'en':'sv';}
- catch{return 'sv';}
+ try{return localStorage.getItem(languageKey)==='sv'?'sv':'en';}
+ catch{return 'en';}
 }
 
-export function QuickStart({Page}) {
+function NotificationHelp(){
+ return <p>Open <strong>Account → Advisory notifications</strong> for new confirmed matches. Local users verify a recovery email, select vendors and opt in. Microsoft account subscriptions require the separate Graph authorization worker, configured and tested by an Operator under Single sign-on settings. Check access and verify your mailbox before opting in.</p>;
+}
+
+export function QuickStart({Page,section}) {
  const [language,setLanguage]=useState(savedLanguage);
  const labels=guideLabels[language];
+ const routes=['general','network','servers'];
+ const selected=routes.includes(section)?routes.indexOf(section):(servers?2:1);
+ const names=[language==='sv'?'Allmänt':'General','Network & Security','Servers'];
+ const panels=[<Stack gap={6}>
+  <h2>{language==='sv'?'Gemensam hjälp':'General help'}</h2>
+  <p>{language==='sv'?'Konton, notiser, konfiguration och funktioner som delas mellan arbetsområden.':'Accounts, notifications, configuration and workflows shared by both workspaces.'}</p>
+  <GeneralGuide language={language}/><GuideLinks language={language}/>
+ </Stack>,<Stack gap={6}>
+  <h2>{language==='sv'?'Snabbguide för nätverk och säkerhet':'Network & Security quick guide'}</h2>
+  <p>{language==='sv'?'Från säkerhetsmeddelande till åtgärd för en enhet. Exemplet är fiktivt.':'From a security advisory to remediation for a network device. The example is fictional.'}</p>
+  {language==='sv'?<SwedishGuide/>:<EnglishGuide/>}
+ </Stack>,<ServerGuide language={language}/>];
  function changeLanguage(event){
   const next=event.target.value;
   if(next!=='sv'&&next!=='en')return;
   setLanguage(next);
   try{localStorage.setItem(languageKey,next);}catch{/* Browser storage can be disabled. */}
  }
+
  return <article lang={language}>
   <Page title={labels.title} contentColumns={{sm:4,md:6,lg:8}} returnLink={['#/','Overview',labels.back]}
    description={labels.description} actions={<Select id="help-language" labelText={labels.language} value={language}
     onChange={changeLanguage} size="sm">
     <SelectItem value="sv" text="Svenska" lang="sv"/>
     <SelectItem value="en" text="English" lang="en"/>
-   </Select>}>
-   {language==='sv'?<SwedishGuide/>:<EnglishGuide/>}
+   </Select>} afterHeading={<SectionNavigation label={language==='sv'?'Hjälpguider':'Help guides'} items={names.map((name,index)=>[name,'#/help/'+routes[index]])} current={'#/help/'+routes[selected]}/>}>
+   <section aria-label={names[selected]}>{panels[selected]}</section>
   </Page>
  </article>;
+}
+
+function GuideLinks({language='en'}){
+ const sv=language==='sv';
+ return <section aria-labelledby="help-project"><Stack gap={3}>
+  <h2 id="help-project">{sv?'Om Beacon':'About Beacon'}</h2>
+  <p>{sv?'Beacon är självhostad programvara med öppen källkod (Apache-2.0). Aktuell webbversion visas som Running web build under System status.':'Beacon is self-hosted, open-source software (Apache-2.0). See Running web build in System status for the current web build revision.'}</p>
+  <ul>
+   <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/LICENSE" target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
+  </ul>
+ </Stack></section>;
 }
 
 function SwedishGuide(){
@@ -38,8 +72,9 @@ function SwedishGuide(){
       <section aria-labelledby="help-find">
        <h2 id="help-find">1. Hitta det som behöver göras</h2>
        <Stack gap={3}>
-        <p>Öppna <Link lang="en" href="#/">Overview</Link> och börja i <strong lang="en">Priority advisories</strong>. Har du redan ett CVE-ID? Sök i <Link lang="en" href="#/advisories">Advisories</Link>. Välj <strong lang="en">All</strong> om du vill söka i hela listan. <strong lang="en">Work remaining</strong> är förvalt och visar pågående arbete. <strong lang="en">Completed</strong> visar ärenden där allt arbete är klart. Kontrollera vilket team som är valt om listan inte innehåller det du väntar dig.</p>
+        <p>Öppna <Link lang="en" href={guideHref('network','#/')}>Overview</Link> och börja i <strong lang="en">Priority advisories</strong>. Har du redan ett CVE-ID? Sök i <Link lang="en" href={guideHref('network','#/advisories')}>Advisories</Link>. Välj <strong lang="en">All</strong> om du vill söka i hela listan. <strong lang="en">Work remaining</strong> är förvalt och visar pågående arbete. <strong lang="en">Completed</strong> visar ärenden där allt arbete är klart. Kontrollera vilket team som är valt om listan inte innehåller det du väntar dig.</p>
         <p><strong lang="en">Work remaining</strong> är summan av <strong lang="en">Unresolved</strong> och <strong lang="en">Needs review</strong>. Under <strong lang="en">Devices</strong> kan du växla mellan <strong lang="en">All devices</strong>, <strong lang="en">Work remaining</strong> och <strong lang="en">Completed</strong>. Klart betyder att arbetet är hanterat, inte alltid att enheten är patchad.</p>
+
         <p>Välj <strong lang="en">My work</strong> i <strong lang="en">Overview</strong> för att se dina öppna tilldelningar. <strong lang="en">Last change</strong> visar senaste registrerade status- eller tilldelningsändring, inte automatiska bedömningar. I enhetsradens trepunktsmeny väljer du <strong lang="en">Assign</strong> och sedan <strong lang="en">Assign to me</strong>, eller väljer en kollega och bekräftar med <strong lang="en">Assign</strong>. Om arbetet redan är tilldelat, välj <strong lang="en">Change assignee</strong>, välj vem som tar över och bekräfta med <strong lang="en">Reassign</strong>.</p>
        </Stack>
       </section>
@@ -79,25 +114,11 @@ function SwedishGuide(){
        <h2 id="help-batch">4. Ändra status eller ansvarig för flera enheter</h2>
        <Stack gap={3}>
         <p>Under <strong lang="en">Devices</strong>, välj <strong lang="en">Select devices</strong> i tabellens verktygsrad. Är valet inte tillgängligt kan du sakna behörighet att ändra status eller tilldelning.</p>
-        <p>Markera enheter från samma kund och välj <strong lang="en">Change status</strong>. Välj en status som gäller för alla markerade enheter och skriv varför. Kontrollera listan innan du sparar.</p>
-        <p>Välj <strong lang="en">Change assignee</strong> för att tilldela upp till 25 enheter från samma kund. Välj en tillgänglig kollega eller <strong lang="en">Assign to me</strong> och spara med <strong lang="en">Assign</strong>. Med Microsoft-inloggning kan du tilldela dig själv; andra Microsoft-konton kan saknas i listan. Välj <strong lang="en">Done selecting devices</strong> när du vill lämna urvalsläget.</p>
+        <p>Markera de enheter du behöver, även från olika kunder, och välj <strong lang="en">Change status</strong>. Välj en status som gäller för alla markerade enheter och skriv varför. Kontrollera listan innan du sparar.</p>
+        <p>Välj <strong lang="en">Change assignee</strong> för att tilldela högst 25 markerade enheter, även från olika kunder. Välj en tillgänglig kollega eller <strong lang="en">Assign to me</strong> och spara med <strong lang="en">Assign</strong>. Med Microsoft-inloggning kan du tilldela dig själv; andra Microsoft-konton kan saknas i listan. Välj <strong lang="en">Done selecting devices</strong> när du vill lämna urvalsläget.</p>
        </Stack>
       </section>
-      <section aria-labelledby="help-account">
-       <h2 id="help-account">5. Inloggning och lösenord</h2>
-       <Stack gap={3}>
-        <p>Om din installation erbjuder Microsoft-inloggning kan du välja <strong lang="en">Sign in with Microsoft</strong>. Ändra och återställ i så fall lösenordet via organisationen. Lokala konton kan ändra sitt eget lösenord via <strong lang="en">Change password</strong> i kontomenyn.</p>
-        <p>Med SMTP aktiverat kan du registrera och verifiera din adress via <strong lang="en">Recovery email</strong>. Därefter kan du använda <strong lang="en">Forgot password?</strong> på inloggningssidan. Öppna återställningslänken på valfri enhet och ange ett nytt lösenord.</p>
-       </Stack>
-      </section>
-      <section aria-labelledby="help-setup">
-       <h2 id="help-setup">6. Lägg till inventarie och konfigurera Beacon</h2>
-       <Stack gap={3}>
-        <p>Skapa kunder och sajter under <Link href="#/customers" lang="en">Customers</Link>. Använd <strong lang="en">Import devices</strong> under Inventory för CSV-import. Ladda ned mallen, förhandsgranska och godkänn raderna innan du importerar. Befintliga enheter hoppas över om du inte väljer att uppdatera dem.</p>
-        <p>Operator konfigurerar <Link href="#/settings" lang="en">Settings</Link>: <strong lang="en">Sources</strong> för firmwarekataloger och sårbarhetskällor, <strong lang="en">SMTP</strong> för e-post och <strong lang="en">Single sign-on</strong> för Microsoft Entra ID. Spara SSO-utkastet, testa och aktivera det. Tilldela användarna approller i Entra. Lokal inloggning finns kvar.</p>
-        <p>Kontrollera synkroniseringar och bedömningsjobb i <strong lang="en">System status</strong>. En tom lista är inte bevis på att enheterna är säkra.</p>
-       </Stack>
-      </section>
+
      </Stack>;
 }
 
@@ -106,8 +127,9 @@ function EnglishGuide(){
       <section aria-labelledby="help-find">
        <h2 id="help-find">1. Find what needs attention</h2>
        <Stack gap={3}>
-        <p>Open <Link href="#/">Overview</Link> and start with <strong>Priority advisories</strong>. Already have a CVE ID? Search in <Link href="#/advisories">Advisories</Link>. Choose <strong>All</strong> to search the full list. <strong>Work remaining</strong> is the default and shows open work. <strong>Completed</strong> shows advisories with work recorded and none remaining. Check which team is selected if you cannot find what you expect.</p>
+        <p>Open <Link href={guideHref('network','#/')}>Overview</Link> and start with <strong>Priority advisories</strong>. Already have a CVE ID? Search in <Link href={guideHref('network','#/advisories')}>Advisories</Link>. Choose <strong>All</strong> to search the full list. <strong>Work remaining</strong> is the default and shows open work. <strong>Completed</strong> shows advisories with work recorded and none remaining. Check which team is selected if you cannot find what you expect.</p>
         <p><strong>Work remaining</strong> combines <strong>Unresolved</strong> and <strong>Needs review</strong>. Under <strong>Devices</strong>, switch between <strong>All devices</strong>, <strong>Work remaining</strong> and <strong>Completed</strong>. Completed means the work has been handled, not necessarily patched.</p>
+
         <p>Choose <strong>My work</strong> in <strong>Overview</strong> to see your open assignments. <strong>Last change</strong> shows the latest recorded status or assignment change, not automated assessments. In the device row’s actions menu, choose <strong>Assign</strong> and then <strong>Assign to me</strong>, or choose a colleague and confirm with <strong>Assign</strong>. If the work is already assigned, select <strong>Change assignee</strong>, choose the new assignee and confirm with <strong>Reassign</strong>.</p>
        </Stack>
       </section>
@@ -147,24 +169,91 @@ function EnglishGuide(){
        <h2 id="help-batch">4. Change status or assignee for several devices</h2>
        <Stack gap={3}>
         <p>Under <strong>Devices</strong>, choose <strong>Select devices</strong> in the table toolbar. If this option is unavailable, you may not have permission to change status or assignments.</p>
-        <p>Select devices from the same customer and choose <strong>Change status</strong>. Choose a status that applies to all selected devices and enter a reason. Check the list before saving.</p>
-        <p>Choose <strong>Change assignee</strong> to assign up to 25 devices from the same customer. Choose an eligible colleague or <strong>Assign to me</strong>, then select <strong>Assign</strong>. With Microsoft sign-in you can assign devices to yourself; other Microsoft accounts may be missing from the list. Choose <strong>Done selecting devices</strong> to exit selection mode.</p>
+        <p>Select the devices you need, including across customers, and choose <strong>Change status</strong>. Choose a status that applies to all selected devices and enter a reason. Check the list before saving.</p>
+        <p>Choose <strong>Change assignee</strong> to assign up to 25 selected devices, including across customers. Choose an eligible colleague or <strong>Assign to me</strong>, then select <strong>Assign</strong>. With Microsoft sign-in you can assign devices to yourself; other Microsoft accounts may be missing from the list. Choose <strong>Done selecting devices</strong> to exit selection mode.</p>
        </Stack>
       </section>
+
+     </Stack>;
+}
+
+
+// A specific guide can be read from either workspace. Links go to the documented
+// area rather than accidentally opening the other area's inventory or advisory list.
+function guideHref(area,hash){
+ if((area==='servers')===servers)return hash;
+ return `${location.pathname}?area=${area}${hash}`;
+}
+
+function GeneralGuide({language}){
+ return <Stack gap={6}>{language==='sv'?<>
+      <section><h2>Notiser och tilldelningar</h2><Stack gap={3}>
+        <p>Nya tilldelningar från kollegor visas under notisklockan tills de lästs. View all notifications visar de senaste 90 dagarnas notiser. Frivilliga e-postnotiser aktiveras under Account → Assignment notifications. Microsoft-roller för tilldelning speglar senaste verifierade inloggning eller sessionsförnyelse.</p>
+<p>Välj <strong lang="en">My work</strong> i Overview för öppna tilldelningar i aktuellt arbetsområde. Tilldela arbete via radens åtgärdsmeny, eller markera flera rader för att ändra status eller ansvarig. <strong lang="en">Last change</strong> visar senaste manuella status- eller tilldelningsändring.</p>
+</Stack></section>
       <section aria-labelledby="help-account">
-       <h2 id="help-account">5. Sign-in and passwords</h2>
+       <h2 id="help-account">Inloggning och lösenord</h2>
        <Stack gap={3}>
-        <p>If your installation offers Microsoft sign-in, choose <strong>Sign in with Microsoft</strong>. Change or recover that account’s password through your organisation. Local accounts can change their own password using <strong>Change password</strong> in the account menu.</p>
-        <p>With SMTP enabled, register and verify your address using <strong>Recovery email</strong>. Then use <strong>Forgot password?</strong> on the sign-in page. Open the reset link on any device and choose a new password.</p>
+        <p>Om din installation erbjuder Microsoft-inloggning kan du välja <strong lang="en">Sign in with Microsoft</strong>. Sessionen kan förnyas automatiskt vid aktivitet. Microsoft kan kräva ett engångsmedgivande eller ny inloggning. Ändra och återställ lösenordet via organisationen. Lokala konton kan ändra sitt eget lösenord via <strong lang="en">Change password</strong> i kontomenyn.</p>
+        <p>Med SMTP aktiverat kan du registrera och verifiera din adress via <strong lang="en">Recovery email</strong>. Därefter kan du använda <strong lang="en">Forgot password?</strong> på inloggningssidan. Öppna återställningslänken på valfri enhet och ange ett nytt lösenord. Operator kan också bjuda in nya lokala användare via e-post så att de väljer sitt eget lösenord.</p>
+        <p>Under <Link href="#/system/users" lang="en">Users &amp; roles</Link> hanterar Operator lokala konton och roller. Serverkonfigurerade konton kan inte redigeras där. Microsoft-roller hanteras i Entra ID; Microsoft-användare som har loggat in kan tilldelas ett team i Beacon. Team styr ansvar, inte behörighet. Lokala konton utan verifierad adress kan återställas av Operator med engångslösenord.</p>
+        <p>Välj <strong lang="en">Advisory notifications</strong> i kontomenyn för nya bekräftade träffar. Lokala användare verifierar återställningsadressen, väljer leverantörer och aktiverar prenumerationen. Microsoft-konton kräver en separat Graph-synk som Operator konfigurerar och testar under Single sign-on. Kontrollera åtkomsten och verifiera din e-postadress innan du aktiverar prenumerationen.</p>
        </Stack>
       </section>
       <section aria-labelledby="help-setup">
-       <h2 id="help-setup">6. Add inventory and configure Beacon</h2>
+       <h2 id="help-setup">Inventarie och konfiguration</h2>
        <Stack gap={3}>
-        <p>Create customers and sites under <Link href="#/customers">Customers</Link>. For CSV imports, use <strong>Import devices</strong> under Inventory. Download the template, preview and approve the rows before importing. Existing devices are skipped unless you choose to update them.</p>
-        <p>Operators configure <Link href="#/settings">Settings</Link>: <strong>Sources</strong> for firmware catalogs and vulnerability sources, <strong>SMTP</strong> for email and <strong>Single sign-on</strong> for Microsoft Entra ID. Save the SSO draft, test it and enable it. Assign users to app roles in Entra. Local sign-in remains available.</p>
-        <p>Check source sync and assessment jobs in <strong>System status</strong>. An empty list does not prove that devices are safe.</p>
+        <p>Skapa kunder och sajter under <Link href="#/customers" lang="en">Customers</Link>. Använd <strong lang="en">Import CSV</strong> under Inventory för CSV-import i valt arbetsområde. Ladda ned mallen, förhandsgranska och godkänn raderna innan du importerar. Befintliga enheter hoppas över om du inte väljer att uppdatera dem.</p>
+        <p>Operator konfigurerar <Link href="#/settings" lang="en">Settings</Link>: <strong lang="en">Sources</strong> för firmwarekataloger och sårbarhetskällor, <strong lang="en">SMTP</strong> för e-post, <strong lang="en">Notifications</strong> för kundnotiser och <strong lang="en">Single sign-on</strong> för Microsoft Entra ID. Spara SSO-utkastet, testa och aktivera det. Tilldela användarna approller i Entra. Lokal inloggning finns kvar.</p>
+        <p>Kontrollera synkroniseringar och bedömningsjobb i <strong lang="en">System status</strong>. En tom lista är inte bevis på att enheterna är säkra. Under <strong lang="en">Maintenance</strong> kan Operator hämta en krypterad kopia av databasen eller hela Beacon under drift. Spara lösenfrasen separat. Återställ i en ny isolerad installation.</p>
+        <p><strong lang="en">Reports &amp; export</strong> skapar rapporter för kopiering eller intern Excel-export; inget skickas automatiskt.</p>
        </Stack>
       </section>
-     </Stack>;
+ </>:<>
+      <section><h2>Notifications and assignments</h2><Stack gap={3}>
+        <p>New assignments from colleagues appear under the notification bell until read. View all notifications to see your recent 90-day history. Optional email reminders can be enabled in Account → Assignment notifications. Microsoft assignment roles reflect the last verified sign-in or renewal.</p>
+<p>Use <strong>My work</strong> in Overview to see open assignments. Assign work from the row actions menu, or select multiple rows to change status or assignee. <strong>Last change</strong> shows the latest recorded status or assignment change.</p>
+</Stack></section>
+      <section aria-labelledby="help-account">
+       <h2 id="help-account">Sign-in and passwords</h2>
+       <Stack gap={3}>
+        <p>If your installation offers Microsoft sign-in, choose <strong>Sign in with Microsoft</strong>. Your session can renew automatically during use. Microsoft may request one-time consent or another sign-in. Change or recover that account’s password through your organisation. Local accounts can change their own password using <strong>Change password</strong> in the account menu.</p>
+        <p>With SMTP enabled, register and verify your address using <strong>Recovery email</strong>. Then use <strong>Forgot password?</strong> on the sign-in page. Open the reset link on any device and choose a new password. Operators can invite new local users by email so they choose their own password.</p>
+        <p>In <Link href="#/system/users">Users &amp; roles</Link>, Operators manage local accounts and roles. Server-configured accounts cannot be edited there. Microsoft roles are managed in Entra ID; Microsoft users who have signed in can be assigned a Beacon team. Teams track responsibility, not access. Operators can reset local accounts without a verified address using a one-time password.</p>
+        <NotificationHelp/>
+       </Stack>
+      </section>
+      <section aria-labelledby="help-setup">
+       <h2 id="help-setup">Inventory and configuration</h2>
+       <Stack gap={3}>
+        <p>Create customers and sites under <Link href="#/customers">Customers</Link>. Use <strong>Import CSV</strong> under Inventory to import records in the selected workspace. Download the template, preview and approve the rows before importing. Existing devices are skipped unless you choose to update them.</p>
+        <p>Operators configure <Link href="#/settings">Settings</Link>: <strong>Sources</strong> for firmware catalogs and vulnerability sources, <strong>SMTP</strong> for email, <Link href="#/settings/notifications">Notifications</Link> for customer alerts and <strong>Single sign-on</strong> for Microsoft Entra ID. Save the SSO draft, test it and enable it. Assign users to app roles in Entra. Local sign-in remains available.</p>
+        <p>Check source sync and assessment jobs in <strong>System status</strong>. An empty list does not prove that devices are safe. Operators can download an encrypted database or full Beacon backup from <strong>Maintenance</strong> while Beacon runs. Keep the passphrase separately. Restore into a new isolated installation.</p>
+        <p><strong>Reports &amp; export</strong> provides report previews for copying and an internal Excel export; nothing is sent automatically.</p>
+       </Stack>
+      </section>
+ </>}</Stack>;
+}
+
+function ServerGuide({language}){
+ const sv=language==='sv';
+ return <Stack gap={6}>
+  <h2>{sv?'Snabbguide för Windows Server':'Windows Server quick guide'}</h2>
+  <p>{sv?'Från verifierad serverinventering till en säkerhetsuppdatering och uppföljning.':'From verified server inventory to a security update and follow-up.'}</p>
+  <section><h2>{sv?'1. Inventera servrar':'1. Add server inventory'}</h2><Stack gap={3}>
+   <p>{sv?'Beacon stöder konventionella x64 LTSC Standard och Datacenter för Windows Server 2019, 2022 och 2025. Hotpatch, Annual Channel och ESU ingår inte.':'Beacon supports conventional x64 LTSC Standard and Datacenter for Windows Server 2019, 2022 and 2025. Hotpatch, Annual Channel and ESU are excluded.'}</p>
+   <p><Link href={guideHref('servers','#/assets/import')}>Import CSV</Link>{sv?' med stabilt externt ID, produkt-ID, utgåva, fullständigt buildnummer och observationstid. Kontrollera kund och site i förhandsgranskningen.':' with a stable external ID, product ID, edition, full build and observation timestamp. Confirm the customer and site in preview.'}</p>
+   <p>{sv?'Desktop / Server Core-ID är 11571 / 11572 för 2019, 11923 / 11924 för 2022 och 12436 / 12437 för 2025.':'Desktop / Server Core IDs are 11571 / 11572 for 2019, 11923 / 11924 for 2022 and 12436 / 12437 for 2025.'}</p>
+  </Stack></section>
+  <section><h2>{sv?'2. Hitta uppdateringar':'2. Find security updates'}</h2><Stack gap={3}>
+   <p>{sv?'Under ':'In '}<Link href="#/settings/sources">Sources</Link>{sv?' kan Operator aktivera automatisk synk av Microsoft-advisories eller begära en synk för en månad. Oförändrade verifierade historiska utgåvor hämtas inte igen.':' an Operator can enable automatic Microsoft advisory sync or request one month manually. Verified unchanged historical releases are not downloaded again.'}</p>
+   <p>{sv?'Öppna ':'Open '}<Link href={guideHref('servers','#/server-updates')}>Server updates</Link>{sv?' från Overview för att gruppera öppna fynd per server och verifierad uppdatering. Fix visar KB-länken och verifierat buildnummer när underlag finns. Fäll ut raden för åtgärdssteg och enskilda CVE-ID.':' from Overview to group open findings by server and verified update. Fix links the KB and shows its verified fixed build when evidence is available. Expand a row for next steps and individual CVEs.'}</p>
+   <p>{sv?'En bekräftad uppdatering bevisar inte att en valfri serverroll är installerad. Fynd utan verifierat underlag behöver utredas.':'A confirmed update target does not prove that an optional server role is installed. Findings without verified evidence require investigation.'}</p>
+  </Stack></section>
+  <section><h2>{sv?'3. Åtgärda och följ upp':'3. Remediate and follow up'}</h2><Stack gap={3}>
+   <p>{sv?'Öppna ':'Open '}<Link href={guideHref('servers','#/advisories')}>Advisories</Link>{sv?' och fäll ut serverraden för att läsa build, KB och bedömningsunderlag. Använd Actions för att tilldela arbete och dokumentera status.':' and expand a server row to review its build, KB and assessment evidence. Use Actions to assign work and document status.'}</p>
+   <p>{sv?'Importera en nyare verifierad observation efter patchning och kontrollera ombedömning och arbetshistorik. Reports & export ger rapporter för kopiering och intern Excel-export.':'Import a newer verified observation after patching and review reassessment and work history. Reports & export provides copyable summaries and internal Excel export.'}</p>
+   <InlineNotification kind="info" lowContrast hideCloseButton title={sv?'Beacon uppgraderar inte servern.':'Beacon does not upgrade the server.'} subtitle={sv?'Registrera det buildnummer och den observationstid som faktiskt verifierats.':'Record the build and observation timestamp that were actually verified.'}/>
+  </Stack></section>
+ </Stack>;
 }

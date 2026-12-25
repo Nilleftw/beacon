@@ -244,13 +244,24 @@ class EntraStore:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def _change(self, change: Callable[[EntraState], EntraState]) -> EntraState:
+    @contextmanager
+    def active_login(self, activation: UUID) -> Iterator[None]:
+        """Serialize final login binding against registration changes."""
+        with self._locked(self._checked_dir()):
+            if self.read().activation_id != activation:
+                raise EntraSettingsError("ENTRA_ACTIVE_CHANGED")
+            yield
+
+    def _change(self, change: Callable[[EntraState], EntraState],
+                invalidate: Callable[[], None] | None = None) -> EntraState:
         directory = self._checked_dir()
         try:
             with self._locked(directory):
                 previous = self.read()
                 result = change(previous)
                 if result != previous:
+                    if previous.activation_id != result.activation_id and invalidate is not None:
+                        invalidate()
                     self._write(directory, result)
                 return result
         except OSError:
@@ -292,7 +303,7 @@ class EntraStore:
 
         return self._change(change)
 
-    def enable(self, revision: UUID) -> EntraState:
+    def enable(self, revision: UUID, *, invalidate: Callable[[], None] | None = None) -> EntraState:
         def change(state: EntraState) -> EntraState:
             if state.draft is None or state.draft.revision != revision:
                 raise EntraSettingsError("ENTRA_DRAFT_CHANGED")
@@ -304,9 +315,9 @@ class EntraStore:
                 state, active=state.draft, pinned_tenant_id=state.draft.tenant_id, activation_id=uuid4()
             )
 
-        return self._change(change)
+        return self._change(change, invalidate)
 
-    def disable(self, revision: UUID) -> EntraState:
+    def disable(self, revision: UUID, *, invalidate: Callable[[], None] | None = None) -> EntraState:
         def change(state: EntraState) -> EntraState:
             if state.active is None or state.active.revision != revision:
                 raise EntraSettingsError("ENTRA_ACTIVE_CHANGED")
@@ -315,4 +326,4 @@ class EntraStore:
             draft = replace(state.draft, revision=uuid4()) if state.draft else None
             return replace(state, active=None, draft=draft, tested_revision=None, activation_id=None)
 
-        return self._change(change)
+        return self._change(change, invalidate)

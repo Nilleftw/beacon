@@ -33,7 +33,8 @@ Follow [backup and restore](#upgrades-and-backups) for the full installation.
 Both stacks pass the optional `BEACON_LOCAL_SESSION_MINUTES` from the
 installation’s existing `.env` to the web service. Leave it unset for the
 [application defaults](AUTH.md#session-limits-for-local-accounts) of 30 minutes
-idle and 8 hours maximum. An explicit value such as 90 shortens the absolute
+idle and 8 hours maximum, also used by managed Entra renewal sessions. An explicit
+value such as 90 shortens the absolute
 limit to 90 minutes. Recreate the web service and sign in again after a change.
 
 An older image can still use its previous timeout. Changing Compose alone
@@ -90,8 +91,9 @@ The first successful change deletes the database secret in the same transaction.
 Protect Docker access, volumes and backups together. Never share their contents.
 If setup is still running, wait for web readiness and retry the command.
 
-For an installer-supplied password (16–1024 characters), use a private Bash
-terminal before the first Compose Up. This avoids saving it in shell history
+For an installer-supplied password (16–1024 characters), choose a unique
+password that passes Beacon's [offline password screening](AUTH.md#local-password-screening).
+Use a private Bash terminal before the first Compose Up. This avoids saving it in shell history
 or `.env`. Docker administrators can inspect the initial container environment.
 
 ```bash
@@ -109,8 +111,7 @@ their password and require the [offline cutover](AUTH.md#protected-bootstrap-ope
 before self-service changes. Keep the matching image, Compose files, named
 volumes and database together. Never delete volumes to reset a password.
 
-The app does not wait for advisory imports to finish. Both stock Compose
-paths wire the services below with a matching image. Optional integrations
+The app does not wait for advisory imports to finish. The table describes the online stacks at this source revision. Optional integrations
 require their specific configuration or profiles. See
 [public sources](#public-sources-and-offline-installs) for coverage and how to
 run offline.
@@ -123,8 +124,16 @@ run offline.
 | Optional Cisco Software Checker | GUI opt-in | GUI opt-in |
 | Optional Microsoft Entra sign-in | Available with a matching image | Available |
 | SMTP test delivery and local password recovery | GUI tests and self-service recovery | GUI tests and self-service recovery |
+| Microsoft MSRC and Windows build catalog | Manual or opt-in automatic sync | Manual or opt-in automatic sync |
+| Microsoft advisory email authorization | Separate opt-in Graph worker | Worker absent |
+| Online backups and isolated recovery | Operator backup and host recovery | Services absent |
 
 ### Updates
+
+For the proposed [v0.1.0 upgrade](releases/v0.1.0.md), follow the
+[existing installation procedure](RELEASING.md#existing-installations).
+The new services and volumes require matching Compose files. Use the
+image-only steps below only when the release keeps the same stack definition.
 
 The prebuilt stack uses the `:stable` tag. When publishing is enabled and CI passes on `main`,
 the publishing workflow builds and verifies the exact revision before advancing
@@ -275,20 +284,22 @@ to choose the window. Failed documents retry behind unattempted ones. Changing
 the window does not delete imported advisories or reset progress. Both stacks
 also run [Fortinet historical advisories](#fortinet-historical-advisories).
 
-To start without public feeds, Checker or SMTP diagnostics, copy the `compose.offline.yaml` **from the same
+To start without public feeds, Checker, mail delivery or Graph sync, copy the `compose.offline.yaml` **from the same
 directory as your stack's base file** to `compose.override.yaml` before first
 start. If an override already exists, keep it and include both override files
 explicitly in every Compose command. Stop running jobs before switching:
 
 ```sh
-docker compose --profile recovery stop fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle checker checker-plan smtp recovery-mail
+docker compose stop fortinet fortinet-history cisco msrc kev fortios-catalog fortinet-lifecycle checker checker-plan smtp recovery-mail
+# Matching prebuilt stack only
+docker compose stop entra-sync
 ```
 
 The override keeps previously imported data and named volumes. Do not opt in to
 its `enable-public-advisories` profile when staying offline. It is not a network
 deny rule. Pre-stage any required registry and build dependencies. The offline overlay also excludes
 Checker and SMTP diagnostics unless you explicitly select `checker` or
-`smtp`. Remove any inherited profile selections, including `recovery`, for
+`smtp`. Remove any inherited profile selections, including `recovery` and `entra-sync`, for
 a fully offline start. Explicitly targeting a service can also start it.
 
 ## Optional SMTP relay
@@ -297,7 +308,8 @@ In a normal installation, open [Settings → SMTP](ADMIN_GUIDE.md#4-configure-sm
 as an Operator. The diagnostic worker starts automatically. Saving settings
 does not send a message. Choose **Send test email** to test a relay.
 Password recovery uses the enabled GUI relay by default.
-No reports or notifications are sent automatically.
+Reports are previewed or exported manually. Enabled subscriptions, assignment
+reminders and account events can generate mail without a test request.
 
 For host-managed settings or recovery delivery, use the protected `.env`.
 Choose exactly one TLS mode: `starttls` (defaults to TCP 587) requires STARTTLS
@@ -330,7 +342,7 @@ owner or relay credential.
 After changing deployment settings, recreate the stack with the existing project and overlays.
 
 The worker can reach the relay and the private database network. Its database
-role can access only the diagnostic queue. It receives neither owner nor
+role processes diagnostics, notification deliveries and verification mail. It receives neither owner nor
 application credentials and has no incoming port. Only the host operator
 can use the following command. Use the same project options and overlays for all
 commands.
@@ -351,8 +363,8 @@ and lost in-flight work are marked uncertain, never replayed. Terminal rows
 clear their recipient, but PostgreSQL backups and write-ahead logs can retain
 earlier values. Protect them as installation data. Output does not expose
 recipient addresses, credentials, relay responses or message content. Stop
-the worker with `docker compose stop smtp`; this pauses
-processing without removing queued diagnostics.
+the worker with `docker compose stop smtp`; this pauses diagnostics and notifications.
+The separate `recovery-mail` worker can still send account mail.
 
 Allow only the configured relay's TCP port and DNS resolution from this
 optional service. No incoming port is required. See the [network
@@ -360,12 +372,18 @@ matrix](NETWORK.md) and [issue #4](https://github.com/Nilleftw/beacon/issues/4).
 
 ## Upgrades and backups
 
+The [encrypted full-installation recovery helper](OPERATIONS.md#encrypted-full-installation-recovery-compose)
+is a separate host tool that requires downtime. For routine backups on a matching prebuilt stack, use
+[Settings → Maintenance](OPERATIONS.md#online-application-backup) without
+stopping services. Recovery requires a separate empty project. Plan a
+maintenance window for an upgrade or recovery cutover.
+
 Use the same Compose project and preserve the complete installation. Back up
 the protected `.env`, Compose files and overlays, database, TLS, source and
 configuration volumes, and any separate secret files. Include prebuilt
 initialization volumes and optional SMTP, Entra or Checker settings when
 present. Follow the [restore drill](OPERATIONS.md#backup-and-restore-drill).
-A database-only backup, run from the deployment directory, is:
+For a separate raw PostgreSQL dump outside the encrypted Maintenance workflow, run:
 
     umask 077
     docker compose exec -T db \
@@ -397,7 +415,7 @@ installation, simply enable SMTP in Settings and test delivery. The recovery
 worker starts with Compose, remains idle until a GUI relay is enabled, and
 uses a read-only mount of the same relay configuration. Users can then
 verify a recovery email under Account and request a reset from the login page.
-No mail is sent when saving settings or at startup.
+Saving settings does not enqueue a test. Starting workers can process eligible queued mail.
 
 Reset links use the trusted deployment HTTPS address (configured proxy origin,
 otherwise the bind address and HTTPS port). Set `BEACON_LOCAL_RECOVERY_ORIGIN`
@@ -445,8 +463,9 @@ KEV schedule, if the service is running.
 ## Additional firmware catalogs
 
 Under **Settings → Sources**, Operators can independently enable FortiManager,
-FortiAnalyzer, FortiClient EMS, FortiAuthenticator, Cisco ASA and Cisco FTD release metadata. These
-catalogs start disabled; the existing FortiOS policy is unchanged. Scheduled
+FortiAnalyzer, FortiClient EMS, FortiAuthenticator, FortiSwitchOS, FortiAP,
+FortiAP-W2, Cisco ISE, Cisco ASA and Cisco FTD [release metadata](fortios-release-catalog.md). These
+catalogs start disabled; the existing FortiOS policy is unchanged. Fortinet
 refreshes use the public Fortinet Documentation Library over HTTPS on TCP 443,
 with no credentials, inventory transfer or firmware image downloads. Cisco ASA
 reads exact published versions and model compatibility from `www.cisco.com:443`
@@ -494,5 +513,5 @@ The heartbeat reveals no relay credentials and does not test the relay.
 Relay acceptance does not prove inbox delivery. After an uncertain attempt,
 check the inbox before sending another message. Access to the private
 `smtp_settings` volume, including backups, must be restricted as it holds
-relay credentials. This GUI override does not change the separately
-configured recovery-mail transport.
+relay credentials. The recovery worker uses this override in `auto` mode.
+An explicitly host-managed recovery relay stays separate.

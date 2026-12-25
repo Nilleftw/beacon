@@ -13,6 +13,8 @@ from fortiwatch.advisory_revisions import advisory_revision_order
 from fortiwatch.db import AdvisoryRevision, Asset, Finding, WorkflowEvent
 from fortiwatch.findings import _assessment_fingerprint
 from fortiwatch.inventory import TrustedPrincipal, authorize
+from fortiwatch.msrc import evidence_context
+from fortiwatch.windows import WindowsEvidence
 
 STATES = frozenset({
     "INVESTIGATING", "PLANNED", "RESOLVED", "ACCEPTED_RISK", "NOT_APPLICABLE", "AWAITING_VERIFICATION",
@@ -76,7 +78,7 @@ def _lock_assets(
     # This serializes decisions with version edits, retirement and other decisions.
     rows = connection.execute(select(
         Asset.id, Asset.vendor, Asset.product, Asset.version, Asset.platform,
-        Asset.edition, Asset.model, Asset.retired_at,
+        Asset.edition, Asset.model, Asset.retired_at, Asset.last_verified_at,
     ).where(
         Asset.tenant_id == tenant_id, Asset.id.in_(asset_ids),
     ).order_by(Asset.id).with_for_update()).mappings()
@@ -97,6 +99,7 @@ def _append_workflow(
     connection: Connection, principal: TrustedPrincipal, tenant_id: UUID,
     asset_id: UUID, asset: Mapping[str, object], vendor: str, advisory_id: str,
     latest_revision: str | None, change: WorkflowChange, *, require_affected: bool = False,
+    windows: WindowsEvidence | None = None,
 ) -> dict[str, object]:
     finding = connection.execute(select(
         Finding.latest_revision_sha256, Finding.latest_asset_fingerprint, Finding.match_state, Finding.reason,
@@ -110,8 +113,10 @@ def _append_workflow(
         raise WorkflowConflict("batch selection requires current affected findings")
     if (asset["retired_at"] is not None or latest_revision != finding.latest_revision_sha256
         or _assessment_fingerprint(
-            dict(asset), advisory_id, finding.latest_revision_sha256, reason=finding.reason,
-        ) != finding.latest_asset_fingerprint):
+            dict(asset), advisory_id, finding.latest_revision_sha256, reason=finding.reason, windows=windows,
+        ) != finding.latest_asset_fingerprint
+        or vendor == "microsoft" and (windows is None or windows.source_stale(advisory_id)
+            or windows.observation_stale(asset["last_verified_at"]))):
         raise WorkflowConflict("finding evidence needs reevaluation")
     latest = connection.scalar(select(WorkflowEvent.id).where(
         WorkflowEvent.tenant_id == tenant_id, WorkflowEvent.asset_id == asset_id,
@@ -145,9 +150,11 @@ def change_workflow(
     with engine.begin() as connection:
         scope = authorize(connection, principal, tenant_id, write=True)
         asset = _lock_assets(connection, scope.tenant_id, [asset_id])[asset_id]
+        windows = evidence_context(connection, vendor == "microsoft")
         revision = _latest_revision(connection, vendor, advisory_id)
         return _append_workflow(
             connection, principal, scope.tenant_id, asset_id, asset, vendor, advisory_id, revision, change,
+            windows=windows,
         )
 
 
@@ -171,11 +178,12 @@ def change_workflow_batch(
     with engine.begin() as connection:
         scope = authorize(connection, principal, tenant_id, write=True)
         assets = _lock_assets(connection, scope.tenant_id, asset_ids)
+        windows = evidence_context(connection, vendor == "microsoft")
         revision = _latest_revision(connection, vendor, advisory_id)
         events = {asset_id: _append_workflow(
             connection, principal, scope.tenant_id, asset_id, assets[asset_id],
             vendor, advisory_id, revision, changes[asset_id],
-            require_affected=state in BATCH_CLOSURE_STATES,
+            require_affected=state in BATCH_CLOSURE_STATES, windows=windows,
         ) for asset_id in sorted(asset_ids)}
         return [{"asset_id": asset_id, **events[asset_id]} for asset_id in asset_ids]
 

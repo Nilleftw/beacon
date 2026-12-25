@@ -31,6 +31,7 @@ def fortios_lifecycle(
     if inventory_vendor(vendor) != "fortinet":
         return None
     family_name = family.strip().casefold()
+    family_name = "fortiswitch" if family_name == "fortiswitchos" else family_name
     is_gate = family_name == "fortigate" or inventory_product("fortinet", family) == "fortios"
     model_name = model.strip().upper()
     if is_gate and model_name == "FORTIGATE VIRTUAL DOMAIN":
@@ -92,9 +93,15 @@ def fortios_lifecycle(
             out.update(Lifecycle(vendor_final_release=last, vendor_final_release_source=HARDWARE_SOURCE))
     if sku in _VERIFIED_MODELS:
         out.update(Lifecycle(verified_release="8.0.1", verified_release_source=RELEASE_NOTES))
-    if is_gate and installed and (v := re.fullmatch(r"v?(\d+\.\d+)\.\d+", installed, re.I)):
+    software_name = "FortiOS" if is_gate else {
+        "fortiswitch": "FortiSwitchOS", "fortiap": "FortiAP", "fortimanager": "FortiManager",
+        "fortianalyzer": "FortiAnalyzer", "forticlient ems": "FortiClient EMS",
+    }.get(family_name)
+    if software_name and installed and (v := re.fullmatch(
+        r"v?(\d+\.\d+)\.\d+(?:-build[0-9]{4}|\.[0-9]{4})?", installed, re.I,
+    )):
         branch = v.group(1)
-        if firmware_end := snapshot["software"]["FortiOS"].get(branch):
+        if firmware_end := snapshot["software"].get(software_name, {}).get(branch):
             out.update(
                 Lifecycle(
                     firmware_branch=branch,

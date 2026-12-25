@@ -1,4 +1,4 @@
-const releaseBranch=version=>version.split('.').slice(0,2).join('.');
+const releaseBranch=version=>/^\d+\.\d+/.exec(version)?.[0]??version;
 const fortinetVersion=/^v?(\d+\.\d+\.\d+)(?:\.(\d+)(?:\.[A-Z])?|\.?[A-Z]?-build(\d+)(?:-(\d{6}))?)?$/i;
 const normal=value=>String(value??'').trim().toLowerCase().replace(/[-_ ]+/g,'');
 const oneOf=(value,choices)=>choices.includes(normal(value));
@@ -21,12 +21,17 @@ observationScopes.asr1001x={vendor:'Cisco',product:'Cisco IOS XE',platform:'ASR1
 export let firmwareReleases=[];
 let fortiosRows=[],productRows=[];
 const publicProducts=new Map([
+ ['fortiswitchos',{name:'FortiSwitchOS',prefix:'FS'}],
+ ['fortiswitch',{name:'FortiSwitchOS',prefix:'FS'}],
+ ['fortiap',{name:'FortiAP',prefix:'FAP'}],
+ ['fortiapw2',{name:'FortiAP-W2',prefix:'FAP'}],
  ['fortimanager',{name:'FortiManager',prefix:'FMG'}],
  ['fortianalyzer',{name:'FortiAnalyzer',prefix:'FAZ'}],
  ['forticlientems',{name:'FortiClient EMS'}],
  ['fortiauthenticator',{name:'FortiAuthenticator',prefix:'FAC'}],
  ['ciscoasa',{name:'Cisco ASA',vendor:'Cisco'}],
  ['ciscoftd',{name:'Cisco FTD',vendor:'Cisco'}],
+ ['ciscoise',{name:'Cisco ISE',vendor:'Cisco'}],
 ]);
 const publish=()=>{firmwareReleases=[...fortiosRows,...productRows];};
 export function loadProductReleases(items){
@@ -53,6 +58,7 @@ const gateSku=model=>{
 export const isFortios=(vendor,product)=>normal(vendor)==='fortinet'&&
  (oneOf(product,['fortios','fortigate'])||/^FortiGate[ -]+\d[A-Z0-9-]*$/i.test(product));
 const isAsa=(vendor,product)=>normal(vendor)==='cisco'&&oneOf(product,['asa','ciscoasa']);
+const isIse=(vendor,product)=>normal(vendor)==='cisco'&&oneOf(product,['ise','ciscoise','identityservicesengine','ciscoidentityservicesengine','ciscoidentityservicesenginesoftware']);
 const asaSku=model=>{
  const compact=String(model??'').trim().toUpperCase().replace(/^CISCO /,'').replace(/\s+/g,'');
  if(['ASAV','ASAVIRTUAL'].includes(compact))return 'ASAV';
@@ -75,6 +81,14 @@ export function recordedFirmwareIdentity(vendor,product,rawVersion){
   const release=isAsa(vendor,product)?canonicalAsa(value):value;
   return /^\d+(?:\.\d+){2,3}$/.test(release)?
    {version:release,branch:releaseBranch(release)}:unknown;
+ }
+ if(isIse(vendor,product)){
+  // Group only equivalent explicit patch spellings; never infer a cumulative
+  // patch from a 4-part build or from an unknown/suffixed observation.
+  const patch=/^(\d+\.\d+)(?:\.0)?(?: ?P| Patch )([1-9][0-9]?)$/i.exec(value);
+  if(patch)return {version:patch[1]+' patch '+patch[2],branch:patch[1]};
+  const release=/^(\d+\.\d+)(?:\.\d+\.\d+)?$/.exec(value);
+  return release?{version:value,branch:release[1]}:unknown;
  }
  const family=publicProducts.get(normal(product));
  if(normal(vendor)==='fortinet'&&(isFortios(vendor,product)||family&&!family.vendor)){
@@ -106,7 +120,8 @@ export function releasesForProduct(vendor,product,model){
  if(normal(vendor)!=='fortinet')return [];
  const family=publicProducts.get(normal(product));
  if(!family?.prefix||!model)return [];
- const sku=String(model).trim().toUpperCase().replaceAll('_','-').replace(new RegExp('^'+family.name+'[ -]+','i'),family.prefix+'-');
+ const sku=String(model).trim().toUpperCase().replaceAll('_','-').replace(new RegExp('^'+family.name+'[ -]+','i'),family.prefix+'-')
+  .replace(/^FORTISWITCH[ -]+/i,'FS-').replace(/^FORTIAP[ -]+/i,'FAP-');
  const normalized=/^\d[A-Z0-9-]*$/.test(sku)||(family.prefix==='FAC'&&sku==='VM')?family.prefix+'-'+sku:sku;
  return productRows.filter(r=>r.product===family.name&&r.models.includes(normalized));
 }
@@ -145,7 +160,12 @@ const observedVersions={
  asr1001x:/^16\.6\.4$/,
 };
 export function installedFirmware(vendor,product,rawVersion,model){
- if(isFortios(vendor,product))return catalogRelease(vendor,product,rawVersion,model);
+ const verified=catalogRelease(vendor,product,rawVersion,model);
+ if(verified||isFortios(vendor,product))return verified;
+ if(isIse(vendor,product)){
+  const identity=recordedFirmwareIdentity(vendor,product,rawVersion);
+  return identity&&identity.branch!=='Unknown'?{...identity,vendor:'Cisco',product:'Cisco ISE'}:null;
+ }
  const raw=String(rawVersion??'').trim();
  const key=Object.keys(observedVersions).find(name=>{
   const scope=observationScopes[name];
@@ -177,6 +197,9 @@ export function firmwareLabel(vendor,product,rawVersion,model){
   if(!match)return raw;
   const build=match[2]??match[3];
   return match[1]+(build?' · build '+build:'');
+ }
+ if(isIse(vendor,product)){
+  return raw;
  }
  if(isAsa(vendor,product)){
   const normalized=canonicalAsa(raw);

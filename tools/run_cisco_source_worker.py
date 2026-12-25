@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import TypedDict
 from uuid import uuid4
 
-from sqlalchemy import Engine, insert
+from sqlalchemy import Engine, insert, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from fortiwatch.cisco_db import BACKFILL_FAMILIES, scan_cisco_paths, scan_ios_xe_paths
 from fortiwatch.cisco_lifecycle import refresh_asa_lifecycle
 from fortiwatch.cisco_scan_plan import plan_recent_history, plan_scan
 from fortiwatch.cisco_source import (
+    BASE_URL,
     MAX_INDEX_BYTES,
     MAX_ITEMS,
     Fetcher,
@@ -28,7 +29,7 @@ from fortiwatch.cisco_source import (
     fetch_cisco,
     valid_path,
 )
-from fortiwatch.db import IngestionRun
+from fortiwatch.db import AdvisoryRevision, IngestionRun
 from fortiwatch.importer import engine_from_env
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
@@ -110,8 +111,8 @@ def sync_cycle(
     directory = archive / "cisco"
     directory.mkdir(parents=True, exist_ok=True)
     checkpoint = directory / (
-        "worker-supported-backfill-checkpoint-v4.json" if backfill or include_history
-        else "worker-supported-incremental-checkpoint-v1.json" if supported_families
+        "worker-supported-backfill-checkpoint-v5.json" if backfill or include_history
+        else "worker-supported-incremental-checkpoint-v2.json" if supported_families
         else "worker-checkpoint.json"
     )
     coverage_details = (
@@ -157,6 +158,23 @@ def _sync_checkpoint(
     previous = _read_checkpoint(checkpoint)
     _, changes, _ = discover_cisco(archive, fetch)
     existing = previous
+    # v4/v1 had already marked skipped (then unsupported) families observed.
+    # Start v5/v2 from imported unchanged URLs only. Replay other unchanged
+    # paths within the ordinary scan limit, preferably from their verified
+    # local archive, without revisiting imported paths or mutating old cursors.
+    prior_name = {
+        "worker-supported-backfill-checkpoint-v5.json": "worker-supported-backfill-checkpoint-v4.json",
+        "worker-supported-incremental-checkpoint-v2.json": "worker-supported-incremental-checkpoint-v1.json",
+    }.get(checkpoint.name)
+    prior = _read_checkpoint(checkpoint.with_name(prior_name)) if prior_name else None
+    retained_paths = frozenset(path for path, stamp in prior[0].items()
+                               if changes.get(path) == stamp) if prior else frozenset()
+    if previous is None and prior is not None:
+        with engine.connect() as connection:
+            imported_urls = set(connection.scalars(select(AdvisoryRevision.source_url).where(
+                AdvisoryRevision.vendor == "cisco").distinct()))
+        previous = ({path: prior[0][path] for path in retained_paths
+                     if BASE_URL + path in imported_urls}, prior[1])
     if previous is None and supported_families and not include_history:
         legacy = _read_checkpoint(checkpoint.with_name("worker-checkpoint.json"))
         if legacy is not None:
@@ -168,13 +186,15 @@ def _sync_checkpoint(
                 if datetime.fromisoformat(changes.get(path, stamp)) < cutoff
             }, "")
     cutoff_year = datetime.now(UTC).year - history_years + 1 if history_years is not None else None
-    retry_path = checkpoint.with_name("worker-recent-history-retries-v1.json")
+    retry_path = checkpoint.with_name("worker-recent-history-retries-v2.json")
     saved_retries: dict[str, str] = {}
     retries: dict[str, str] = {}
     if cutoff_year is not None:
         older, after = previous or ({}, "")
         observed = {path: stamp for path, stamp in older.items() if path in changes}
-        saved_retries, _ = _read_checkpoint(retry_path) or ({}, "")
+        saved_retries, _ = (_read_checkpoint(retry_path)
+                            or _read_checkpoint(retry_path.with_name("worker-recent-history-retries-v1.json"))
+                            or ({}, ""))
         paths, retries, pending_count = plan_recent_history(
             changes, observed, saved_retries, limit, cutoff_year=cutoff_year,
         )
@@ -185,7 +205,10 @@ def _sync_checkpoint(
         )
     if backfill or supported_families:
         imported, skipped, failures = scan_cisco_paths(
-            engine, archive, paths, fetch, families=BACKFILL_FAMILIES,
+            engine, archive, paths, fetch, families=BACKFILL_FAMILIES, cached_paths=retained_paths,
+            live_paths=frozenset(path for path in paths if not backfill and path not in retained_paths
+                                 and datetime.fromisoformat(changes[path])>=
+                                 datetime.now(UTC)-timedelta(days=7)),
         )
     else:
         imported, skipped, failures = scan_ios_xe_paths(engine, archive, paths, fetch)

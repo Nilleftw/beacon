@@ -21,8 +21,7 @@ technician decision remains separate from the automatic assessment.
 - Cisco Meraki MX, Z, MR and MS: use the existing reviewed model and firmware
   scopes and same-train published fixed-release thresholds.
 
-New products and vendors must implement this contract when added. Windows
-Server is not supported by this change: its adapter must understand product
-and servicing branch, the installed build and vendor-backed cumulative update
-supersedence. Do not compare KB identifiers or unrelated build branches as
-though they were one firmware train.
+For new firmware adapters, preserve this contract. The separate
+[Windows Server assessment](WINDOWS_SERVER.md#interpreting-windows-coverage)
+uses product identity, servicing branch, observed build and corroborated
+cumulative update history. Never compare KB numbers as firmware versions.

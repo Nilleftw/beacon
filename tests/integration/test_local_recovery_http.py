@@ -219,6 +219,15 @@ def test_http_enroll_verify_and_reset_with_tls(http_setup, worker, relay_module,
                 reused = signed_out.post(PATH + "/redeem", headers=ORIGIN_HEADER,
                                          json={"token": reset_token, "new_password": OLD})
                 assert reused.status_code == 422 and reused.json() == {"error": {"code": "PASSWORD_REUSE"}}
+                weak = "1234567890123456"
+                blocked = signed_out.post(PATH + "/redeem", headers=ORIGIN_HEADER,
+                                          json={"token": reset_token, "new_password": weak})
+                assert blocked.status_code == 422
+                assert blocked.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
+                assert weak not in blocked.text
+                invalid_weak = signed_out.post(PATH + "/redeem", headers=ORIGIN_HEADER,
+                                              json={"token": "B" * 43, "new_password": weak})
+                assert invalid_weak.status_code == 400
                 reply = signed_out.post(
                     PATH + "/redeem", json={"token": reset_token, "new_password": NEW}, headers=ORIGIN_HEADER
                 )
@@ -358,6 +367,9 @@ def test_managed_password_change_rotates_only_own_local_sessions(http_setup, wor
         assert user.post(path, headers=headers,
                          json={**body, "password": "wrong-password"}).status_code == 401
         assert user.post(path, headers=headers, json={**body, "new_password": OLD}).status_code == 400
+        weak = user.post(path, headers=headers, json={**body, "new_password": "1234567890123456"})
+        assert weak.status_code == 422 and weak.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
+        assert user.get("/auth/session").json()["authenticated"]
         assert other.get("/auth/session").json()["authenticated"]
         result = user.post(path, headers=headers, json=body)
         assert result.status_code == 204

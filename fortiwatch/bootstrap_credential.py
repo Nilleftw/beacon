@@ -12,6 +12,7 @@ from sqlalchemy import Connection, delete, text
 
 from fortiwatch.db import AuthSession
 from fortiwatch.local_auth import LocalAuthSettings, _valid_hash, hash_password, verify_password
+from fortiwatch.password_policy import origin_context, validate_new_password
 from fortiwatch.sessions import _digest
 from fortiwatch.sign_in_access import require_bootstrap
 
@@ -89,6 +90,8 @@ def begin_cutover(
     require_bootstrap(conn, local, local.principal_id, local.customer_tenant_id)
     if not verify_password(current_password, local.password_hash) or new_password == current_password:
         raise BootstrapCredentialUnavailable
+    validate_new_password(new_password, username=local.username,
+                          context=origin_context(*local.allowed_origins))
     new_hash = hash_password(new_password)
     # The input for this valid legacy-format hash is random, never kept or shown.
     marker = hash_password(secrets.token_urlsafe(48))
@@ -135,7 +138,11 @@ def initial_password_hash(conn: Connection) -> str | None:
 
 def change_password(conn: Connection, local: LocalAuthSettings, mode: BootMode,
                     current_hash: str, replacement: str, cookie: str | None) -> None:
-    if not local.can_change_password or not conn.scalar(text(
+    if not local.can_change_password:
+        raise BootstrapCredentialUnavailable
+    validate_new_password(replacement, username=local.username,
+                          context=origin_context(*local.allowed_origins))
+    if not conn.scalar(text(
         "SELECT public.change_operator_password(:actor,:workspace,:username,:mode,:marker,"
         ":prior,:replacement,:key,:session)"
     ), {

@@ -72,9 +72,9 @@ export function FortiosCatalogSync({
   times={compact&&state&&<SourceRunTimes unavailable={state?.phase==='unavailable'} finished={state?.last_finished_at} success={state?.last_success_at} result={state?.last_result}/>}
   feedback={error&&<InlineNotification kind="error" hideCloseButton title={'Could not update '+name+' sync.'}
    subtitle="Check the sync status and try again."/>}>
-  {!compact&&<p>Fetches official {name} {evidence}. Does not change installed firmware.</p>}
+  {!compact&&<p className="settings-section-description">Fetches official {name} {evidence}. Does not change installed firmware.</p>}
   {compact&&React.cloneElement(status,{role:undefined})}
-  {compact&&<p>Source: official {name} {evidence}.</p>}
+  {compact&&<p className="settings-section-description">Source: official {name} {evidence}.</p>}
   {!compact&&state?.last_finished_at&&state.last_result!=='success'&&<p>Last run: {formatRegionalDateTime(state.last_finished_at)} ({state.last_result}).</p>}
   {!compact&&state?.last_success_at&&<p>Last successful sync: {formatRegionalDateTime(state.last_success_at)}.</p>}
   {state?.can_manage&&manual&&<div><Button size="sm" kind="secondary" aria-disabled={busy||state.phase!=='ready'}

@@ -78,7 +78,13 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_MSRC_SYNC_AVAILABLE: "${BEACON_MSRC_SYNC_AVAILABLE:-1}"
+      BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS: "${BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS:-7}"
+      BEACON_MSRC_MAX_AGE_DAYS: "${BEACON_MSRC_MAX_AGE_DAYS:-7}"
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
       FW_ENTRA_SETTINGS_DIR: /var/lib/fortiwatch/entra-settings
+      FW_MAINTENANCE_STATUS_DIR: /var/lib/fortiwatch/maintenance
+      FW_MAINTENANCE_REQUEST_DIR: /var/lib/fortiwatch/maintenance-requests
       FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
       FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
       FW_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${FW_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
@@ -90,7 +96,6 @@ services:
       FW_CISCO_CHECKER_DIR: /var/lib/fortiwatch/checker-control
       FW_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/fortiwatch/checker-credentials
       FW_FORTINET_HISTORY_ENABLED: "${BEACON_FORTINET_HISTORY_ENABLED:-${FW_FORTINET_HISTORY_ENABLED:-1}}"
-      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
       FORTIWATCH_LOCAL_SESSION_MINUTES: "${BEACON_LOCAL_SESSION_MINUTES-${FORTIWATCH_LOCAL_SESSION_MINUTES-480}}"
       <<: *runtime-env
       FW_OPERATOR_ID: ${BEACON_OPERATOR_ID:-${FW_OPERATOR_ID:-}}
@@ -106,6 +111,8 @@ services:
       - smtp_settings:/var/lib/fortiwatch/smtp-settings
       - smtp_heartbeat:/var/lib/fortiwatch/smtp-heartbeat:ro
       - entra_settings:/var/lib/fortiwatch/entra-settings
+      - maintenance_state:/var/lib/fortiwatch/maintenance:ro
+      - maintenance_requests:/var/lib/fortiwatch/maintenance-requests
       - tls:/run/fortiwatch/tls:ro
       - checker_cache:/var/lib/fortiwatch/checker:ro
       - checker_control:/var/lib/fortiwatch/checker-control
@@ -231,6 +238,7 @@ services:
         condition: service_completed_successfully
     environment:
       FW_SMTP_SETTINGS_DIR: /var/lib/fortiwatch/smtp-settings
+      FW_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${FW_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${FW_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${FW_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${FW_HTTPS_PORT:-8443}}}}}}
       FW_SMTP_HEARTBEAT_DIR: /var/lib/fortiwatch/smtp-heartbeat
       FW_SMTP_DB_PASSWORD: ${BEACON_SMTP_DB_PASSWORD:-${FW_SMTP_DB_PASSWORD:-}}
       FW_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${FW_SMTP_ENABLED:-0}}
@@ -282,6 +290,13 @@ services:
       - source_archive:/var/lib/fortiwatch/sources
       - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco
 
+  msrc:
+    <<: *source
+    command: [python, -m, tools.compose_service, msrc]
+    environment:
+      FW_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FW_SOURCE_DB_PASSWORD:-}}
+      FORTIWATCH_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}}"
+
   kev:
     <<: *source
     command: [python, -m, tools.compose_service, kev]
@@ -308,6 +323,8 @@ networks:
   egress:
 
 volumes:
+  maintenance_state:
+  maintenance_requests:
   smtp_settings:
   smtp_heartbeat:
   entra_settings:

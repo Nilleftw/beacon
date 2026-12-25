@@ -1,4 +1,5 @@
 import {applyCarbonTheme,readLightPreference} from './theme-preference.mjs';
+import {passwordPolicyMessage} from './password-policy.mjs';
 import './customer-directory-controls.scss';
 import {formatRegionalDateTime,regionalDayRange,regionalTimeZone} from './display-datetime.mjs';
 import {getRegion,subscribeRegion} from './region-preference.mjs';
@@ -7,8 +8,10 @@ import {deviceTeamLabel,effectiveTeam,effectiveTeamName} from './device-team.mjs
 import {advisoryStatusLabels} from './advisory-status-labels.mjs';
 import {TableFilterChecks,TableFilterRadios,useTableFilters} from './table-sidebar.jsx';
 import React,{useCallback,useEffect,useLayoutEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
+import {servers,changeArea,workspaceAreaHref} from './work-area.mjs';
+import {Switcher,Checkmark} from '@carbon/react/icons';
 import {createRoot} from 'react-dom/client';
-import {Accordion,AccordionItem,Button,Column,ComboBox,ContentSwitcher,DismissibleTag,Dropdown,FeatureFlags,FileUploader,Grid,Header,HeaderGlobalAction,HeaderGlobalBar,HeaderMenuButton,HeaderMenuItem,HeaderName,HeaderNavigation,HeaderPanel,IconButton,InlineLoading,InlineNotification,Layer,Link,MenuButton,MenuItem,Modal,OverflowMenuItem,PasswordInput,RadioButton,RadioButtonGroup,Select,SelectItem,SideNav,SideNavItems,SideNavLink,SkipToContent,Stack,Switch,Tab,TabList,TabPanel,TabPanels,Tabs,Tag,TextArea,TextInput,Theme,Tooltip,Toggletip,ToggletipButton,ToggletipContent,ToastNotification,preview__IconIndicator as IconIndicator} from '@carbon/react';
+import {Accordion,AccordionItem,Button,Column,ComboBox,ContentSwitcher,DismissibleTag,Dropdown,FeatureFlags,FileUploader,Grid,Header,HeaderGlobalAction,HeaderGlobalBar,HeaderMenuButton,HeaderMenuItem,HeaderName,HeaderNavigation,IconButton,InlineLoading,InlineNotification,Layer,Link,MenuButton,MenuItem,Modal,OverflowMenuItem,PasswordInput,RadioButton,RadioButtonGroup,Select,SelectItem,SideNav,SideNavItems,SideNavLink,SkipToContent,Stack,Switch,Switcher as CarbonSwitcher,SwitcherItem,Tab,TabList,TabPanel,TabPanels,Tabs,Tag,TextArea,TextInput,Theme,Tooltip,Toggletip,ToggletipButton,ToggletipContent,ToastNotification,preview__IconIndicator as IconIndicator} from '@carbon/react';
 import {BackLabel} from './back-label.jsx';
 import {Add,ArrowRight,Asleep,ChevronDown,Home,BareMetalServer,ShieldAlert,Edit,Partnership,Help,Light,Renew,Settings,Upload,UpToTop,UserAvatar,UserMultiple} from '@carbon/react/icons';
 import {FirmwareCatalog,firmwareReleaseForKey,firmwareScopeLabel,matchesInstalledFirmware,releaseProduct} from './parity.jsx';
@@ -17,18 +20,23 @@ import {QuickStart} from './quick-start.jsx';
 import {ManagedAccounts} from './managed-accounts.jsx';
 import {SettingsHub,TeamSettings} from './team-settings.jsx';
 import {SettingsNavigation} from './settings-navigation.jsx';
-import {SourceSettings} from './source-settings.jsx';
+import {HeaderDisclosurePanel} from './header-disclosure.jsx';
+import {SourceSettings,microsoftMonthLabel} from './source-settings.jsx';
 import {SmtpSettings} from './smtp-settings.jsx';
+import {NotificationSettings} from './notification-settings.jsx';
 import {EntraSettings} from './entra-settings.jsx';
 import {RegionSettings} from './region-settings.jsx';
-import {EnrollRecovery,readRecoveryLink,RecoveryLink,recoveryPath,RequestRecovery} from './local-recovery.jsx';
+import {MaintenanceSettings} from './maintenance-settings.jsx';
+import {AssignmentNotifications,AssignmentNotificationPreferences,NotificationHistory,notificationsHref} from './assignment-notifications.jsx';
+import {AdvisorySubscription} from './advisory-subscription.jsx';
+import {ContactNotificationLink,readAdvisorySubscriptionLink,readContactNotificationLink,EnrollRecovery,readRecoveryLink,RecoveryLink,recoveryPath,RequestRecovery} from './local-recovery.jsx';
 import {BatchStatus} from './batch-status.jsx';
 import {ExternalLink} from './external-link.jsx';
 import {CiscoLifecycle} from './cisco-lifecycle.jsx';
 import {DirectoryImportReview} from './directory-import.jsx';
 import {CustomerCreate,CustomerTeamField,DirectoryEditForm,DirectoryLifecycle,SiteActions,SiteIdField,validSiteId,DeviceEditForm} from './directory-actions.jsx';
 import {ModelCatalogue} from './model-catalogue.jsx';
-import {RowOverflowMenu,ColumnAlignedDetails,DeviceSelectionButton,OpenRecordLink,RowDetailPanel,sortTableRows,TableLoading,TableView,tablePageSizes,useCompactLayout,useDeviceSelection} from './data-table.jsx';
+import {RowOverflowMenu,ColumnAlignedDetails,DeviceSelectionButton,OpenRecordLink,FindingNextStep,RowDetailPanel,sortTableRows,TableLoading,TableView,tablePageSizes,useCompactLayout,useDeviceSelection} from './data-table.jsx';
 import {collectColumnOptions,matchesColumnFilters} from './column-filters.jsx';
 import {ColumnChooser,useTableColumns} from './column-chooser.jsx';
 import {visibleFilters} from './column-layout.mjs';
@@ -40,7 +48,7 @@ import {deviceCmdbIdLabel} from './device-fields.mjs';
 import {isFortios,loadFortios,loadProductReleases,installedFirmware,firmwareLabel,firmwareReleases,versionsForProduct} from './firmware-releases.mjs';
 import {asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {findingExplanation,verifiedFirmwareFix} from './finding-explanation.mjs';
-import {canWriteDevice,DeviceRecord,LiveDevices,NewLiveDevice} from './live-devices.jsx';
+import {canWriteDevice,canRetireDevice,DeviceRecord,LiveDevices,NewLiveDevice} from './live-devices.jsx';
 import {AdvisorySeverity,AdvisorySeverityCell} from './advisory-severity.jsx';
 import {AdvisoryKevStatus,KevTag} from './vulnerability-ui.jsx';
 import {SummaryMetric} from './summary-metric.jsx';
@@ -54,10 +62,13 @@ import {aggregateImpact,api,endpoint,perWorkspace,readPages,scopedWorkspaces,wor
 import {AdvisoryReporting} from './advisory-report.jsx';
 import {FindingAssignmentBatch,FindingAssignmentDialog,FindingAssignmentHistory} from './finding-assignment.jsx';
 import {MyWork,myWorkHref} from './my-work.jsx';
+import {ServerUpdates,serverUpdatesHref} from './server-updates.jsx';
+import {hasWindowsFix,WindowsFix,windowsPatchStep} from './windows-fix.jsx';
+import {CompactDeviceSummary} from './device-summary.jsx';
 import './style.scss';
 
 const safeHref=url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}};
-const vendorName=v=>({fortinet:'Fortinet',cisco:'Cisco'})[v]??v;
+const vendorName=v=>({fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v]??v;
 const label=v=>v?String(v).replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase()):'—';
 const advisoryDates=({published,updated})=>[
  published&&'Published '+formatRegionalDateTime(published),updated&&updated!==published&&'Updated '+formatRegionalDateTime(updated),
@@ -77,6 +88,8 @@ const advisoryListFromOverview=mode=>({...emptyAdvisoryList,view:'remaining',fil
 const advisoryListLink=source=>severityOrder.includes(source)?'#/advisories/severity/'+source:
  overviewListModes.includes(source)?'#/advisories/overview/'+source:'#/advisories';
 const advisoryReturnLink=source=>source==='my-work'?[myWorkHref,'My work']:
+ source==='server-updates'?[serverUpdatesHref,'Server updates']:
+ source==='notifications'?[notificationsHref,'Notifications']:
  source==='home'?['#/','Overview']:[advisoryListLink(source),'Advisories'];
 function scopedPath(path,team,query={}){
  const params=new URLSearchParams(query);
@@ -102,7 +115,7 @@ function PageHeading({title,description,actions,tablePage=false}){
 }
 const workspaceHistoryKey='beaconWorkspace';
 const isWorkspaceLocation=url=>url.origin===location.origin&&url.pathname===location.pathname&&
- url.search===location.search&&(/^#?\/?$/.test(url.hash)||/^#\/(?:advisories|customers|assets|settings|system|help|my-work)(?:\/|$)/.test(url.hash));
+ url.search===location.search&&(/^#?\/?$/.test(url.hash)||/^#\/(?:advisories|customers|assets|settings|system|help|my-work|server-updates|notifications)(?:\/|$)/.test(url.hash));
 function markWorkspaceEntry(previousUrl){
  if(!isWorkspaceLocation(new URL(location.href))||history.state?.[workspaceHistoryKey])return;
  // Mark same-document entries once, so reload and Back/Forward retain their
@@ -130,10 +143,12 @@ function Page({title,returnLink,returnThroughHistory=false,actions,description,a
 }
 const SettingsOperator=React.createContext(false);
 const SettingsSsoOperator=React.createContext(false);
+const SettingsAudit=React.createContext(true);
 function SettingsPage(props){
  const operator=React.useContext(SettingsOperator);
  const ssoOperator=React.useContext(SettingsSsoOperator);
- return <Page {...props} returnLink={props.returnLink??['#/settings','Settings']} afterHeading={<SettingsNavigation operator={operator} ssoOperator={ssoOperator} current={location.hash}/>}/>;
+ const auditAllowed=React.useContext(SettingsAudit);
+ return <Page {...props} contentColumns={{sm:4,md:8,lg:16}} returnLink={props.returnLink??['#/settings','Settings']} afterHeading={<SettingsNavigation operator={operator} ssoOperator={ssoOperator} auditAllowed={auditAllowed} current={location.hash}/>}/>;
 }
 const OverviewPage=Page;
 function Notice({message,kind='error'}){return message&&<InlineNotification lowContrast hideCloseButton kind={kind} title={message}/>;}
@@ -189,23 +204,30 @@ function microsoftLoginPath(value){
  }catch{/* Existing deployments use the same-origin path. */}
  return '/auth/login';
 }
-function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsoftLoginUrl}){
+function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsoftLoginUrl,renewalRequired=false}){
  const showLocal=!entra||localAvailable;
+ const renewalUnavailable=new URLSearchParams(location.search).get("microsoft")==="renewal-unavailable";
+ const [renewing,setRenewing]=useState(false),[renewalError,setRenewalError]=useState(false);
+ async function continueSession(){
+  setRenewing(true);setRenewalError(false);
+  try{await api("/auth/entra/activity",{method:"POST",json:{}});onLogin();}
+  catch{setRenewalError(true);}finally{setRenewing(false);}
+ }
  const [user,setUser]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [setup,setSetup]=useState(false),[newPassword,setNewPassword]=useState('');
+ const [setup,setSetup]=useState(false),[newPassword,setNewPassword]=useState(''),[newPasswordError,setNewPasswordError]=useState('');
  function editCredential(set,value){
   if(setup||busy)return;
   set(value);
   setError('');
  }
- async function submit(e){e.preventDefault();if(busy)return;setBusy(true);setError('');try{
+ async function submit(e){e.preventDefault();if(busy)return;setBusy(true);setError('');setNewPasswordError('');try{
   const result=await api('/auth/local/login',{method:'POST',json:{
    username:user,password,...(setup?{new_password:newPassword}:{}),
   },csrf:false});
   if(result?.login_state==='PASSWORD_SETUP_REQUIRED'){setSetup(true);return;}
-  if(result?.login_state==='CHOOSE_DIFFERENT_PASSWORD'){setError('Choose a different password from the one-time password.');return;}
+  if(result?.login_state==='CHOOSE_DIFFERENT_PASSWORD'){setNewPasswordError('Choose a different password from the one-time password.');return;}
   setPassword('');setNewPassword('');onLogin();
- }catch{setError('Sign-in failed. Check your username and password.');}finally{setBusy(false);}}
+ }catch(error){const message=setup?passwordPolicyMessage(error.code):'';if(message){setNewPasswordError(message);requestAnimationFrame(()=>document.getElementById('login-new-password')?.focus());}else setError('Sign-in failed. Check your username and password.');}finally{setBusy(false);}}
  return <div className="sign-in-page"><section className="sign-in-panel" aria-labelledby="sign-in-heading">
   <Stack gap={5}>
    <header>
@@ -214,6 +236,11 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
    <div className="sign-in-form"><Stack gap={5}>
     {entra&&new URLSearchParams(location.search).get('microsoft')==='unavailable'&&
      <Notice message="Microsoft sign-in is unavailable. Try again later."/>}
+    {entra&&renewalUnavailable&&<Notice message="Microsoft could not authorize session renewal. Sign in again or continue without renewal."/>}
+    {renewalRequired&&<Stack gap={3}>
+     <Notice kind={renewalError?'error':'info'} message={renewalError?'Microsoft could not verify your session. Try again or sign in again.':'Microsoft verification is required to continue your session.'}/>
+     <Button onClick={continueSession} size="md" renderIcon={ArrowRight} disabled={renewing}>{renewing?'Verifying…':'Continue session'}</Button>
+    </Stack>}
     {showLocal&&<form onSubmit={submit}>
      <Layer><Stack gap={5}>
       {error&&<Notice message={error}/>}
@@ -222,13 +249,15 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
        <PasswordInput id="login-password" labelText={setup?'One-time password':'Password'} autoComplete="current-password" value={password} readOnly={setup||busy} onChange={e=>editCredential(setPassword,e.target.value)} required/>
        {setup&&<PasswordInput id="login-new-password" labelText="Choose a password (at least 16 characters)"
         autoComplete="new-password" autoFocus value={newPassword} minLength={16} maxLength={1024}
-        onChange={event=>setNewPassword(event.target.value)} required/>}
+        invalid={Boolean(newPasswordError)} invalidText={newPasswordError}
+        onChange={event=>{setNewPassword(event.target.value);setNewPasswordError('');}} required/>}
       </Stack>
-      <Button type="submit" size="md" disabled={busy} renderIcon={ArrowRight}>{setup?'Set password and sign in':busy?'Signing in…':'Sign in'}</Button>
-      {setup&&<Button kind="ghost" size="md" disabled={busy} onClick={()=>{setSetup(false);setNewPassword('');setError('');requestAnimationFrame(()=>document.getElementById('login-user')?.focus());}}><BackLabel>Back to sign in</BackLabel></Button>}
+      <Button type="submit" kind={renewalRequired?'tertiary':'primary'} size="md" disabled={busy} renderIcon={ArrowRight}>{setup?'Set password and sign in':busy?'Signing in…':'Sign in'}</Button>
+      {setup&&<Button kind="ghost" size="md" disabled={busy} onClick={()=>{setSetup(false);setNewPassword('');setError('');setNewPasswordError('');requestAnimationFrame(()=>document.getElementById('login-user')?.focus());}}><BackLabel>Back to sign in</BackLabel></Button>}
      </Stack></Layer>
     </form>}
-    {entra&&<Button href={microsoftLoginPath(microsoftLoginUrl)} kind={showLocal?'tertiary':'primary'} size="md" renderIcon={ArrowRight}>Sign in with Microsoft</Button>}
+    {entra&&<Button href={microsoftLoginPath(microsoftLoginUrl)} kind={showLocal||renewalRequired?'tertiary':'primary'} size="md" renderIcon={ArrowRight}>Sign in with Microsoft</Button>}
+    {entra&&renewalUnavailable&&<Button href={microsoftLoginPath(microsoftLoginUrl)+'?renewal=off'} kind="ghost" size="md">Sign in without renewal</Button>}
     {onForgot&&showLocal&&<Button kind="ghost" size="md" onClick={onForgot}>Forgot password?</Button>}
    </Stack></div>
   </Stack>
@@ -269,7 +298,7 @@ function SourceAdvisoryLink({advisory}){
  return url?<ExternalLink href={url}>{name}</ExternalLink>:null;
 }
 function useAdvisoryEvidence(advisory){
- const available=hasFortinetEvidence(advisory);
+ const available=hasFortinetEvidence(advisory)||(advisory.vendorKey==='microsoft'&&Boolean(advisory.revision));
  return useLoad(signal=>available?
   api(endpoint('advisories',advisory.vendorKey,advisory.key,'revisions',advisory.revision),{signal}):Promise.resolve({}),
   [advisory.id,advisory.revision,available]);
@@ -397,6 +426,7 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
  const completionPercent=assessed>0?Math.floor(counts.complete*100/assessed):null;
  const compact=useCompactLayout();
  const cves=[...new Set(a.cves.filter(Boolean))];
+ const sharedIdentifier=cves.length===1&&a.key===cves[0];
  const [showDetails,setShowDetails]=useState(false);
  const detailsLauncher=useRef(null);
  function closeDetails(){setShowDetails(false);requestAnimationFrame(()=>detailsLauncher.current?.focus());}
@@ -410,7 +440,7 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
  const impact=guide?'Arbitrary code can run on an affected device.':
   impacts.length>1?'Varies across source entries':singleImpact?.length<=180?singleImpact:
    singleImpact?'See vendor guidance':'Not specified';
- const authentication=guide?'Not required':advisoryAuthentication(singleImpact,impacts.length);
+ const authentication=guide?'Not required':a.vendorKey==='microsoft'&&facts?.privileges?.length===1?facts.privileges[0]:advisoryAuthentication(singleImpact,impacts.length);
  const copy=a.summary||'See the source advisory for the vendor summary.';
  const summary=source?copy.replace(/(?:\s+with the following )?indicators of compromise:\s*$/i,
   phrase=>/^\s*with the following/i.test(phrase)?
@@ -479,8 +509,8 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
       <h3>Identifiers</h3>
       <dl className="record-facts" aria-label="Advisory identifiers">
        {advisoryTitle(a)!==a.title&&<div className="advisory-original-title"><dt>Original vendor title</dt><dd>{a.title}</dd></div>}
-       {a.key&&<div><dt>Vendor advisory ID</dt><dd>{a.key}</dd></div>}
-       {cves.length>0&&<div><dt>{cves.length===1?'CVE ID':'CVE IDs'}</dt><dd>{cves.join(', ')}</dd></div>}
+       {a.key&&!sharedIdentifier&&<div><dt>Vendor advisory ID</dt><dd>{a.key}</dd></div>}
+       {cves.length>0&&<div><dt>{cves.length===1?'CVE ID':'CVE IDs'}</dt><dd>{sharedIdentifier&&source?<ExternalLink href={source} label={'Vendor advisory for '+cves[0]}>{cves[0]}</ExternalLink>:cves.join(', ')}</dd></div>}
       </dl>
      </Stack>}
      {guide?<Stack gap={5}>
@@ -602,6 +632,14 @@ const sourceDefinitions=[
  {key:'fortinet',name:'Fortinet',source:'Fortinet PSIRT feed'},
  {key:'cisco',name:'Cisco',source:'Cisco PSIRT change index'},
 ];
+function MicrosoftStatus(){
+ const result=useLoad(signal=>api('/api/sources/msrc',{signal}),[]);
+ const state=result.value;
+ const text=result.error?'Unavailable':!state?'Checking…':state.queued?'Queued · '+microsoftMonthLabel(state.queued):
+  state.status==='FAILED'?'Sync failed · '+microsoftMonthLabel(state.month):state.success?
+   (Date.now()-Date.parse(state.success)>7*86400000?'Stale · ':'Last sync · ')+microsoftMonthLabel(state.month):'No releases synced';
+ return <Link href="#/settings/sources">MSRC: {text}</Link>;
+}
 function SourceStatus(){
  const context=useLoad(signal=>api('/api/context',{signal}),[]);
  const records=context.value?advisorySources(context.value,sourceDefinitions):[];
@@ -747,7 +785,7 @@ function AdvisoryList({statusAction,cases,initialSeverity,listSource,kevAvailabl
  const resetAndFocus=()=>{resetFilters();filterButton.current?.focus();};
  const heading=<div className="page-head"><div><h1>Advisories</h1>
    <p className="page-description">{advisoriesDescription}</p>
-  </div><div className="actions">{initialSeverity&&<Link href="#/advisories">Clear severity filter</Link>}<SourceStatus/></div></div>;
+  </div><div className="actions">{initialSeverity&&<Link href="#/advisories">Clear severity filter</Link>}{servers?<MicrosoftStatus/>:<SourceStatus/>}</div></div>;
  const filterOptions=Object.fromEntries(definitions.map(filter=>[filter.key,collectColumnOptions(optionRows,filter)]));
  const checks=key=>{
   const definition=definitions.find(filter=>filter.key===key);
@@ -993,10 +1031,12 @@ function DeviceTeamProgress({rows}){
  </section>;
 }
 
-const findingHeaders=[['host','Device'],['customer','Customer / Site'],['model','Model'],['firmware','Installed firmware'],['firstFixed','First fixed'],['assessment','Assessment'],['assignee','Assignee'],['decision','Status'],['product','Product'],['reason','Reason'],['team','Team'],['assetCode',deviceCmdbIdLabel],['vendor','Vendor'],['platform','Platform'],['edition','Edition']];
+const baseFindingHeaders=[['host','Device'],['customer','Customer / Site'],['model','Model'],['firmware','Installed firmware'],['firstFixed','First fixed'],['assessment','Assessment'],['assignee','Assignee'],['decision','Status'],['product','Product'],['reason','Reason'],['team','Team'],['assetCode',deviceCmdbIdLabel],['vendor','Vendor'],['platform','Platform'],['edition','Edition']];
 const findingColumnRequired=['host','decision','assignee'];
-const defaultFindingColumns=['host','customer','model','firmware','firstFixed','assessment','assignee','decision'];
+const findingHeaders=servers?baseFindingHeaders.map(([k,label,...args])=>[k,({firmware:'Installed build',firstFixed:'Fixed build',model:'Edition'})[k]??label,...args]):baseFindingHeaders;
+const defaultFindingColumns=servers?['host','customer','firmware','firstFixed','assessment','assignee','decision']:['host','customer','model','firmware','firstFixed','assessment','assignee','decision'];
 function findingStatusReason(row,bucket){
+ if(servers)return row.evaluation_stale?(row.windows_stale_reason||'Reassessment pending'):row.reason;
  if(bucket==='pending')return ({
   ASSET:'Inventory changed',ADVISORY:'Advisory was revised',ASSET_AND_ADVISORY:'Inventory and advisory changed',
  })[row.recheck_reason]||'Previous assessment is no longer current';
@@ -1042,7 +1082,7 @@ function FindingRowActions({row,scope,compact,disabled,onOpen}){
  const button=useRef(null);
  const f=row.f;
  const canEdit=!f.retired_at&&(scope?.can_edit_devices===true||canWriteDevice(scope));
- const canModel=canEdit&&Boolean(f.site_id&&f.product);
+ const canModel=!servers&&canEdit&&Boolean(f.site_id&&f.product);
  const canFirmware=canEdit&&!f.evaluation_stale&&f.workflow_state!=='RECHECK_PENDING'&&
   versionsForProduct(row.vendor,row.product,f.model).some(release=>firmwareLabel(row.vendor,row.product,release,f.model)!==row.firmware);
  const name='Actions for '+row.host;
@@ -1058,23 +1098,19 @@ function FindingRowActions({row,scope,compact,disabled,onOpen}){
  </RowOverflowMenu>;
 }
 function CompactDeviceHost({row,disabled,onChangeStatus,showProduct,showModel,showFirmware,showTeam,assignment,actions}){
- return <Stack className="advisory-device-compact" gap={3}>
-  <div className="advisory-device-compact-heading"><strong>{row.host}</strong>
-   <div className="advisory-device-compact-actions">
-    <DeviceStatusSelect row={row} disabled={disabled} onChangeStatus={onChangeStatus}/>
-    {disabled?React.cloneElement(actions,{disabled:true}):actions}
-   </div>
-  </div>
-  <CustomerSiteValue customer={row.customer} code={row.siteCode==='—'?null:row.siteCode} name={row.site}/>
-  <dl className="record-facts advisory-device-compact-facts">
-   <div><dt>Assignee</dt><dd>{assignment}</dd></div>
-   {showProduct&&<div><dt>Product</dt><dd>{row.product}</dd></div>}
-   {showModel&&<div><dt>Model</dt><dd><LifecycleValue value={row.model} details={row.f.model_lifecycle} subject="Model"/></dd></div>}
-   {showFirmware&&<div><dt>Installed firmware</dt><dd><LifecycleValue value={row.firmware} details={row.firmwareLifecycle} subject="Installed firmware"/></dd></div>}
-   {showTeam&&<div><dt>Team</dt><dd>{row.team}</dd></div>}
-  </dl>
- </Stack>;
+ return <CompactDeviceSummary hostname={row.host}
+  actions={<><DeviceStatusSelect row={row} disabled={disabled} onChangeStatus={onChangeStatus}/>
+   {disabled?React.cloneElement(actions,{disabled:true}):actions}</>}
+  context={<CustomerSiteValue customer={row.customer} code={row.siteCode==='—'?null:row.siteCode} name={row.site}/>}
+  fields={[
+   ['Assignee',assignment],
+   ...(showProduct?[['Product',row.product]]:[]),
+   ...(showModel?[['Model',<LifecycleValue value={row.model} details={row.f.model_lifecycle} subject="Model"/>]]:[]),
+   ...(showFirmware?[[servers?'Installed build':'Installed firmware',<LifecycleValue value={row.firmware} details={row.firmwareLifecycle} subject={servers?'Installed build':'Installed firmware'}/>]]:[]),
+   ...(showTeam?[['Team',row.team]]:[]),
+  ]}/>;
 }
+
 function FindingDetails({row,advisory,isDisplayed}){
  const f=row.f;
  const pending=f.evaluation_stale||f.workflow_state==='RECHECK_PENDING';
@@ -1096,22 +1132,27 @@ function FindingDetails({row,advisory,isDisplayed}){
   :incompatible&&row.bucket==='verify'
    ?'Confirm whether the device is affected. No compatible fix is listed; if affected, review replacement options.'
    :null;
- const nextStep=verifiedFirmwareFix(f)?'No further action for this advisory. The recorded firmware includes the fix.':
+ const winreFix=servers&&!pending&&f.component_fix?.kind==='winre'&&hasWindowsFix(f.component_fix.kb,f.component_fix.fixed_build);
+ const windowsFix=servers&&!pending&&hasWindowsFix(f.fix_kb,f.fixed_build);
+ const shownUpdate=winreFix?{kb:f.component_fix.kb,build:f.component_fix.fixed_build,kind:'winre'}:
+  {kb:f.fix_kb,build:f.fixed_build,kind:'os'};
+ const windowsOpenFix=(windowsFix||winreFix)&&['affected','verify'].includes(row.bucket);
+ const nextStep=servers?(pending?'Wait for reassessment.':windowsOpenFix?windowsPatchStep({affected:row.bucket==='affected',review:row.bucket==='verify',hasFix:true,kind:shownUpdate.kind}):row.bucket==='affected'||row.bucket==='verify'?'Verify the installation and Microsoft evidence before deciding.':f.reason):verifiedFirmwareFix(f)?'No further action for this advisory. The recorded firmware includes the fix.':
   explanation.find(([heading])=>heading==='Next step')?.[1]??lifecycleNext??
   explanation.find(([heading])=>heading==='What to check')?.[1]??terminalDecision??
   (row.bucket==='affected'?'Verify the vendor’s conditions. If affected, follow vendor remediation and record the running firmware after the change.':
    row.bucket==='verify'?'Check the installed firmware and vendor conditions before deciding whether this device is affected.':
    'No further action for this advisory.');
- const reasons=explanation.filter(([heading])=>heading==='Firmware assessment'||heading.startsWith('Why '));
+ const reasons=servers?(pending?[]:[['Assessment',f.reason]]):explanation.filter(([heading])=>heading==='Firmware assessment'||heading.startsWith('Why '));
  const evidence=pending?[]:explanation.filter(([heading])=>heading.startsWith('Vendor’s ')||heading==='Fixed firmware');
  const scope=f.matched_firmware_scopes??[];
  const scopeHeading=f.match_state==='AFFECTED'?'Vendor’s affected versions':'Vendor’s unaffected versions';
  if(!pending&&scope.length&&row.assessment!=='Needs verification'&&!evidence.some(([heading])=>heading===scopeHeading)){
   evidence.push([scopeHeading,scope.join(', ')]);
  }
- const inputs=[
+ const inputs=servers?[]:[
   ['vendor','Vendor',row.vendor,row.vendor],['product','Product',row.product,row.product],
-  ['model','Model',f.model,row.model],['firmware','Installed firmware',f.version,row.firmware],
+  ['model','Model',f.model,row.model],['firmware',servers?'Installed build':'Installed firmware',f.version,row.firmware],
   ['platform','Platform',f.platform,row.platform],['edition','Edition',f.edition,row.edition],
  ].flatMap(([key,label,raw,display])=>{
   if((key==='platform'||key==='edition')&&!raw)return [];
@@ -1128,15 +1169,16 @@ function FindingDetails({row,advisory,isDisplayed}){
  const hasFirmware=Boolean(incompatible||showFixed||evidence.length||f.model_lifecycle||row.firmwareLifecycle?.end_of_support);
  return <RowDetailPanel className="advisory-row-details">
   <div className="advisory-finding-grid" data-firmware-support={hasFirmware||undefined}>
-   <Stack as="section" gap={3} aria-label="Next step">
-    <h4>Next step</h4>
-    <p>{nextStep}</p>
-   </Stack>
+   <FindingNextStep fix={windowsOpenFix&&<WindowsFix {...shownUpdate} label/>}>{nextStep}</FindingNextStep>
    <Stack as="section" gap={3} aria-label="Assessment evidence">
     <h4>Assessment evidence</h4>
-    {pending?<p><strong>Reassessment pending</strong>{' '}{inventoryChanged?'The inventory values shown are current, not the inputs used for the previous result.':'The previous result used an older vendor advisory revision.'}</p>:
+    {pending?<p><strong>Reassessment pending</strong>{' '}{servers?(f.windows_stale_reason||'The previous result is not current against the verified Windows release catalog.'):(inventoryChanged?'The inventory values shown are current, not the inputs used for the previous result.':'The previous result used an older vendor advisory revision.')}</p>:
      !isDisplayed('assessment')&&<p><strong>{row.assessment}</strong></p>}
-    {reasons.map(([heading,copy])=><p key={heading}>{copy}</p>)}
+    {servers&&<p>{releaseProduct(f.product)} · {f.edition} · {f.platform} · Installed build {f.version}</p>}
+    {servers&&!pending&&f.windows_evidence&&<p>MSRC product {f.product} · {f.windows_evidence.statuses.join(', ')} · {f.windows_evidence.severity.join(', ')} {f.windows_evidence.scores.map(([,score])=>score).join(', ')}</p>}
+    {servers&&f.last_verified_at&&<p>Observed {formatRegionalDateTime(f.last_verified_at)}</p>}
+    {(windowsFix||winreFix)&&!windowsOpenFix&&<WindowsFix {...shownUpdate} label/>}
+    {(!servers||!windowsFix&&!winreFix)&&reasons.map(([heading,copy])=><p key={heading}>{copy}</p>)}
     {inputs.length>0&&<section aria-label={basisLabel}>
      <h5>{basisLabel}</h5>
      <dl className="record-facts">{inputs.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -1200,7 +1242,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   onSaved(message);
   reload();
  }
- const preferences=useTableColumns({storageKey:'fortiwatch-advisory-columns-v3',headers:findingHeaders,defaults:defaultFindingColumns,required:findingColumnRequired});
+ const preferences=useTableColumns({storageKey:servers?'beacon-server-advisory-columns-v1':'fortiwatch-advisory-columns-v3',headers:findingHeaders,defaults:defaultFindingColumns,required:findingColumnRequired});
  const visible=preferences.visible;
  const isVisible=key=>visible.some(([name])=>key===name);
  const compactProduct=compact&&isVisible('product'),compactModel=compact&&isVisible('model'),compactFirmware=compact&&isVisible('firmware');
@@ -1213,7 +1255,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
  const data=(items??[]).map(f=>{
   const stale=f.evaluation_stale||f.workflow_state==='RECHECK_PENDING';
   const assessment=stale?'Needs verification':({AFFECTED:'Affected',NOT_AFFECTED:'Not affected'})[f.match_state]||'Needs verification';
-  const showFixed=verifiedFirmwareFix(f);
+  const showFixed=servers?!stale&&f.match_state==='NOT_AFFECTED'&&Boolean(f.fixed_build):verifiedFirmwareFix(f);
   const needsReview=assessment==='Needs verification'||(assessment==='Affected'&&reviewStates.has(f.workflow_state));
   const bucket=stale?'pending':showFixed?'handled':assessment==='Not affected'?'unaffected':needsReview?'verify':handledStates.has(f.workflow_state)?'handled':
    f.workflow_state==='ACCEPTED_RISK'?'accepted':'affected';
@@ -1230,11 +1272,11 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   const release=installedFirmware(vendor,product,f.version,f.model);
   const firmwareEvidence=asaInstalledFirmwareLifecycle({vendor,product,version:f.version})??
    (release?firmwareLifecycle(release,undefined,lifecycle.value??{}):null);
-  return {id:f.asset_id,f,assessment,bucket,reason,selectionLabel:f.hostname,disabled:!nextStates.length,nextStates,
+  return {id:f.asset_id,f,assessment:servers&&showFixed?'Patch covered':assessment,bucket,reason,selectionLabel:f.hostname,disabled:!nextStates.length,nextStates,
    host:f.hostname,site,siteCode:siteCode||'—',team:deviceTeamLabel(f),customer,customerName:customer,
-   siteFilter:siteFilterValue(f.tenant_id,f.site_id,siteCode,customer),firstFixed:(f.evaluation_stale||f.lifecycle_action==='NO_COMPATIBLE_VENDOR_FIX_LISTED'?null:firstFixed(a,f)?.version)??'Not confirmed',sortValues:{team:effectiveTeamName(f)},
+   siteFilter:siteFilterValue(f.tenant_id,f.site_id,siteCode,customer),firstFixed:servers?(f.fixed_build??(f.component_fix?.kind==='winre'?'WinRE '+f.component_fix.fixed_build:'Not confirmed')):(f.evaluation_stale||f.lifecycle_action==='NO_COMPATIBLE_VENDOR_FIX_LISTED'?null:firstFixed(a,f)?.version)??'Not confirmed',sortValues:{team:effectiveTeamName(f)},
    firmware:firmwareLabel(f.vendor,f.product,f.version,f.model),firmwareLifecycle:firmwareEvidence,product:releaseProduct(f.product),assetCode:f.external_id||'—',
-   vendor:vendorName(f.vendor),model:f.model_display||f.model||'—',platform:f.platform||'—',edition:f.edition||'—',
+   vendor:vendorName(f.vendor),model:servers?f.edition:f.model_display||f.model||'—',platform:f.platform||'—',edition:f.edition||'—',
    [fixAvailabilityKey]:fixAvailability(f,firstFixed(a,f)?.version),decision:currentStatus};
  });
  const searchText=query.trim().toLowerCase();
@@ -1250,7 +1292,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   {key:'decision',label:'Status',options:status==='all'?undefined:[...new Set(data
    .filter(row=>inStatusView(row,status)).map(row=>row.decision))].sort()},
   {key:'assessment',label:'Assessment'},
-  {key:fixAvailabilityKey,label:'Fix availability',options:fixAvailabilityOptions},
+  {key:fixAvailabilityKey,label:'Fix availability',options:servers?fixAvailabilityOptions:fixAvailabilityOptions.filter(label=>label!=='Separate update listed')},
   {key:'customer',label:'Customer',value:row=>({value:row.f.tenant_id,label:row.customerName})},
   {key:'site',label:'Site',value:row=>row.siteFilter,optionScope:(row,active)=>!active.customer?.length||active.customer.includes(row.f.tenant_id)},
   {key:'team',label:'Team'},{key:'product',label:'Product'}].filter(f=>f.key===fixAvailabilityKey||f.key==='site'&&isVisible('customer')||isVisible(f.key));
@@ -1267,7 +1309,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   return {
   ...row,sortValues:{...row.sortValues,host:row.host,customer:[row.customer,row.siteCode==='—'?'':row.siteCode],model:row.model,firmware:row.firmware,assessment:row.assessment,decision:row.decision,assignee:row.f.assignee?.label??''},
   assignee,action:actions,
-  assessment:<Tag type={row.assessment==='Affected'?'red':row.assessment==='Not affected'?'green':'warm-gray'}>{row.assessment}</Tag>,
+  assessment:<Tag type={row.assessment==='Affected'?'red':['Not affected','Patch covered'].includes(row.assessment)?'green':'warm-gray'}>{row.assessment}</Tag>,
   customer:<CustomerSiteValue customer={row.customer} code={row.siteCode==='—'?null:row.siteCode} name={row.site}/>,
   host:compact?<CompactDeviceHost row={row} disabled={reloading} onChangeStatus={setSingle}
    showProduct={compactProduct} showModel={compactModel} showFirmware={compactFirmware} showTeam={compact&&isVisible('team')} assignment={assignee} actions={actions}/>:row.host,
@@ -1280,7 +1322,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
  const selecting=canBatch&&selection.enabled;
  const deviceById=new Map(data.map(row=>[row.id,row]));
  const exportSort=visible.some(([key])=>key===sort.key)?sort:{key:null,direction:'NONE'};
- const exportProps=items?{rows:sortTableRows(rows.filter(row=>matchesColumnFilters(row,filterDefinitions,filters)),exportSort).map(row=>deviceById.get(row.id)), columns:visible.filter(([key])=>key!=='assignee').flatMap(col=>col[0]==='customer'?[ ['customerName','Customer'],['siteCode','Site ID'] ]:[col]), subject:'this advisory',filename:a.key,context:[['Advisory',a.key]]}:undefined;
+ const exportProps=items&&workspaces.some(w=>w.can_export!==false)?{rows:sortTableRows(rows.filter(row=>matchesColumnFilters(row,filterDefinitions,filters)),exportSort).map(row=>deviceById.get(row.id)), columns:visible.filter(([key])=>key!=='assignee').flatMap(col=>col[0]==='customer'?[ ['customerName','Customer'],['siteCode','Site ID'] ]:[col]), subject:'this advisory',filename:a.key,context:[['Advisory',a.key]]}:undefined;
  function review(kind,ids,clear,button){
   const selectedRows=ids.map(id=>deviceById.get(id));
   if(!selectedRows.length||reloading||selectedRows.some(row=>!row?.f.tenant_id||row.disabled))return;
@@ -1303,7 +1345,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
  }
  return <>
  <AdvisoryOverview advisory={a} counts={items?counts:null} affected={affected}
-  canReport={workspaces.some(w=>w.can_record===true)} reportCustomers={workspaces} exportProps={exportProps}>
+  canReport={workspaces.some(w=>w.can_report??w.can_record===true)} reportCustomers={workspaces} exportProps={exportProps}>
  {items?<><section ref={deviceArea} aria-labelledby="advisory-devices-heading">
  {reloadError&&<Notice message="Device status could not be reloaded. Showing the last loaded data."/>}
  {focusedAsset&&!focusedRow&&<Notice message="This finding is no longer available."/>}
@@ -1458,8 +1500,9 @@ function ImportPage({onImported,fromCustomers=false}){
    <>
     <Stack gap={3} className="import-template-links">
      {!directoryAllowed&&<p>This account can import devices only into its default customer. Use the single-customer template below.</p>}
-     {directoryAllowed&&<Link href="/cmdb-import-template.csv" download>Download CSV template with Customer ID</Link>}
-     {singleAllowed&&<Link href="/asset-import-template.csv" download>Download single-customer CSV template</Link>}
+     {servers&&<><p>Use a stable external ID and an observation timestamp with time zone. Supported installations are conventional x64 LTSC Standard and Datacenter. Exclude Hotpatch.</p><Link href="/windows-server.csv" download>Download Windows Server CSV example</Link></>}
+     {!servers&&directoryAllowed&&<Link href="/cmdb-import-template.csv" download>Download CSV template with Customer ID</Link>}
+     {!servers&&singleAllowed&&<Link href="/asset-import-template.csv" download>Download single-customer CSV template</Link>}
     </Stack>
     {directoryAllowed&&<p>New customers and sites are only created after you approve them in the preview.</p>}
 
@@ -1713,7 +1756,7 @@ function CustomerDirectory({customerId,siteId,siteView,deviceId,refresh,onSiteCr
   return <Page title={asset?.hostname||'Device'} returnLink={['#/assets','Inventory']} returnThroughHistory>
    {saved?.customerId===customerId&&<Notice message={saved.message} kind="success"/>}
    <Load result={devices}>{()=>asset?<DeviceRecord asset={asset} customer={picked} onSaved={onSaved}
-    canDecommission={picked.canManage||canWriteDevice(siteWorkspace)||siteWorkspace?.can_decommission_devices}
+    canDecommission={picked.canManage||canRetireDevice(siteWorkspace)}
     editHref={canEditSiteDevice&&!asset.retired_at?siteHref(siteId)+'/edit-device/'+encodeURIComponent(asset.id):null}/>:
     <Notice message="This device is not available in this site."/>}</Load>
   </Page>;
@@ -1797,12 +1840,12 @@ function AddInventoryDevice({workspaces,onSaved}){
  </Stack>;
 }
 const inventoryDescription="Manage devices, firmware and supported models.";
-function InventoryTabs({isFirmware,isModels=false,canManageModels=false,activeCount,allDeviceCount,
+function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewModels=canManageModels,canViewFirmware=true,activeCount,allDeviceCount,
  devices,firmware,onModelsChanged,returnLink,actions}){
  const [loadedModels,setLoadedModels]=useState();
  const [knownModelCount,rememberModelCount]=useState();
- const count=useLoad(signal=>canManageModels&&!isModels?
-  api('/api/model-catalogue?count_only=true',{signal}):Promise.resolve(null),[canManageModels,isModels]);
+ const count=useLoad(signal=>canViewModels&&!isModels?
+  api('/api/model-catalogue?count_only=true',{signal}):Promise.resolve(null),[canViewModels,isModels]);
  const currentModelCount=isModels?loadedModels:count.value?.total;
  useEffect(()=>{if(Number.isInteger(currentModelCount))rememberModelCount(currentModelCount);},[currentModelCount]);
  const modelCount=currentModelCount??knownModelCount;
@@ -1810,33 +1853,33 @@ function InventoryTabs({isFirmware,isModels=false,canManageModels=false,activeCo
  const deviceLabel=deviceCount===undefined?undefined:deviceCount+(allDeviceCount===undefined?' active':'')+(deviceCount===1?' device':' devices');
  return <Page className="inventory-page" title="Inventory" actions={actions} description={returnLink?
   'Showing all devices for this customer, across sites and teams.':inventoryDescription} returnLink={returnLink}>
-  <Tabs selectedIndex={isModels?2:isFirmware?1:0} onChange={({selectedIndex})=>{
-   const destination=['#/assets','#/assets/firmware','#/assets/models'][selectedIndex];
+  <Tabs selectedIndex={isModels?(canViewFirmware?2:1):isFirmware?1:0} onChange={({selectedIndex})=>{
+   const destination=['#/assets',...(canViewFirmware?['#/assets/firmware']:[]),...(canViewModels?['#/assets/models']:[])][selectedIndex];
    if(location.hash!==destination)location.hash=destination;
   }}>
    <TabList aria-label="Inventory views">
     <Tab aria-description={deviceLabel}>Devices</Tab>
-    <Tab aria-description={firmwareReleases.length+' catalog releases'}>Firmware catalog</Tab>
-    {canManageModels&&<Tab aria-description={Number.isInteger(modelCount)?modelCount+' catalog models':undefined}>
+    {canViewFirmware&&<Tab aria-description={firmwareReleases.length+' catalog releases'}>Firmware catalog</Tab>}
+    {canViewModels&&<Tab aria-description={Number.isInteger(modelCount)?modelCount+' catalog models':undefined}>
      Models
     </Tab>}
    </TabList>
    <TabPanels>
     <TabPanel className="inventory-tab-panel">{devices}</TabPanel>
-    <TabPanel className="inventory-tab-panel">{firmware}</TabPanel>
-    {canManageModels&&<TabPanel className="inventory-tab-panel">{isModels&&<ModelCatalogue onCount={setLoadedModels} onChanged={onModelsChanged}/>}</TabPanel>}
+    {canViewFirmware&&<TabPanel className="inventory-tab-panel">{firmware}</TabPanel>}
+    {canViewModels&&<TabPanel className="inventory-tab-panel">{isModels&&<ModelCatalogue canManage={canManageModels} onCount={setLoadedModels} onChanged={onModelsChanged}/>}</TabPanel>}
    </TabPanels>
   </Tabs>
  </Page>;
 }
-function InventoryLoading({isFirmware,canManageModels}){
- return <InventoryTabs isFirmware={isFirmware} canManageModels={canManageModels}
+function InventoryLoading({isFirmware,canManageModels,canViewModels,canViewFirmware}){
+ return <InventoryTabs isFirmware={isFirmware} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}
   devices={<ResponsiveTableLoading desktop={10} label="Loading inventory devices"/>}
   firmware={<ResponsiveTableLoading desktop={6} label="Loading firmware inventory"/>}/>;
 }
 const missingFirmware=asset=>!asset.retired_at&&
  firmwareLabel(asset.vendor,asset.product,asset.version,asset.model)==='Unknown';
-function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,workspaces,canManageModels}){
+function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,workspaces,canManageModels,canViewModels=canManageModels,canViewFirmware=true}){
  const isSite=subroute==='site';
  const activeSite=isSite&&sites.find(site=>site.id===siteId);
  const [feedback,setFeedback]=useState(''),[inventoryRevision,bumpInventory]=useState(0);
@@ -1848,11 +1891,11 @@ function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,worksp
  const missingFiltered=subroute==='missing-firmware';
  const selectedRelease=firmwareFiltered?firmwareReleaseForKey(siteId):undefined;
  const modelScope=useLoad(async signal=>{
-  if(!modelFiltered||!canManageModels)return null;
+  if(!modelFiltered||!canViewModels)return null;
   let model;
   const items=await readPages(endpoint('model-catalogue',siteId,'devices'),100,signal,page=>{model=page.model;});
   return {model,ids:new Set(items.map(item=>item.id))};
- },[modelFiltered,canManageModels,siteId,refresh,inventoryRevision]);
+ },[modelFiltered,canViewModels,siteId,refresh,inventoryRevision]);
  const isFirmware=subroute==='firmware',isModels=subroute==='models';
  // A direct Models visit needs only scoped totals. Once a device tab opens,
  // keep its data across tab switches until team, workspace or inventory changes.
@@ -1910,7 +1953,7 @@ function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,worksp
    <Notice message={feedback} kind="success"/>
    <Load result={customerContext}>{()=> <Load result={assets}>{()=>asset&&customer&&customer.id===asset.tenant_id?
     (subroute==='device'?<DeviceRecord asset={asset} customer={customer} editHref={canEdit(asset)?editHref(asset):null}
-     onSaved={onSaved} canDecommission={workspaces.some(w=>w.id===asset.tenant_id&&(canWriteDevice(w)||w.can_decommission_devices))}/>:
+     onSaved={onSaved} canDecommission={workspaces.some(w=>w.id===asset.tenant_id&&(canRetireDevice(w)))}/>:
      canEdit(asset)?<DeviceEditForm key={asset.id} asset={asset} teams={teams} customer={customer} onClose={close}
       onSaved={message=>{onSaved(message);close();}}/>:<Notice message="This device cannot be edited."/>):
     <Notice message="This device is not available."/>}</Load>}</Load>
@@ -1932,7 +1975,7 @@ function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,worksp
  const canAdd=workspaces.some(canWriteDevice);
  const inventoryActions=!isSite;
  const devicePending=<ResponsiveTableLoading desktop={10} label="Loading inventory devices"/>;
- const modelMessage=modelFiltered&&(!canManageModels?'Only Operators can open models from the catalog.':
+ const modelMessage=modelFiltered&&(!canViewModels?'Your role does not grant access to models.':
   modelScope.error?.status===404?'This model is no longer in the catalog.':modelScope.error?errorText(modelScope.error):null);
  const devices=<>
  <Notice message={feedback} kind="success"/>
@@ -1954,7 +1997,8 @@ function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,worksp
   canManageDefault={context?.can_assign_team===true} canBatch={customers.some(w=>w.can_manage||w.can_batch_devices)} canRemove={context?.can_remove_inventory===true} team={team} detailHref={detailHref} editHref={editHref}/>}</Load>}</Load>}
  </>;
  if(activeSite)return <Page title={'Devices at '+activeSite.name} returnLink={['#/customers','Customers']} description={description}>{devices}</Page>;
- return <InventoryTabs isFirmware={isFirmware} isModels={isModels} canManageModels={canManageModels} onModelsChanged={()=>bumpInventory(n=>n+1)} activeCount={activeCount} devices={devices} actions={!isFirmware&&!isModels&&canAdd?<Button href="#/assets/new" renderIcon={Add}>New device</Button>:undefined}
+ if(servers)return <Page title="Inventory" tablePage className="inventory-tab-panel" actions={canAdd?<Button href="#/assets/import" renderIcon={Add}>Import CSV</Button>:null}>{devices}</Page>;
+ return <InventoryTabs isFirmware={isFirmware} isModels={isModels} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} onModelsChanged={()=>bumpInventory(n=>n+1)} activeCount={activeCount} devices={devices} actions={!isFirmware&&!isModels&&canAdd?<Button href="#/assets/new" renderIcon={Add}>New device</Button>:undefined}
   allDeviceCount={selectedCustomer?assets.value?.length:undefined}
   returnLink={selectedCustomer?['#/customers/'+encodeURIComponent(selectedCustomer.id),selectedCustomer.name]:undefined}
   firmware={<Load result={assets} pending={<ResponsiveTableLoading desktop={6} label="Loading firmware inventory"/>}>
@@ -2004,7 +2048,7 @@ function useAdvisoryStatus(active,sessionVersion,workspaces,team,refresh,catalog
  if(!active||!result||!scope.every((v,i)=>Object.is(v,result.scope[i])))return {};
  return {...result,apply:()=>setResult(current=>current?.pending?{scope:current.scope,value:current.pending}:current)};
 }
-function Dashboard({cases,refresh,team,openAllAdvisories,openOverviewAdvisories,workspaces,overview}){
+function Dashboard({cases,refresh,team,openAllAdvisories,openOverviewAdvisories,workspaces,overview,canViewAdvisories}){
  // Inventory coverage is independent of the priority list and must not delay it.
  const firmware=useLoad(async signal=>{
   if(!workspaces.length)return {missing:null,deviceCount:0};
@@ -2030,7 +2074,7 @@ function Dashboard({cases,refresh,team,openAllAdvisories,openOverviewAdvisories,
   return <VulnerabilityOverview statusAction={<StatusUpdate overview={overview}/>} active={active} Page={OverviewPage} team={team} AdvisoryConsequence={AdvisoryConsequence}
    detailLink={a=>detailLink(a,'home')} openAllAdvisories={openAllAdvisories} openOverviewAdvisories={openOverviewAdvisories}
    advisoryLabels={advisoryDisambiguators(cases)} catalogSize={cases.length}
-   firmware={firmware} canImport={canImport} kevVerified={kevVerified}/>;
+   firmware={firmware} canImport={canImport} kevVerified={kevVerified} serverUpdates={servers&&canViewAdvisories}/>;
  }}</Load>;
 }
 function SystemResult({result,denied,children,pending}){
@@ -2168,7 +2212,7 @@ function savedWorkspaceTeam(){
 function WorkspaceTeam({team,setTeam,teamOptions,teamAvailability,compact,onOpen,locked}){
  const availability=teamAvailability==='failed'?'Teams unavailable':'Loading teams';
  const renderLabel=text=><span className="header-team-trigger">
-  <UserMultiple size={16} aria-hidden="true"/>
+  <UserMultiple size={headerIconSize} aria-hidden="true"/>
   {!compact&&<>
    <span className="header-team-name" title={'Team: '+text}>{text}</span>
    <ChevronDown size={16} aria-hidden="true"/>
@@ -2180,22 +2224,22 @@ function WorkspaceTeam({team,setTeam,teamOptions,teamAvailability,compact,onOpen
   type="inline" size="lg" autoAlign={false} items={teamOptions} selectedItem={team}
   disabled={locked||teamAvailability!=='ready'} label={label} itemToString={item=>item?.label??''}
   renderSelectedItem={item=>renderLabel(item.label)}
-  downshiftProps={compact?{onIsOpenChange:({isOpen})=>{if(isOpen)onOpen();}}:undefined}
+  downshiftProps={{onIsOpenChange:({isOpen})=>{if(isOpen)onOpen();}}}
   onChange={({selectedItem})=>{if(selectedItem)setTeam(selectedItem.value);}}/>;
 }
 function ChangePassword({onClose}){
  const [password,current]=useState(''),[next,choose]=useState(''),[confirm,repeat]=useState('');
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(false),[newPasswordError,setNewPasswordError]=useState('');
  async function submit(){
   if(done){onClose();return;}
   if(busy)return;
   if(next!==confirm){setError('The new passwords do not match.');return;}
-  if(next===password||!next.trim()){setError('Choose a different password.');return;}
-  setBusy(true);setError('');
+  if(next===password||!next.trim()){setNewPasswordError('Choose a different password.');return;}
+  setBusy(true);setError('');setNewPasswordError('');
   try{
    await api('/auth/local/password',{method:'POST',json:{password,new_password:next}});
    current('');choose('');repeat('');setDone(true);
-  }catch{setError('Password change failed. Check your current password and choose a different new password.');}
+  }catch(error){const message=passwordPolicyMessage(error.code);if(message){setNewPasswordError(message);requestAnimationFrame(()=>document.getElementById('next-password')?.focus());}else setError('Password change failed. Check your current password and choose a different new password.');}
   finally{setBusy(false);}
  }
  return <Modal open size="sm" modalHeading={done?'Password changed':'Change password'}
@@ -2206,13 +2250,13 @@ function ChangePassword({onClose}){
   {done?<p>Other local sessions have been signed out.</p>:<Stack gap={5}>
    {error&&<Notice message={error}/>}
    <PasswordInput id="current-password" labelText="Current password" autoComplete="current-password" value={password} onChange={e=>current(e.target.value)} maxLength={1024}/>
-   <PasswordInput id="next-password" labelText="New password (at least 16 characters)" autoComplete="new-password" value={next} onChange={e=>choose(e.target.value)} maxLength={1024}/>
+   <PasswordInput id="next-password" labelText="New password (at least 16 characters)" autoComplete="new-password" value={next} invalid={Boolean(newPasswordError)} invalidText={newPasswordError} onChange={e=>{choose(e.target.value);setNewPasswordError('');}} maxLength={1024}/>
    <PasswordInput id="confirm-password" labelText="Confirm new password" autoComplete="new-password" value={confirm} onChange={e=>repeat(e.target.value)} maxLength={1024}/>
   </Stack>}
  </Modal>;
 }
 function WorkspaceAccount({username,accountLabel,showLabel,logout,onOpen,canEnroll,recoveryEmail,recoveryEmailVerified,canChange,showRecovery,recoveryAvailable,recoveryChecking,refreshRecovery}){
- const [changing,setChanging]=useState(false);
+ const [changing,setChanging]=useState(false),[subscribing,setSubscribing]=useState(false),[assignmentPrefs,setAssignmentPrefs]=useState(false);
  const [open,setOpen]=useState(false),[enrolling,setEnrolling]=useState(false);
  const trigger=useRef(null),panel=useRef(null);
  const close=()=>{setOpen(false);trigger.current?.focus({preventScroll:true});};
@@ -2253,27 +2297,76 @@ function WorkspaceAccount({username,accountLabel,showLabel,logout,onOpen,canEnro
     <ChevronDown size={16} aria-hidden="true"/>
    </>}
   </HeaderGlobalAction>
-  {open&&<HeaderPanel ref={panel} id="account-panel" className="workspace-account-panel" aria-label="Account" role="region" tabIndex={-1}
-   expanded addFocusListeners={false} onKeyDown={navigateActions}>
-   {(username||accountLabel)&&<div className="workspace-account-identity">
-    <AccountIcon/><span title={username||accountLabel}>{username||accountLabel}</span>
-   </div>}
+  {open&&<HeaderDisclosurePanel ref={panel} id="account-panel" label="Account" heading={username||accountLabel||'Account'}
+   onKeyDown={navigateActions}>
    <ul className="workspace-account-options">
-    {canChange&&<li><Button size="md" kind="ghost" onClick={()=>{setOpen(false);setChanging(true);}}>Change password</Button></li>}
-    {showRecovery&&<li><Button size="md" kind="ghost" onClick={()=>{setOpen(false);setEnrolling(true);}}>Recovery email</Button></li>}
-    <li className={canChange||showRecovery?'workspace-account-logout':''}><Button size="md" kind="ghost" onClick={()=>{close();logout();}}>Log out</Button></li>
+    {canChange&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setChanging(true);}}>Change password</Button></li>}
+    {showRecovery&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setEnrolling(true);}}>Recovery email</Button></li>}
+    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setSubscribing(true);}}>Advisory notifications</Button></li>
+    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setAssignmentPrefs(true);}}>Assignment notifications</Button></li>
+    <li className="workspace-account-logout"><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{close();logout();}}>Log out</Button></li>
    </ul>
-  </HeaderPanel>}
+  </HeaderDisclosurePanel>}
+  {assignmentPrefs&&<AssignmentNotificationPreferences onClose={()=>{setAssignmentPrefs(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
+  {subscribing&&<AdvisorySubscription onClose={()=>{setSubscribing(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
   {canChange&&changing&&<ChangePassword onClose={()=>{setChanging(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>}
   {showRecovery&&enrolling&&<EnrollRecovery emailHint={recoveryEmail} emailVerified={recoveryEmailVerified} canEnroll={canEnroll} available={recoveryAvailable} checking={recoveryChecking} onClose={()=>{setEnrolling(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
  </>;
 }
-function WorkspaceHeader({authorized,username,accountLabel,canEnroll,recoveryEmail,recoveryEmailVerified,canChange,showRecovery,recoveryAvailable,recoveryChecking,refreshRecovery,view,light,setLight,logout,team,setTeam,teamOptions,teamAvailability,teamLocked}){
+function WorkspaceArea({onOpen}){
+ const choices=[['network','Network & Security'],['servers','Servers']];
+ const active=servers?'servers':'network';
+ const label=choices.find(([id])=>id===active)[1];
+ const [open,setOpen]=useState(false);
+ const trigger=useRef(null),panel=useRef(null);
+ const close=(restore=false)=>{setOpen(false);if(restore)trigger.current?.focus({preventScroll:true});};
+ useEffect(()=>{
+  if(!open)return;
+  const outside=event=>{if(!panel.current?.contains(event.target)&&!trigger.current?.contains(event.target))setOpen(false);};
+  const navigate=()=>setOpen(false);
+  document.addEventListener('pointerdown',outside);
+  document.addEventListener('focusin',outside);
+  window.addEventListener('hashchange',navigate);
+  panel.current?.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
+  return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside);window.removeEventListener('hashchange',navigate);};
+ },[open]);
+ const navigateItems=event=>{
+  if(event.key==='Escape'){event.preventDefault();close(true);return;}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+  const items=Array.from(panel.current?.querySelectorAll('a')??[]);
+  if(!items.length)return;
+  event.preventDefault();event.stopPropagation();
+  const current=items.indexOf(document.activeElement);
+  const index=event.key==='Home'?0:event.key==='End'?items.length-1:
+   (current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+  items[index]?.focus({preventScroll:true});
+ };
+ return <>
+  <HeaderGlobalAction id="workspace-area" ref={trigger} aria-label={'Workspace: '+label} tooltipAlignment="end"
+   isActive={open} aria-expanded={open} aria-controls={open?'workspace-area-panel':undefined}
+   onClick={()=>{if(!open)onOpen();setOpen(!open);}} onKeyDown={event=>{if(event.key==='Escape'&&open){event.preventDefault();close(true);}}}>
+   <Switcher size={headerIconSize} aria-hidden="true"/>
+  </HeaderGlobalAction>
+  {open&&<HeaderDisclosurePanel ref={panel} id="workspace-area-panel" className="workspace-area-panel" label="Workspace"
+   onKeyDownCapture={navigateItems}>
+   <CarbonSwitcher aria-label="Available workspaces" expanded>
+    {choices.map(([id,text])=><SwitcherItem key={id} href={workspaceAreaHref(id)} isSelected={id===active} aria-current={id===active?'true':undefined}
+     onClick={event=>{if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();if(id===active)close(true);else changeArea(id);}}>
+      <span>{text}</span>{id===active&&<Checkmark size={16} aria-hidden="true"/>}
+    </SwitcherItem>)}
+   </CarbonSwitcher>
+  </HeaderDisclosurePanel>}
+ </>;
+}
+function WorkspaceHeader({authorized,allowedNavigation=workspaceNavigation,username,accountLabel,canEnroll,recoveryEmail,recoveryEmailVerified,canChange,showRecovery,recoveryAvailable,recoveryChecking,refreshRecovery,view,light,setLight,logout,team,setTeam,teamOptions,teamAvailability,teamLocked}){
  const [desktop,setDesktop]=useState(()=>matchMedia('(min-width: 1056px)').matches);
  const [navOpen,setNavOpen]=useState(false);
  const compact=useCompactLayout();
  // Keep the full account label for Carbon extra-large headers only.
  const compactAccount=useCompactLayout('(width < 82rem)');
+ // Keep the existing compact selector at constrained desktop widths; its
+ // label and chevron must never overlap the fixed global actions.
+ const compactTeam=compact||(desktop&&compactAccount);
  const menuButton=useRef(null);
  useEffect(()=>{
   const media=matchMedia('(min-width: 1056px)');
@@ -2299,25 +2392,27 @@ function WorkspaceHeader({authorized,username,accountLabel,canEnroll,recoveryEma
    <SkipToContent href="#main-content" onClick={event=>{event.preventDefault();close();focusPage();}}/>
    {authorized&&!desktop&&<HeaderMenuButton ref={menuButton} aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open}
     aria-controls={navigationId} isActive={open} onKeyDown={event=>{if(open&&event.key==='Escape'){event.preventDefault();close(true);}}} onClick={()=>setNavOpen(value=>!value)}/>}
-   {authorized&&<HeaderName className="fortiwatch-header-name" prefix="" href="#/">
+   {authorized&&<HeaderName className="fortiwatch-header-name" prefix="" href={allowedNavigation[0]?.href??'#/help'}>
     <BeaconLogo light={light} compact={!desktop}/>
    </HeaderName>}
    {authorized&&desktop&&<HeaderNavigation aria-label="Beacon navigation">
-    {workspaceNavigation.map(item=><HeaderMenuItem key={item.page} href={item.href} isActive={view===item.page}
+    {allowedNavigation.map(item=><HeaderMenuItem key={item.page} href={item.href} isActive={view===item.page}
      aria-current={view===item.page?'page':undefined} onClick={item.page==='settings'?followNavigation:undefined}><span className="workspace-nav-label"><item.icon size={16} aria-hidden="true"/>{item.label}</span></HeaderMenuItem>)}
    </HeaderNavigation>}
    <HeaderGlobalBar>
     {authorized&&<WorkspaceTeam team={team} setTeam={setTeam} teamOptions={teamOptions} teamAvailability={teamAvailability}
-     compact={compact} locked={teamLocked} onOpen={()=>close()}/>}
+     compact={compactTeam} locked={teamLocked} onOpen={()=>close()}/>}
+    <HeaderGlobalAction aria-label={light?'Dark mode':'Light mode'} onClick={()=>setLight(!light)}>{light?<Asleep size={headerIconSize}/>:<Light size={headerIconSize}/>}</HeaderGlobalAction>
     {authorized&&desktop&&<HeaderGlobalAction href="#/help" aria-label="Help" aria-current={view==='help'?'page':undefined}
      isActive={view==='help'} onClick={followNavigation}><Help size={headerIconSize}/></HeaderGlobalAction>}
-    <HeaderGlobalAction aria-label={light?'Dark mode':'Light mode'} onClick={()=>setLight(!light)}>{light?<Asleep size={headerIconSize}/>:<Light size={headerIconSize}/>}</HeaderGlobalAction>
+    {authorized&&<AssignmentNotifications onOpen={()=>close()}/>}
     {authorized&&<WorkspaceAccount username={username} accountLabel={accountLabel} showLabel={desktop&&!compactAccount} canEnroll={canEnroll} recoveryEmail={recoveryEmail} recoveryEmailVerified={recoveryEmailVerified} canChange={canChange} showRecovery={showRecovery} recoveryAvailable={recoveryAvailable} recoveryChecking={recoveryChecking} refreshRecovery={refreshRecovery} logout={logout} onOpen={()=>close()}/>}
+    {authorized&&<WorkspaceArea onOpen={()=>close()}/>}
    </HeaderGlobalBar>
   </Header>
   {authorized&&!desktop&&<SideNav id={navigationId} aria-label="Beacon navigation" expanded={open}
    onToggle={(event,expanded)=>{if(!expanded)close(event.key==='Escape');}} onOverlayClick={()=>close(true)}>
-   <SideNavItems>{workspaceNavigation.map(item=><SideNavLink key={item.page} href={item.href} isActive={view===item.page} renderIcon={item.icon}
+   <SideNavItems>{allowedNavigation.map(item=><SideNavLink key={item.page} href={item.href} isActive={view===item.page} renderIcon={item.icon}
     aria-current={view===item.page?'page':undefined} onClick={followNavigation}>{item.label}</SideNavLink>)}
     <SideNavLink href="#/help" isActive={view==='help'} aria-current={view==='help'?'page':undefined}
      renderIcon={Help} onClick={followNavigation}>Help</SideNavLink>
@@ -2377,6 +2472,15 @@ function App(){
  },[light]);
  const session=useLoad(signal=>api('/auth/session',{signal}),[sessionVersion]);
  const authorized=session.value?.authenticated===true;
+ const restricted=session.value?.restricted_features===true;
+ const grants=new Set(session.value?.feature_permissions??[]);
+ const readArea=area=>!restricted||grants.has(area+'_read');
+ const navAreas={'':'overview',advisories:'advisories',customers:'customers',assets:'devices',settings:'settings'};
+ const allowedNavigation=workspaceNavigation.filter(item=>readArea(navAreas[item.page]));
+ const canViewModels=session.value?.can_manage_accounts===true||grants.has('models_read');
+ const canManageModels=session.value?.can_manage_accounts===true;
+ const canViewFirmware=readArea('firmware');
+ const auditAllowed=readArea('audit');
  const username=session.value?.username;
  const accountLabel=session.value?.auth_mode==='local'?username:session.value?.account_label||username;
  const localShown=session.value?.auth_mode!=='entra'||session.value?.local_available===true;
@@ -2420,14 +2524,26 @@ function App(){
  const [routeView,routeId,severity]=locationRoute;
  const legacyCustomers=routeView==='assets'&&['sites','customers'].includes(routeId);
  const view=legacyCustomers?'customers':routeView,id=legacyCustomers?undefined:routeId;
+ const area=(view==='my-work'||view==='server-updates'&&servers)?'advisories':view==='system'?'settings':navAreas[view];
+ const viewAllowed=view==='help'||view==='notifications'||(area!==undefined&&readArea(area)&&
+  (!restricted||((view!=='assets'||id!=='firmware'||canViewFirmware)&&
+   (view!=='assets'||!['models','by-model'].includes(id)||canViewModels)&&
+   (view!=='system'||id!=='audit'||auditAllowed)&&
+   (!(view==='system'&&id==='users'||view==='settings'&&['teams','maintenance','sso'].includes(id))||canManageModels)&&
+   (!(view==='assets'&&['new','import'].includes(id))||grants.has('devices_write'))&&
+   (!(view==='assets'&&id==='edit')||grants.has('devices_write')||grants.has('edit_devices')))));
+ useEffect(()=>{
+  if(authorized&&restricted&&!view&& !readArea('overview'))location.replace(allowedNavigation[0]?.href??'#/help');
+ },[authorized,restricted,view,sessionVersion]);
+
  const importFromCustomers=view==='assets'&&id==='import'&&severity==='customers';
  // This drilldown shows the whole customer without overwriting the workspace team preference.
  const customerInventory=view==='assets'&&id==='by-customer';
- const personalQueue=view==='my-work'||(view==='advisories'&&severity==='my-work');
+ const personalQueue=view==='my-work'||(view==='advisories'&&['my-work','notifications'].includes(severity));
  const overviewMode=id==='overview'&&overviewListModes.includes(severity)?severity:null;
  const isAdvisoryDetails=view==='advisories'&&Boolean(id)&&id!=='severity'&&id!=='overview';
  const inventoryPending=view==='assets'&&(!id||id==='firmware'||id==='by-firmware'||id==='by-model'||id==='missing-firmware'||customerInventory)?
-  <InventoryLoading isFirmware={id==='firmware'} canManageModels={session.value?.can_manage_accounts}/>:undefined;
+  <InventoryLoading isFirmware={id==='firmware'} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>:undefined;
  const workspacePending=view==='advisories'?
   isAdvisoryDetails?<Page title="Advisory details"><AdvisoryDevicesLoading/></Page>:
    <Page title="Advisories" description={advisoriesDescription}><AdvisoriesTableLoading/></Page>:
@@ -2437,12 +2553,12 @@ function App(){
    <ResponsiveTableLoading desktop={6} label="Loading customers"/>
   </Page>:inventoryPending;
  // The header always offers the preference, but global views never wait on it.
- const usesTeamScope=!personalQueue&&!customerInventory&&view!=='system'&&view!=='settings'&&view!=='help'&&!(view==='assets'&&id==='import');
+ const usesTeamScope=!personalQueue&&!customerInventory&&view!=='system'&&view!=='settings'&&view!=='help'&&view!=='notifications'&&!(view==='assets'&&id==='import');
  useEffect(()=>{
   if(legacyCustomers)location.replace('#/customers');
   else if(view==='assets'&&id==='models'&&severity)location.replace('#/assets/by-model/'+encodeURIComponent(severity));
  },[legacyCustomers,view,id,severity]);
- const catalog=useLoad(signal=>authorized&&['advisories',''].includes(view)?readPages('/api/advisories?include_asset_impact=false',50,signal).then(rows=>rows.map(mapAdvisory)):Promise.resolve([]),[authorized,['advisories',''].includes(view),refresh,sessionVersion]);
+ const catalog=useLoad(signal=>authorized&&['advisories',''].includes(view)?readPages('/api/advisories?include_asset_impact=false',servers?500:50,signal).then(rows=>rows.map(mapAdvisory)):Promise.resolve([]),[authorized,['advisories',''].includes(view),refresh,sessionVersion]);
  // One mounted result across Overview and the list. Leaving for a write-capable
  // route invalidates it, including on return from an advisory detail mutation.
  const statusActive=authorized&&Boolean(workspaces&&catalog.value)&&
@@ -2453,9 +2569,10 @@ function App(){
   ?readPages('/api/msp/overview?directory=true&include_finding_impact=false',100,signal):Promise.resolve(null),[authorized,isAdvisoryDetails,refresh,sessionVersion]);
  const [lists,setLists]=useState({});
  useEffect(()=>{
-  if(!authorized||session.value?.auth_mode!=='local')return;
-  return watchLocalActivity(()=>{setLists({});bumpSession(x=>x+1);});
- },[authorized,session.value?.auth_mode,sessionVersion]);
+  if(!authorized||!(session.value?.auth_mode==='local'||session.value?.renewable))return;
+  return watchLocalActivity(()=>{setLists({});bumpSession(x=>x+1);},
+   {entra:session.value.auth_mode==='entra',role:session.value.entra_role??null});
+ },[authorized,session.value?.auth_mode,session.value?.renewable,session.value?.entra_role,sessionVersion]);
  // Signal only invalidation across tabs. Never put identities or results in storage.
  useEffect(()=>{
   const invalidate=event=>{
@@ -2483,7 +2600,7 @@ function App(){
  const reload=()=>bumpRefresh(x=>x+1);
  async function logout(){try{await api('/auth/logout',{method:'POST'});sessionChanged();}catch(e){setNotice(errorText(e));}}
  return <Theme theme={light?'white':'g100'} data-floating-menu-container="" className={'app '+(light?'light':'dark')}>
- <WorkspaceHeader key={sessionVersion} authorized={authorized} canEnroll={canEnroll&&!recoveryLink} recoveryEmail={recovery.value?.email} recoveryEmailVerified={recovery.value?.email_verified} showRecovery={authorized&&session.value?.auth_mode==='local'&&!recoveryLink} recoveryAvailable={recoveryAvailable} recoveryChecking={recoveryChecking} refreshRecovery={()=>bumpRecovery(n=>n+1)} canChange={session.value?.can_change_password===true&&!recoveryLink} username={session.value?.username} accountLabel={accountLabel} view={view==='my-work'?'':importFromCustomers?'customers':view==='system'?'settings':view} light={light} setLight={setLight} logout={logout} team={customerInventory||personalQueue?allTeams:teamAvailability==='ready'?teamOption:null}
+ <WorkspaceHeader key={sessionVersion} authorized={authorized} allowedNavigation={allowedNavigation} canEnroll={canEnroll&&!recoveryLink} recoveryEmail={recovery.value?.email} recoveryEmailVerified={recovery.value?.email_verified} showRecovery={authorized&&session.value?.auth_mode==='local'&&!recoveryLink} recoveryAvailable={recoveryAvailable} recoveryChecking={recoveryChecking} refreshRecovery={()=>bumpRecovery(n=>n+1)} canChange={session.value?.can_change_password===true&&!recoveryLink} username={session.value?.username} accountLabel={accountLabel} view={view==='my-work'?'':importFromCustomers?'customers':view==='system'?'settings':view} light={light} setLight={setLight} logout={logout} team={customerInventory||personalQueue?allTeams:teamAvailability==='ready'?teamOption:null}
   setTeam={setTeam} teamOptions={customerInventory||personalQueue?[allTeams]:teamOptions} teamAvailability={customerInventory||personalQueue?'ready':teamAvailability}
   teamLocked={customerInventory||personalQueue}/>
  <main ref={main} id="main-content" className="workspace" tabIndex={-1}><Notice message={notice}/>
@@ -2493,25 +2610,27 @@ function App(){
     onBack={signIn} onForgetToken={()=>setRecoveryLink(current=>({purpose:current?.purpose}))}/>:
   !authorized?(requestRecovery?<RequestRecovery available={recoveryAvailable} checking={recoveryChecking} onBack={signIn}/>:
    <Login light={light} onLogin={sessionChanged} entra={session.value?.auth_mode==='entra'} localAvailable={session.value?.local_available}
-    microsoftLoginUrl={session.value?.microsoft_login_url} onForgot={()=>{bumpRecovery(n=>n+1);setRequestRecovery(true);}}/>):usesTeamScope&&teamAvailability!=='ready'&&teamPreference!==null
+    microsoftLoginUrl={session.value?.microsoft_login_url} renewalRequired={session.value?.renewal_required===true} onForgot={()=>{bumpRecovery(n=>n+1);setRequestRecovery(true);}}/>) :!viewAllowed?<Page title="Access denied"><Notice message="Your role does not grant access to this view." kind="warning"/></Page>:usesTeamScope&&teamAvailability!=='ready'&&teamPreference!==null
   ?teamAvailability==='failed'?<LoadFailure message="Team scope unavailable." onRetry={reload} standalone/>:workspacePending??<InlineLoading description="Loading team scope…"/>:<>
   <SettingsOperator.Provider value={session.value?.can_manage_accounts===true}>
   <SettingsSsoOperator.Provider value={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}>
-  {view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
+  <SettingsAudit.Provider value={auditAllowed}>
+  {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={SettingsPage}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:
-   <SettingsHub Page={Page} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!session.value?.can_manage_accounts?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={session.value?.can_manage_accounts}/>}</Load>}</Load>:
+   <SettingsHub Page={Page} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
    <Load result={view==='advisories'&&!isAdvisoryDetails?{value:true}:workspaceCatalog} pending={workspacePending} onRetry={reload} standalone>{()=> <Load result={catalog} pending={workspacePending} onRetry={reload} standalone>{cases=>{
     if(isAdvisoryDetails){
      const item=cases.find(a=>a.id===id);
      return item?<Load result={locations} pending={<Page returnLink={advisoryReturnLink(severity)}>
       <AdvisoryOverview advisory={item}/><AdvisoryDevicesLoading/>
-     </Page>}>{({items})=><Advisory key={JSON.stringify([item.id,personalQueue?null:team,locationRoute[3]])} a={item} sites={items} directory={directory} fromSeverity={severity} team={personalQueue?null:team} workspaces={workspaces} focusAsset={severity==='my-work'?locationRoute[3]:null}/>}</Load>:
+     </Page>}>{({items})=><Advisory key={JSON.stringify([item.id,personalQueue?null:team,locationRoute[3]])} a={item} sites={items} directory={directory} fromSeverity={severity} team={personalQueue?null:team} workspaces={workspaces} focusAsset={['my-work','server-updates','notifications'].includes(severity)?locationRoute[3]:null}/>}</Load>:
       <Page title="Advisory not found" returnLink={['#/advisories','Advisories']}/>;
     }
-    return view==='advisories'?<AdvisoryList statusAction={<StatusUpdate overview={overview}/>} cases={cases} initialSeverity={id==='severity'?severity:undefined} listSource={overviewMode??severity} kevAvailable={cases.length>0&&cases.every(a=>a.kevAvailable)} state={lists[listKey]??defaultList} update={updateList} impact={{value:overview.value?.items,error:workspaceCatalog.error??overview.error}}/>:<Dashboard overview={overview} cases={cases} refresh={refresh} team={team} openAllAdvisories={openAllAdvisories} openOverviewAdvisories={openOverviewAdvisories} workspaces={workspaces}/>;
+    return view==='advisories'?<AdvisoryList statusAction={<StatusUpdate overview={overview}/>} cases={cases} initialSeverity={id==='severity'?severity:undefined} listSource={overviewMode??severity} kevAvailable={cases.length>0&&cases.every(a=>a.kevAvailable)} state={lists[listKey]??defaultList} update={updateList} impact={{value:overview.value?.items,error:workspaceCatalog.error??overview.error}}/>:<Dashboard canViewAdvisories={readArea('advisories')} overview={overview} cases={cases} refresh={refresh} team={team} openAllAdvisories={openAllAdvisories} openOverviewAdvisories={openOverviewAdvisories} workspaces={workspaces}/>;
    }}</Load>}</Load>}
+  </SettingsAudit.Provider>
   </SettingsSsoOperator.Provider>
   </SettingsOperator.Provider>
  </>}</Load>
@@ -2519,4 +2638,31 @@ function App(){
  </main>
  </Theme>;
 }
-createRoot(document.getElementById('root')).render(<App/>);
+// Public contact links must never mount App: App loads authenticated session,
+// customer, catalog and finding data. The entry guard handles links even when
+// the tab was already displaying an authenticated workspace.
+function PublicContactPage({link,onForgetToken}){
+ const [light,setLight]=useState(readLightPreference);
+ useLayoutEffect(()=>{applyCarbonTheme(light);},[light]);
+ return <Theme theme={light?'white':'g100'} className={'app '+(light?'light':'dark')}>
+  <Header aria-label="Beacon">
+   <HeaderGlobalBar>
+    <HeaderGlobalAction aria-label={light?'Dark mode':'Light mode'} onClick={()=>setLight(!light)}>{light?<Asleep size={headerIconSize}/>:<Light size={headerIconSize}/>}</HeaderGlobalAction>
+   </HeaderGlobalBar>
+  </Header>
+  <main className="workspace"><ContactNotificationLink link={link} onForgetToken={onForgetToken} brand={<BeaconLogo light={light}/>}/></main>
+ </Theme>;
+}
+function Entry(){
+ const [link,setLink]=useState(()=>readContactNotificationLink()??readAdvisorySubscriptionLink()),[version,bumpVersion]=useState(0);
+ useLayoutEffect(()=>{
+  const update=event=>{
+   const next=readContactNotificationLink()??readAdvisorySubscriptionLink();
+   if(next){event.stopImmediatePropagation();setLink(next);bumpVersion(value=>value+1);}
+  };
+  window.addEventListener('hashchange',update,true);
+  return()=>window.removeEventListener('hashchange',update,true);
+ },[]);
+ return link?<PublicContactPage key={version} link={link} onForgetToken={()=>setLink(current=>({...current,token:undefined}))}/>:<App/>;
+}
+createRoot(document.getElementById('root')).render(<Entry/>);

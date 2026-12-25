@@ -4,6 +4,7 @@ import {Task} from '@carbon/react/icons';
 import {TableView,useCompactLayout} from './data-table.jsx';
 import {api} from './live-api.mjs';
 import {advisoryTitle} from './advisory-titles.mjs';
+import {OverviewCount} from './overview-count.jsx';
 import {recordedStatusLabels} from './recorded-status-labels.mjs';
 import {formatRegionalDateTime,regionalTimeZone} from './display-datetime.mjs';
 
@@ -21,7 +22,7 @@ export function MyWorkEntry({metric=false}){
   (Number.isInteger(count.needs_review)?', '+counts.format(count.needs_review)+(count.needs_review===1?' needs review':' need review'):''):undefined;
  if(metric)return <div className="overview-metric">
   <dt>My work</dt>
-  <dd className="overview-metric-value">{count?counts.format(count.total):'—'}</dd>
+  <dd className="overview-metric-value">{count?<OverviewCount value={count.total}/>:'—'}</dd>
   <dd className="overview-metric-detail">Assigned to you</dd>
   <dd><a className="overview-metric-action" href={myWorkHref} aria-label={accessible??'My work'}>
    <span className="cds--assistive-text">My work{count?' ('+counts.format(count.total)+')':''}</span>

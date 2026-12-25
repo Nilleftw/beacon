@@ -13,7 +13,7 @@ to customer equipment for CSV inventory import.
 | Authorized admin and technician networks or VPN | Beacon host private address | HTTPS TCP 19444 (prebuilt) or 8443 (source-built) by default, configurable via `BEACON_HTTPS_PORT` | Direct browser access. The default bind address is loopback. |
 | Authorized user networks | Optional reverse proxy | HTTPS TCP 443 or the approved listener | A proxy is deployed separately; no proxy is part of the stack. |
 | Optional reverse proxy | Beacon host private address | HTTPS TCP on the configured Beacon port | A proxy is used. Restrict backend access to the proxy and test authentication and origin handling. |
-| `web`, `setup`, `evaluator`, `recovery-cleanup`, `fortinet`, `fortinet-history`, `cisco`, `kev`, `checker-plan`, `smtp` and optional `recovery-mail` and prebuilt `initial-password` (host-admin only) | `db` on the internal Compose network | PostgreSQL TCP 5432 | Internal only. Do not publish this port. |
+| `web`, `setup`, `evaluator`, `recovery-cleanup`, `fortinet`, `fortinet-history`, `cisco`, `kev`, `checker-plan`, `smtp`, `msrc`, `recovery-mail` and prebuilt `backup`, `entra-sync`, `initial-password` and `recover` (last two host-admin only) | `db` on the internal Compose network | PostgreSQL TCP 5432 | Internal only. Do not publish this port. |
 
 The web container listens on 8443 internally. The prebuilt initializer has
 no network. The catalog, lifecycle and Checker API workers have no database
@@ -43,16 +43,19 @@ firewall policy. See [Networking in Compose](https://docs.docker.com/compose/how
 | `cisco` | `www.cisco.com` | HTTPS TCP 443 | Public CSAF: `/.well-known/csaf/` including provider metadata, index, change list, JSON and checksum sidecars; ASA compatibility refresh also requests its official upgrade guide on this host |
 | `kev` | `raw.githubusercontent.com` | HTTPS TCP 443 | CISA Known Exploited Vulnerabilities JSON at `/cisagov/kev-data/develop/known_exploited_vulnerabilities.json` |
 | `fortios-catalog` | `docs.fortinet.com` | HTTPS TCP 443 | FortiOS release metadata and the optional additional Fortinet product catalogs. No image downloads. |
-| `fortios-catalog` (optional Cisco ASA/FTD catalogs) | `www.cisco.com` | HTTPS TCP 443 | Public release and compatibility documentation. This rule applies to the catalog worker in addition to the Cisco advisory worker. |
+| `fortios-catalog` (optional Cisco ASA/FTD/ISE catalogs) | `www.cisco.com` | HTTPS TCP 443 | Public release and compatibility documentation. This rule applies to the catalog worker in addition to the Cisco advisory worker. |
 | `fortinet-lifecycle` | `support.fortinet.com` (`/rss/Hardware.xml`, `/rss/Software.xml`) | HTTPS TCP 443 | Fortinet model and firmware-branch support dates |
+| `msrc` (optional sync) | `api.msrc.microsoft.com`, `learn.microsoft.com` | HTTPS TCP 443 | Windows Server CVRF advisory revisions and published monthly build/KB catalog; no inbound listening port |
 | Docker host and container DNS forwarding | Approved DNS resolvers | UDP and TCP 53 | Name resolution |
 | Docker host | Approved time service | UDP 123 for NTP, if used | Host time; containers inherit the host clock |
 
 With local accounts, the web app, evaluator and database do not require
 public Internet egress. Both online variants start Fortinet RSS, Cisco CSAF,
 CISA KEV, FortiOS catalog, Fortinet lifecycle and Fortinet historical PSIRT
-workers by default. The matching offline overlay
-keeps these jobs out of a normal startup on a fresh install. An offline overlay
+workers by default. The MSRC worker also starts in the online stack, but
+automatic synchronization is disabled until an Operator enables it. The
+matching offline overlay keeps all these jobs out of a normal startup on a
+fresh install and disables the Microsoft source controls. An offline overlay
 is not a network deny rule and does not stop already running services by
 itself; see the [Compose operational instructions](COMPOSE.md).
 
@@ -92,16 +95,22 @@ additional observed layer host on an isolated cold pull before approving it.
 
 ## Optional integrations
 
+Optional Windows Server advisory sync uses HTTPS TCP 443 to `api.msrc.microsoft.com`
+and `learn.microsoft.com` from the MSRC source worker only. No Microsoft Graph access
+or access to managed Windows hosts is required. See [Windows Server](WINDOWS_SERVER.md).
+
 | Integration | Destinations | Protocol | Notes |
 | --- | --- | --- | --- |
 | [Cisco Software Checker](CISCO_CHECKER.md) | `id.cisco.com`, `apix.cisco.com` | HTTPS TCP 443 | Optional authenticated firmware fix lookup. Public Cisco CSAF does not need it. |
-| [SMTP relay](COMPOSE.md#optional-smtp-relay) | Configured relay only | TCP 587 (mandatory STARTTLS) or TCP 465 (implicit TLS), or the configured port | Optional egress from SMTP diagnostics and opt-in recovery delivery services in both matched stacks. No incoming port. Readiness and internal recovery cleanup do not contact the relay. |
-| [Microsoft Entra sign-in](AUTH.md#optional-microsoft-entra-sign-in) | `login.microsoftonline.com` | HTTPS TCP 443 | Server-side discovery, signing keys and code exchange from `web`; the user's browser also needs access to Microsoft sign-in and the configured Beacon callback origin (both browser-managed and isolated overlay modes). No Microsoft Graph request is made by this configuration. |
+| [SMTP relay](COMPOSE.md#optional-smtp-relay) | Configured relay only | TCP 587 (mandatory STARTTLS) or TCP 465 (implicit TLS), or the configured port | Optional egress from notification, diagnostic and account mail workers in both matched stacks. No incoming port. Readiness and internal recovery cleanup do not contact the relay. |
+| [Microsoft Entra sign-in](AUTH.md#optional-microsoft-entra-sign-in) | `login.microsoftonline.com` | HTTPS TCP 443 | Server-side discovery, signing keys, code exchange and managed session renewal from `web`; the user's browser also needs access to Microsoft sign-in and the configured Beacon callback origin (both browser-managed and isolated overlay modes). No Microsoft Graph request is made by this configuration. |
+| [Optional Microsoft advisory authorization](vulnerability-notifications.md#configure-automatic-authorization) | `login.microsoftonline.com`, `graph.microsoft.com` | HTTPS TCP 443 | Isolated `entra-sync` worker, only after an Operator tests or enables the separate read-only Graph configuration. Offline profile disables the worker. |
 | CMDB | None for CSV import | None | A future live CMDB adapter must document its approved service hostname and ports independently. |
 
-The default `smtp` worker contacts a relay only for requested diagnostics. The `recovery` profile runs
-`recovery-mail` with its own deployment settings and canonical HTTPS origin.
-A browser-saved SMTP override applies only to diagnostics. Restrict each
+Both online stacks start `smtp` for diagnostics, notifications and verification
+mail, and `recovery-mail` for account recovery, invitations and security notices.
+In auto mode the latter uses the relay saved in Settings. A host-managed
+recovery relay can differ. The offline overlay excludes both by default. Restrict each
 worker to its actual relay and port. The always-on `recovery-cleanup`
 service needs only the internal database.
 

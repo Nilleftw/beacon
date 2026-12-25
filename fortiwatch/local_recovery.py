@@ -19,6 +19,7 @@ from fortiwatch.audit import record_audit
 from fortiwatch.db import AuthSession, Base, ManagedLocalAccount
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.local_auth import hash_password, verify_password
+from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
 from fortiwatch.smtp_delivery import valid_mailbox
 
 LOCAL = UUID(int=0)
@@ -133,6 +134,7 @@ def _active_challenge(conn: Connection, principal: UUID, purpose: str, stamp: st
 def _consume(
     conn: Connection, token: str, *, purpose: str, principal: UUID | None, new_password: str | None = None,
     explain_reuse: bool = False, tenant: UUID | None = None,
+    password_context: tuple[str, ...] = (),
 ) -> UUID | None:
     """Account-before-challenge lock order, also used by issuance; no bypass of account state."""
     digest = _token_digest(token)
@@ -144,7 +146,7 @@ def _consume(
     ))
     if candidate is None or (principal is not None and candidate != principal):
         return None
-    account = conn.execute(select(Account.password_hash).where(
+    account = conn.execute(select(Account.password_hash, Account.username).where(
         Account.principal_id == candidate, Account.blocked_at.is_(None), Account.temporary_until.is_(None),
     ).with_for_update()).one_or_none()
     if account is None:
@@ -167,6 +169,12 @@ def _consume(
         if verify_password(new_password, account.password_hash):
             if explain_reuse:
                 raise RecoveryPasswordReuse
+            return None
+        try:
+            validate_new_password(new_password, username=account.username, context=password_context)
+        except PasswordPolicyError:
+            if explain_reuse:
+                raise
             return None
     email = conn.scalar(delete(challenge).where(*conditions).returning(challenge.email))
     if email is None:
@@ -216,13 +224,14 @@ def request_reset(
 
 def redeem_reset(
     conn: Connection, *, token: str, new_password: str, tenant: UUID, check_tenant_grant: bool = False,
-    explain_reuse: bool = False,
+    explain_reuse: bool = False, password_context: tuple[str, ...] = (),
 ) -> bool:
     """Redeem, rotate and revoke in the caller's single transaction; never sign in."""
     if not 16 <= len(new_password) <= 1024:
         return False
     candidate = _consume(conn, token, purpose="reset", principal=None, new_password=new_password,
-                         explain_reuse=explain_reuse, tenant=tenant if check_tenant_grant else None)
+                         explain_reuse=explain_reuse, tenant=tenant if check_tenant_grant else None,
+                         password_context=password_context)
     if candidate is None:
         return False
     if check_tenant_grant:

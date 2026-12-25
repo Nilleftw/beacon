@@ -5620,8 +5620,8 @@ def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context)
 
     owner, _, tenant_a, tenant_b, operator, _ = tenant_context
     origin = "https://fortiwatch.example"
-    bootstrap_password = "synthetic-bootstrap-password-42"
-    own_password = "synthetic-managed-password-42"
+    bootstrap_password = "1234567890123456"  # Legacy login must not be retroactively blocked.
+    own_password = "synthetic-novel-account-secret-42"
     auth = LocalAuthSettings(origin, "synthetic-session-key-32-characters", "bootstrap-test",
                              hash_password(bootstrap_password), operator.id, tenant_a)
     settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
@@ -5656,6 +5656,9 @@ def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context)
         row_path = f"{accounts}/{target}"
         pending = login(managed, "synthetic-managed", token)
         assert pending.json() == {"login_state": "PASSWORD_SETUP_REQUIRED"}
+        assert not managed.get("/auth/session").json()["authenticated"]
+        blocked = login(managed, "synthetic-managed", token, "synthetic-managed2026")
+        assert blocked.status_code == 422 and blocked.json() == {"error": {"code": "PASSWORD_BLOCKED"}}
         assert not managed.get("/auth/session").json()["authenticated"]
         assert login(managed, "synthetic-managed", token, own_password).status_code == 204
         assert login(managed, "synthetic-managed", token).status_code == 401
@@ -5858,14 +5861,9 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
             ManagedLocalAccount.roles.contains(["operator"]),
         ))
         assert count == 1
-        has_removals = connection.scalar(text(
-            "SELECT EXISTS(SELECT 1 FROM managed_local_accounts WHERE removed_at IS NOT NULL)",
-        ))
-    protected = ("Rollback cannot preserve removed account protections" if has_removals
-                 else "Preserve managed account identities")
-    # The newer authentication migration also blocks unsafe downgrade of active hashes.
-    protected += "|Restore a matching backup; downgrade would discard setup expiry metadata."
-    with pytest.raises(RuntimeError, match=protected):
+    # Notification migrations require recovery from a verified pre-upgrade backup
+    # instead of destructive schema downgrade. Verify that guard and the operator.
+    with pytest.raises(RuntimeError, match="Restore a verified pre-upgrade backup before downgrading."):
         command.downgrade(Config("alembic.ini"), "0042_long_site_code")
     with owner.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == EXPECTED_MIGRATION
@@ -6599,27 +6597,30 @@ def test_customer_advisory_response_scope_and_counts(tenant_context):
     assert request(operator, tenant, "unknown-advisory").status_code == 404
     assert request(operator, tenant, legacy=True).status_code == 404
     assert response.headers["cache-control"] == "no-store"
-    assert set(response.json()) == {"summary"}
-    summary = response.json()["summary"]
+    report = response.json()
+    assert "rows" not in report and report["asset_count"] == 6
+    summary = report["summary"]
+    assert report["counts"] == {"affected_firmware": 2, "unresolved": 1, "needs_review": 1,
+                                 "unassessed": 1, "completed": 2, "fixed": 1,
+                                 "risk_accepted": 1, "not_affected": 1}
     assert "Synthetic & <Customer>" in summary
-    assert "Stockholm (STH01)" in summary and "Västerås (VST02)" in summary
-    assert "Berörd firmware – arbete kvar\n• device-outstanding.example" in summary
-    assert "Behöver kontrolleras\n• device-review.example" in summary
-    assert "Behöver kontrolleras\n• device-unassessed.example" in summary
-    assert "Åtgärdat eller utrett\n• device-fixed.example" in summary
-    assert "Accepterad risk\n• device-accepted.example" in summary
+    assert "Arbete kvar: 1" in summary and "Behöver kontrolleras: 1" in summary
+    assert "Ännu inte bedömda: 1" in summary
+    assert "Åtgärdat eller utrett: 2 (åtgärd verifierad: 1, accepterad risk: 1)" in summary
     assert "bekräftar inte att enheterna är exponerade" in summary
+    assert "Accepterad risk innebär inte att sårbarheten är åtgärdad." in summary
     for secret in (
-        "device-not-affected.example",
-        "PRIVATE-REASON",
-        "OTHER CUSTOMER SITE",
+        "device-not-affected.example", "device-outstanding.example", "device-fixed.example",
+        "device-review.example", "device-unassessed.example", "device-accepted.example",
+        "PRIVATE-REASON", "Stockholm", "Västerås", "OTHER CUSTOMER SITE",
         "private-other.example",
     ):
-        assert secret not in summary
+        assert secret not in response.text
     other = request(other_operator, other_tenant)
     assert other.status_code == 200
-    assert "Stockholm" not in other.json()["summary"]
-    assert "private-other.example: Ännu inte bedömd" in other.json()["summary"]
+    assert "Synthetic & <Customer>" not in other.text
+    assert "private-other.example" not in other.text
+    assert "Ännu inte bedömda: 1" in other.json()["summary"]
     with owner.begin() as conn:
         conn.execute(
             update(Asset)
@@ -7342,7 +7343,9 @@ def test_finding_assignment_access_and_work_queue(tenant_context):
         assert latest_change == events[0]["created_at"]
         # Updating the assessment timestamp is not a recorded work event.
         with owner.begin() as conn:
-            conn.execute(update(Finding).where(Finding.asset_id == asset).values(evaluated_at=datetime.now(UTC)))
+            conn.execute(
+                update(Finding).where(Finding.asset_id == asset).values(evaluated_at=datetime.now(UTC))
+            )
         assert client.get("/api/my-work").json()["items"][0]["last_change_at"] == latest_change
         change_workflow(app, operator, tenant, asset, "fortinet", "FG-IR-26-247", WorkflowChange(
             "RESOLVED", "Synthetic resolution", UUID(events[0]["id"]), listing["latest_revision_sha256"],
@@ -7379,7 +7382,9 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
 
     owner, app, tenant, other_tenant, operator, (colleague, viewer) = tenant_context
     with owner.begin() as conn:
-        conn.execute(insert(PrincipalGrant).values(tenant_id=tenant, principal_id=colleague.id, role="analyst"))
+        conn.execute(
+            insert(PrincipalGrant).values(tenant_id=tenant, principal_id=colleague.id, role="analyst")
+        )
     site = create_site(app, operator, tenant, "Synthetic batch assignments")
     assets = sorted(create_asset(app, operator, tenant, AssetInput(
         site, f"batch-{index}.example", "fortinet", "fortimanager", "7.4.9",
@@ -7388,7 +7393,9 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
     vendor, advisory = "fortinet", "FG-IR-26-247"
     for asset in assets:
         evaluate_asset(app, operator, tenant, asset, vendor, advisory)
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, operator.id)
+    settings = ApiSettings(
+        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, operator.id
+    )
     data = {"vendor": vendor, "advisory_id": advisory, "assignee_id": str(colleague.id),
             "items": [{"asset_id": str(asset), "expected_assignee_id": None, "expected_revision": 0}
                       for asset in assets]}
@@ -7408,11 +7415,55 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
             assert detail["revision"] == 1
             assert len(detail["history"]) == 1
         assert client.post(path, json=data).status_code == 409
+        assert client.get("/api/account/assignment-notifications").json()["unread"] == 0
+    personal = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+                           tenant, colleague.id)
+    inbox_path = "/api/account/assignment-notifications"
+    with TestClient(create_app(personal)) as client:
+        inbox = client.get(inbox_path).json()
+        assert inbox["unread"] == 2
+        assert {item["asset_id"] for item in inbox["items"]} == {str(asset) for asset in assets}
+        assert inbox["preference"]["enabled"] is False
+        assert all(item["actor"] for item in inbox["items"])
+        assert client.get(inbox_path, params={"unread_only": True, "limit": 1}).json()["total"] == 2
+        read = client.post(inbox_path + "/read", json={"id": inbox["items"][0]["id"]},
+                           params={"unread_only": True}).json()
+        assert read["unread"] == 1 and len(read["items"]) == 1 and not read["items"][0]["read"]
+        assert client.post(inbox_path + "/read", json={"id": None}).json()["unread"] == 0
+        assert client.get(inbox_path, params={"unread_only": True}).json()["items"] == []
+        history = client.get(inbox_path, params={"history": True, "limit": 1, "offset": 1}).json()
+        assert history["total"] == 2 and history["items"][0]["read"]
     targets = [AssignmentTarget(asset, colleague.id, 1) for asset in assets]
     with pytest.raises(PermissionError):
         change_assignment_batch(app, None, viewer, tenant, vendor, advisory, viewer.id, targets)
     result = change_assignment_batch(app, None, operator, tenant, vendor, advisory, operator.id, targets)
     assert all(detail["assignee"]["is_me"] and detail["revision"] == 2 for detail in result)
+    with TestClient(create_app(personal)) as client:
+        inbox = client.get(inbox_path).json()
+        assert all(not item["available"] and "asset_id" not in item for item in inbox["items"])
+        history = client.get(inbox_path, params={"history": True}).json()
+        assert all(item["available"] and item["superseded"] and item["actor"] for item in history["items"])
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE assignment_notices SET created_at=now()-interval '91 days' "
+                          "WHERE person=:id"),
+                     {"id": colleague.id})
+        # A delivery in progress is protected from cleanup until its short lease expires.
+        conn.execute(text("UPDATE assignment_notices SET mail_status='RUNNING', "
+                          "lease_until=now()+interval '1 minute' "
+                          "WHERE id=(SELECT id FROM assignment_notices WHERE person=:id LIMIT 1)"),
+                     {"id": colleague.id})
+    with TestClient(create_app(personal)) as client:
+        history = client.get(inbox_path, params={"history": True}).json()
+        assert history["total"] == 0 and history["unread"] == 0
+    with owner.begin() as conn:
+        assert conn.scalar(text("SELECT public.prune_assignment_notices()")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM assignment_notices WHERE person=:id"),
+                           {"id": colleague.id}) == 1
+        conn.execute(text("UPDATE assignment_notices SET lease_until=now()-interval '1 minute' "
+                          "WHERE person=:id"), {"id": colleague.id})
+        assert conn.scalar(text("SELECT public.prune_assignment_notices()")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM finding_assignment_events WHERE asset_id=:id"),
+                           {"id": assets[0]}) == 2
 
 
 def test_managed_entra_batch_assignment_self_uses_current_verified_session(tenant_context):
@@ -7444,10 +7495,37 @@ def test_managed_entra_batch_assignment_self_uses_current_verified_session(tenan
                                     [AssignmentTarget(asset, None, 0)], directory=directory)
     assert items[0]["assignee"]["is_me"]
     assert items[0]["history"][0]["actor_label"] == "Synthetic Technician"
+    registration = uuid4()
+    with app.begin() as conn:
+        conn.execute(text("SELECT public.bind_entra_advisory(:d,:p,:r,:s)"),
+                     {"d": directory, "p": identity_id, "r": registration, "s": caller.entra_session_hash})
+    # The target can be assigned while signed out; actual read permission still requires current login.
     revoke_session(app, key, signed.cookie)
     with pytest.raises(PermissionError):
         change_assignment_batch(app, None, caller, tenant, vendor, advisory, identity_id,
                                 [AssignmentTarget(asset, identity_id, 1)], directory=directory)
+    change_assignment_batch(app, None, operator, tenant, vendor, advisory, operator.id,
+                            [AssignmentTarget(asset, identity_id, 1)], directory=directory,
+                            registration=registration)
+    change_assignment_batch(app, None, operator, tenant, vendor, advisory, identity_id,
+                            [AssignmentTarget(asset, operator.id, 2)], directory=directory,
+                            registration=registration)
+    from fortiwatch.assignment_notifications import inbox
+    recipient = {"person": identity_id, "directory": directory, "registration": registration}
+    with app.begin() as conn:
+        notice = inbox(conn, caller, recipient)
+        assert notice["unread"] == 1 and not notice["items"][0]["available"]
+        assert "asset_id" not in notice["items"][0]
+        assert inbox(conn, caller, {**recipient, "registration": uuid4()})["unread"] == 0
+    prepared = create_session(app, key)
+    begin_oauth(app, key, prepared.cookie, state, "synthetic-nonce-value-123456", "v" * 43, tenant)
+    consume_oauth(app, key, prepared.cookie, state)
+    signed = complete_login(app, key, prepared.cookie, identity, directory, tenant,
+                            managed_app_role="analyst")
+    caller = TrustedPrincipal(identity_id, entra_session_hash=_digest(key, signed.cookie))
+    with app.begin() as conn:
+        notice = inbox(conn, caller, recipient)
+        assert notice["items"][0]["available"] and notice["items"][0]["asset_id"] == asset
 
 
 def test_two_finding_claims_require_the_same_starting_revision(tenant_context):
@@ -7636,9 +7714,14 @@ def test_user_teams_are_metadata_and_preserve_membership_on_rename(tenant_contex
     member, directory, entra_member = uuid4(), uuid4(), uuid4()
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
-        conn.execute(insert(ManagedLocalAccount).values(
-            principal_id=member, username="team-member", password_hash=config.password_hash, roles=["technician"],
-        ))
+        conn.execute(
+            insert(ManagedLocalAccount).values(
+                principal_id=member,
+                username="team-member",
+                password_hash=config.password_hash,
+                roles=["technician"],
+            )
+        )
     with TestClient(create_production_app(settings), base_url=origin) as browser:
         session = complete_local_login(app, key, operator.id, first)
         browser.cookies.set(COOKIE_NAME, session.cookie)
@@ -7653,37 +7736,94 @@ def test_user_teams_are_metadata_and_preserve_membership_on_rename(tenant_contex
         payload = {"provider": "local", "expected_team": None, "team": "Network team"}
         assert browser.put(f"{path}/{member}", json=payload).status_code == 403
         assert browser.put(f"{path}/{uuid4()}", headers=headers, json=payload).status_code == 404
-        assert browser.put(f"{path}/{member}", headers=headers, json={**payload, "team": "No such team"}).status_code == 422
+        assert (
+            browser.put(
+                f"{path}/{member}", headers=headers, json={**payload, "team": "No such team"}
+            ).status_code
+            == 422
+        )
         result = browser.put(f"{path}/{member}", headers=headers, json=payload)
         assert result.status_code == 204, result.text
         assert browser.put(f"{path}/{member}", headers=headers, json=payload).status_code == 409
         result = browser.get(path)
         assert result.status_code == 200
-        assert {"provider": "local", "id": str(member), "name": "team-member", "team": "Network team"} in result.json()["items"]
-        assert browser.request("DELETE", team_path, headers=headers,
-                               json={"name": "Network team", "confirmation": "Network team"}).status_code == 409
-        assert browser.patch(team_path, headers=headers, json={"name": "Network team", "new_name": "Core team"}).status_code == 200
+        assert {
+            "provider": "local",
+            "id": str(member),
+            "name": "team-member",
+            "team": "Network team",
+        } in result.json()["items"]
+        assert (
+            browser.request(
+                "DELETE",
+                team_path,
+                headers=headers,
+                json={"name": "Network team", "confirmation": "Network team"},
+            ).status_code
+            == 409
+        )
+        assert (
+            browser.patch(
+                team_path, headers=headers, json={"name": "Network team", "new_name": "Core team"}
+            ).status_code
+            == 200
+        )
         assert browser.get(path).json()["teams"] == ["Core team"]
-        assert next(row for row in browser.get(path).json()["items"] if row["id"] == str(member))["team"] == "Core team"
+        assert (
+            next(row for row in browser.get(path).json()["items"] if row["id"] == str(member))["team"]
+            == "Core team"
+        )
         with app.begin() as conn:
-            record_verified_profile(conn, EntraIdentity(directory, entra_member, "colleague@example.test",
-                                                        "C. Colleague", "Synthetic Colleague", ("Beacon.Technician",)))
+            record_verified_profile(
+                conn,
+                EntraIdentity(
+                    directory,
+                    entra_member,
+                    "colleague@example.test",
+                    "C. Colleague",
+                    "Synthetic Colleague",
+                    ("Beacon.Technician",),
+                ),
+            )
             set_user_team(conn, config, operator, directory, "entra", entra_member, None, "Core team")
             assert any(row["id"] == entra_member and row["team"] == "Core team"
                        for row in list_user_teams(conn, config, directory)["items"])
             assert all(row["id"] != entra_member for row in list_user_teams(conn, config, uuid4())["items"])
             set_user_team(conn, config, operator, directory, "entra", entra_member, "Core team", None)
-        assert browser.put(f"{path}/{member}", headers=headers, json={**payload, "team": None, "expected_team": "Core team"}).status_code == 204
+        assert (
+            browser.put(
+                f"{path}/{member}",
+                headers=headers,
+                json={**payload, "team": None, "expected_team": "Core team"},
+            ).status_code
+            == 204
+        )
         assert browser.request("DELETE", team_path, headers=headers,
                                json={"name": "Core team", "confirmation": "Core team"}).status_code == 204
-        assert browser.put(f"{path}/{member}", headers=headers, json={**payload, "provider": "entra"}).status_code == 404
+        assert (
+            browser.put(
+                f"{path}/{member}", headers=headers, json={**payload, "provider": "entra"}
+            ).status_code
+            == 404
+        )
         with owner.begin() as conn:
-            assert conn.scalar(select(ManagedLocalAccount.roles).where(ManagedLocalAccount.principal_id == member)) == ["technician"]
+            assert conn.scalar(
+                select(ManagedLocalAccount.roles).where(ManagedLocalAccount.principal_id == member)
+            ) == ["technician"]
             assert conn.scalar(select(func.count()).select_from(UserTeamMembership)) == 0
-            assert conn.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "ACCOUNT_TEAM_CHANGED")) == 4
+            assert (
+                conn.scalar(
+                    select(func.count())
+                    .select_from(AuditEvent)
+                    .where(AuditEvent.action == "ACCOUNT_TEAM_CHANGED")
+                )
+                == 4
+            )
         original_read = EntraStore.read
         with monkeypatch.context() as patch:
-            patch.setattr(EntraStore, "read", lambda store: replace(original_read(store), pinned_tenant_id=directory))
+            patch.setattr(
+                EntraStore, "read", lambda store: replace(original_read(store), pinned_tenant_id=directory)
+            )
             log = browser.get("/api/audit", params={"action": "ACCOUNT_TEAM_CHANGED"}).json()["items"]
             assert len(log) == 4
             assert {row["record_label"] for row in log} == {"team-member", "Synthetic Colleague"}
@@ -7764,8 +7904,12 @@ def test_microsoft_account_comment_and_last_verified_role(tenant_context, monkey
         with monkeypatch.context() as patch:
             patch.setattr(EntraStore, "read",
                           lambda store: replace(original_read(store), pinned_tenant_id=uuid4()))
-            assert browser.put(path, headers=headers,
-                               json={"expected_comment": "Synthetic note", "comment": None}).status_code == 404
+            assert (
+                browser.put(
+                    path, headers=headers, json={"expected_comment": "Synthetic note", "comment": None}
+                ).status_code
+                == 404
+            )
         viewer_session = complete_local_login(app, key, viewer.id, tenant)
         browser.cookies.set(COOKIE_NAME, viewer_session.cookie)
         assert browser.put(path, headers={"Origin": origin, "X-CSRF-Token": viewer_session.csrf},
@@ -7776,7 +7920,9 @@ def test_microsoft_account_comment_and_last_verified_role(tenant_context, monkey
     ("Beacon.Technician", "analyst", True),
     ("Beacon.Viewer", "viewer", False),
 ])
-def test_managed_entra_csv_import_capabilities_and_writes(tenant_context, monkeypatch, app_role, role, allowed):
+def test_managed_entra_csv_import_capabilities_and_writes(
+    tenant_context, monkeypatch, app_role, role, allowed
+):
     from fortiwatch.entra_settings import EntraRegistration, EntraState, EntraStore
     from fortiwatch.entra_setup_http import ACTIVATION_COOKIE
     from fortiwatch.sessions import _digest, complete_local_login
@@ -7797,7 +7943,9 @@ def test_managed_entra_csv_import_capabilities_and_writes(tenant_context, monkey
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(update(Tenant).where(Tenant.id == tenant).values(customer_code="CSVLAB"))
     site = create_site(app, operator, tenant, "CSV Lab")
-    identity = EntraIdentity(directory, member, "synthetic@example.test", "S. User", "Synthetic User", (app_role,))
+    identity = EntraIdentity(
+        directory, member, "synthetic@example.test", "S. User", "Synthetic User", (app_role,)
+    )
     prepared = create_session(app, key)
     oauth_state = "synthetic-state-value-1234567890123456"
     begin_oauth(app, key, prepared.cookie, oauth_state, "synthetic-nonce-value-123456", "v" * 43, tenant)
@@ -7809,7 +7957,8 @@ def test_managed_entra_csv_import_capabilities_and_writes(tenant_context, monkey
     raw = csv_rows(site, "synthetic-single.example.test")
     directory_csv = (
         "customer_code,customer_cmdb_id,customer_name,site_name,hostname,vendor,product,version,model,external_id\n"
-        "CSVLAB,,Synthetic Customer A,CSV Lab,synthetic-directory.example.test,fortinet,fortios,7.4.13,FortiGate 70G,S1\n"
+        "CSVLAB,,Synthetic Customer A,CSV Lab,synthetic-directory.example.test,"
+        "fortinet,fortios,7.4.13,FortiGate 70G,S1\n"
     )
     with TestClient(create_production_app(settings), base_url=origin) as browser:
         browser.cookies.set(COOKIE_NAME, session.cookie)
@@ -7838,8 +7987,11 @@ def test_managed_entra_csv_import_capabilities_and_writes(tenant_context, monkey
             assert reply.json()["imported_count"] == 1
             assert preview.status_code == 200, preview.text
             assert preview.json()["rows"][0]["issue"] is None, preview.text
-            reply = browser.post(directory_commit, json={"csv": directory_csv, "sha256": preview.json()["sha256"]},
-                                 headers=headers)
+            reply = browser.post(
+                directory_commit,
+                json={"csv": directory_csv, "sha256": preview.json()["sha256"]},
+                headers=headers,
+            )
             assert reply.status_code == 200, reply.text
             assert reply.json()["imported_count"] == 1
         local = complete_local_login(app, key, operator.id, tenant)

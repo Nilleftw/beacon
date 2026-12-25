@@ -112,6 +112,7 @@ def _status(path: Path | None, operator: bool) -> dict[str, object]:
     response: dict[str, object] = {"managed": path is not None, "can_manage": operator and path is not None}
     if operator:
         response["worker_ready"] = diagnostic_worker_ready()
+        response["can_manage_alerts"] = True
     if stored is None:
         return {**response, "source": "deployment"}
     enabled, config = stored
@@ -181,7 +182,9 @@ def install_routes(
         require_operator(request)
         data = await _body(request)
         recipient, message_id = data.get("recipient"), data.get("id")
-        if (set(data) != {"recipient", "id"} or not isinstance(recipient, str)
+        kind = data.get("kind", "smtp")
+        if (set(data) - {"recipient", "id", "kind"} or kind not in ("smtp", "notification")
+                or not isinstance(recipient, str)
                 or not valid_mailbox(recipient) or not isinstance(message_id, str)):
             raise HTTPException(422, detail={"code": "SMTP_INVALID_RECIPIENT"})
         try:
@@ -194,7 +197,8 @@ def install_routes(
         if diagnostic_worker_ready() is False:
             raise HTTPException(503, detail={"code": "SMTP_WORKER_UNAVAILABLE"})
         with engine.begin() as conn:
-            status = conn.scalar(text("SELECT public.request_smtp_test(:key, :recipient)"),
+            function = ("request_notification_test" if kind == "notification" else "request_smtp_test")
+            status = conn.scalar(text(f"SELECT public.{function}(:key, :recipient)"),
                                  {"key": key, "recipient": recipient})
         if status != "QUEUED":
             raise HTTPException(429, detail={"code": "SMTP_TEST_THROTTLED"})

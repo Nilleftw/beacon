@@ -24,6 +24,59 @@ html.cds--white {color-scheme:light;}
   caret-color: var(--cds-text-primary);
  }
 }
+// Preserve Carbon's DOM focus and all keyboard/forced-color indicators. For
+// pointer focus only, retain the component's ordinary idle/hover appearance.
+// Do not suppress focus on form inputs, listboxes, or selected/active controls.
+@media (forced-colors: none) {
+ .cds--btn:not(.cds--header__action):focus:not(:focus-visible):not(:active):not(:disabled):not(.cds--btn--disabled) {
+  border-color:transparent;
+  box-shadow:none;
+  &.cds--btn--tertiary {
+   border-color:var(--cds-button-tertiary);
+   background-color:transparent;
+   color:var(--cds-button-tertiary);
+   @media (any-hover: hover) {
+    &:hover {background-color:var(--cds-button-tertiary-hover);color:var(--cds-text-inverse);}
+   }
+  }
+  &.cds--btn--danger--tertiary {
+   border-color:var(--cds-button-danger-secondary);
+   background-color:transparent;
+   color:var(--cds-button-danger-secondary);
+   @media (any-hover: hover) {
+    &:hover {
+     border-color:var(--cds-button-danger-hover);
+     background-color:var(--cds-button-danger-hover);
+     color:var(--cds-text-on-color);
+    }
+   }
+  }
+ }
+ .cds--modal-close:focus:not(:focus-visible):not(:active),
+ .cds--header__action:not(.cds--header__action--active):focus:not(:focus-visible):not(:active),
+ .cds--header a.cds--header__menu-item:focus:not(:focus-visible):not(:active) {
+  border-color:transparent;
+  box-shadow:none;
+ }
+ .cds--header__action--active:focus:not(:focus-visible):not(:active) {
+  border-color:transparent;
+  border-inline-color:var(--cds-border-subtle);
+ }
+ :is(.cds--overflow-menu,.cds--table-expand__button,.cds--table-sort,.cds--switcher__item-link):focus:not(:focus-visible):not(:active) {
+  outline:none;
+  box-shadow:none;
+ }
+}
+// Carbon's tooltip suppression tracks mouse-down on the same trigger, not
+// programmatic pointer focus on another trigger (modal open/close). Keep hover
+// and actual keyboard focus, including tooltip hover, as well as touch taps.
+@media (any-hover: hover) {
+ .cds--tooltip:not(:hover):has(> .cds--tooltip-trigger__wrapper :focus:not(:focus-visible)) > .cds--popover {
+  visibility:hidden;
+  opacity:0;
+  pointer-events:none;
+ }
+}
 .app { min-height:100vh; background:var(--cds-background); color:var(--cds-text-primary); }
 .workspace {padding-block-start: s.$spacing-09;}
 .page {padding-block: s.$spacing-07 s.$spacing-10;}
@@ -349,7 +402,11 @@ html.cds--white {color-scheme:light;}
  min-block-size:calc(#{map.get(type.$heading-04, 'font-size')} * #{map.get(type.$heading-04, 'line-height')});
 }
 .advisory-completed-progress {display:flex;align-items:baseline;flex-wrap:wrap;}
-.advisory-work-value {@include type.type-style('heading-06');}
+.advisory-work-summary .overview-metric dt {@include type.type-style('heading-compact-02');color:var(--cds-text-primary);}
+.advisory-work-value {
+ @include type.type-style('heading-06');
+ @include b.breakpoint(lg) {@include type.type-style('heading-07');}
+}
 .advisory-completed-total {@include type.type-style('heading-03');color:var(--cds-text-secondary);}
 
 [data-fortiwatch-table="megatable-devices"] {
@@ -406,6 +463,9 @@ html.cds--white {color-scheme:light;}
 .app .row-detail-panel {
  .row-detail-heading h3 {@include type.type-style('heading-compact-01');color:var(--cds-text-secondary);margin:0 0 s.$spacing-02;}
  h4 {@include type.type-style('heading-compact-01');margin-block-end:s.$spacing-02;}
+ .finding-next-step > h4 {@include type.type-style('heading-03');}
+ .finding-primary-fix .windows-fix-reference,
+ .finding-primary-fix .windows-fix-reference .cds--link {@include type.type-style('heading-compact-02');}
  p {@include type.type-style('body-01');max-inline-size:65ch;}
  p.row-detail-status {@include type.type-style('heading-03');}
  .row-detail-heading:has(.row-detail-status) + dl {margin-block-start:s.$spacing-03;}
@@ -582,6 +642,11 @@ html.cds--white {color-scheme:light;}
  .cds--header a.fortiwatch-header-name {padding-inline-start:s.$spacing-06 + s.$spacing-02;}
 }
 .app .cds--header .cds--header__nav::before {display:none;}
+@media (66rem <= width < 82rem) {
+ // Keep the five navigation labels and six global controls disjoint on a
+ // Carbon large-width header, retaining the existing compact spacing token.
+ .cds--header__nav .cds--header__menu-item {padding-inline:s.$spacing-04;}
+}
 .cds--header .cds--header__global {min-inline-size:0;}
 .cds--header .cds--header__action {flex-shrink:0;}
 .cds--header .header-team {
@@ -595,7 +660,9 @@ html.cds--white {color-scheme:light;}
  min-inline-size:0;
  inline-size:100%;
  padding-inline:s.$spacing-05;
- color:var(--cds-link-primary);
+ color:var(--cds-text-secondary);
+ &:hover,&:focus-visible,&[aria-expanded="true"] {color:var(--cds-text-primary);}
+ &[aria-expanded="true"] {background:var(--cds-layer-01);}
 }
 .cds--header .header-team .cds--list-box__label {color:inherit;}
 .header-team .cds--list-box__menu-icon {display:none;}
@@ -603,11 +670,11 @@ html.cds--white {color-scheme:light;}
  display:flex;align-items:center;min-inline-size:0;
  gap:s.$spacing-03;
 }
-.header-team-trigger > svg {flex:none;}
+.header-team-trigger > svg {flex:none;fill:currentColor;}
 .header-team .cds--list-box__menu {
  inset-inline-start:auto;
  inset-inline-end:0;
- inline-size:max(100%,15rem);
+ inline-size:min(18rem,calc(100vw - 2 * #{s.$spacing-05}));
  max-inline-size:calc(100vw - 2 * #{s.$spacing-05});
 }
 .header-team .cds--list-box__label {min-inline-size:0;overflow:hidden;}
@@ -617,8 +684,6 @@ html.cds--white {color-scheme:light;}
 .team-progress .hint {margin-block-start:s.$spacing-03;}
 @media (max-width: 480px) {
  .cds--header a.fortiwatch-header-name {padding-inline-end:s.$spacing-03;}
- // Let the menu use the space beneath the two header actions without covering them.
- .header-team .cds--list-box__menu {inset-inline-end:calc(#{s.$spacing-05} - 2 * #{s.$spacing-09});}
 }
 
 .inventory-row-actions {display:inline-flex;white-space:nowrap;}
@@ -634,11 +699,16 @@ html.cds--white {color-scheme:light;}
 }
 
 // Owner-approved compact geometry. Keep Carbon controls, state and tokens.
+.cds--header .header-team--compact {flex:none;inline-size:s.$spacing-09;}
+.header-team--compact .cds--list-box__label {display:flex;align-items:center;}
+.cds--header .header-team--compact .cds--list-box__field {padding-inline:0;justify-content:center;}
+.header-team--compact .cds--list-box__menu-icon {display:none;}
+// An icon-only Team trigger shares the viewport anchor of the other global
+// panels, rather than clipping a full-width listbox on a narrow phone.
+.cds--header .header-team--compact .cds--list-box__menu {
+ position:fixed;inset-block-start:s.$spacing-09;inset-inline-start:auto;inset-inline-end:s.$spacing-05;
+}
 @media (width < 42rem) {
- .cds--header .header-team--compact {flex:none;inline-size:s.$spacing-09;}
- .header-team--compact .cds--list-box__label {display:flex;align-items:center;}
- .cds--header .header-team--compact .cds--list-box__field {padding-inline:0;justify-content:center;}
- .header-team--compact .cds--list-box__menu-icon {display:none;}
  .column-filter-inline-content {min-inline-size:0;white-space:normal;}
  .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) {display:block;block-size:auto;overflow:visible;}
  .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) > .cds--toolbar-content {display:none;}
@@ -739,9 +809,10 @@ html.cds--white {color-scheme:light;}
  @include b.breakpoint(lg) {
   // Same fixed-layout approach and inline spacing as Priority advisories.
   // Keep the shared row density viable by leaving room for the title at laptop widths.
-  // Long text can still wrap; only metadata columns are bounded.
+  // Long text can still wrap; only metadata columns are bounded. At the
+  // desktop breakpoint, keep the full table width within its horizontal scroller.
   table-layout:fixed;
-  min-inline-size:0;
+  min-inline-size:66rem;
   thead th:not(:has(> .cds--table-sort)), tbody tr:not([data-child-row]) td {padding-inline:s.$spacing-03;}
   // Match the centered action cell in Priority advisories; no extra inset around the Carbon icon button.
   tbody tr:not([data-child-row]) td[data-table-column="open"] {padding-inline:0;}
@@ -1028,58 +1099,106 @@ html.cds--white {color-scheme:light;}
 .workspace-account-action:is(:hover, :focus-visible, .cds--header__action--active) .workspace-account-label {
  color:var(--cds-text-primary);
 }
-.workspace-account-panel {
- max-inline-size:100%;
- padding:0;
-}
-// Team and Account use the same compact disclosures across viewport sizes.
-.workspace-account-panel.cds--header-panel--expanded {
+// One Carbon visual contract for header disclosures. Keep Dropdown and
+// Switcher interactions distinct; their visual surface and rows are shared.
+@mixin workspace-header-surface {
  @include shadow.box-shadow();
- inset-inline-end:s.$spacing-05;
- inline-size:min(18rem,calc(100% - 2 * #{s.$spacing-05}));
- inset-block-end:auto;
- block-size:auto;
+ inline-size:min(18rem,calc(100vw - 2 * #{s.$spacing-05}));
  max-block-size:calc(100dvh - #{s.$spacing-09} - #{s.$spacing-05});
  padding:0;
  border:0;
  background:var(--cds-layer-01);
  overflow:auto;
 }
-// The listbox already has an accessible Team label. This title is visual only.
-.header-team .cds--list-box__menu::before {
- content:'Team' / '';
- display:block;
- padding:s.$spacing-03 s.$spacing-05;
-}
-.header-team .cds--list-box__menu::before {
+@mixin workspace-header-heading {
  @include type.type-style('heading-compact-01');
- color:var(--cds-text-primary);
-}
-.workspace-account-identity {
  display:flex;
  align-items:center;
- gap:s.$spacing-03;
+ min-block-size:s.$spacing-09;
  padding:s.$spacing-04 s.$spacing-05;
  border-block-end:1px solid var(--cds-border-subtle-01);
  color:var(--cds-text-primary);
- @include type.type-style('heading-compact-01');
  min-inline-size:0;
 }
-.workspace-account-identity svg {flex:none;fill:currentColor;}
-.workspace-account-identity span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0;}
-.workspace-account-options {list-style:none;padding:0;margin:0;}
-.workspace-account-options .cds--btn--ghost {
- inline-size:100%;
- max-inline-size:none;
+@mixin workspace-header-row {
+ @include type.type-style('body-compact-01');
+ min-block-size:s.$spacing-08;
  padding-inline:s.$spacing-05;
  color:var(--cds-text-primary);
- @include type.type-style('body-compact-01');
+ // Reset Carbon Switcher's heading weight; selection is expressed by its
+ // checkmark and layer token, not extra boldness.
+ font-weight:400;
 }
-.workspace-account-options .cds--btn--ghost:hover {
+.workspace-header-panel {max-inline-size:100%;padding:0;}
+.workspace-header-panel.cds--header-panel--expanded {
+ @include workspace-header-surface;
+ inset-inline-end:s.$spacing-05;
+ inset-block-end:auto;
+ block-size:auto;
+}
+.cds--header .header-team .cds--list-box--expanded .cds--list-box__menu {
+ @include workspace-header-surface;
+}
+.workspace-header-panel-title,
+.header-team .cds--list-box__menu::before {
+ @include workspace-header-heading;
+}
+.header-team .cds--list-box__menu::before {content:'Team' / '';}
+.workspace-header-panel-title span {
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0;
+}
+.cds--header .header-team .cds--list-box__menu-item {block-size:s.$spacing-08;}
+@media (forced-colors: none) {
+ .header-team:has(.cds--list-box__field:focus:not(:focus-visible)) .cds--list-box__menu-item--highlighted {
+  outline:none;
+ }
+}
+.cds--header .header-team .cds--list-box__menu-item__option {
+ @include workspace-header-row;
+ margin:0;
+ border:0;
+ block-size:s.$spacing-08;
+ padding-block:calc((#{s.$spacing-08} - 1.25rem)/2);
+ padding-inline-end:s.$spacing-09;
+}
+.cds--header .header-team .cds--list-box__menu-item__selected-icon {
+ inset-inline-end:s.$spacing-05;
+ inline-size:s.$spacing-05;
+ block-size:s.$spacing-05;
+}
+.workspace-area-panel .cds--switcher__item {block-size:s.$spacing-08;margin-block-start:0;}
+.workspace-area-panel .cds--switcher__item-link {
+ @include workspace-header-row;
+ display:flex;align-items:center;justify-content:space-between;gap:s.$spacing-03;
+ block-size:s.$spacing-08;padding-block:0;
+}
+.workspace-area-panel .cds--switcher__item-link > svg {flex:none;}
+.workspace-area-panel .cds--switcher__item-link--selected,
+.cds--header .header-team .cds--list-box__menu-item--active {
+ background:var(--cds-layer-selected-01);
+}
+.workspace-area-panel .cds--switcher__item-link--selected:hover,
+.cds--header .header-team .cds--list-box__menu-item--active:hover {
+ background:var(--cds-layer-selected-hover-01);
+}
+.workspace-account-options {list-style:none;padding:0;margin:0;}
+.workspace-header-panel .workspace-header-row {
+ @include workspace-header-row;
+ display:flex;
+ align-items:center;
+ inline-size:100%;
+ max-inline-size:none;
+ padding-block:0;
+ text-decoration:none;
+}
+.workspace-header-panel .workspace-header-row:hover,
+.workspace-area-panel .cds--switcher__item-link:not(.cds--switcher__item-link--selected):hover,
+.cds--header .header-team .cds--list-box__menu-item:not(.cds--list-box__menu-item--active):hover {
  background:var(--cds-layer-hover-01);
  color:var(--cds-text-primary);
 }
-.workspace-account-options .cds--btn--ghost:active {background:var(--cds-layer-active-01);}
+.workspace-header-panel .workspace-header-row:active,
+.workspace-area-panel .cds--switcher__item-link:active {background:var(--cds-layer-active-01);}
 .workspace-account-logout {border-block-start:1px solid var(--cds-border-subtle-01);}
 .system-issues {display:grid;gap:s.$spacing-03;margin-block-end:s.$spacing-05;}
 .system-issues h2 {@include type.type-style('heading-compact-02');}
@@ -1169,7 +1288,7 @@ html.cds--white {color-scheme:light;}
 .import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
 .import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
 .account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
-.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]):not(.cds--data-table--xl) {
+.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"]):not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > td[data-table-column="state"] {overflow-wrap:normal;}
  tbody tr:not([data-child-row]) > :is(td,th) {white-space:normal;overflow-wrap:anywhere;}
 }
@@ -1180,7 +1299,9 @@ html.cds--white {color-scheme:light;}
   table-layout:fixed;
   thead th:nth-child(-n+4) {inline-size:calc((100% - #{s.$spacing-09 + s.$spacing-06}) * 0.1875);}
  }
+}
 
+:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"]) {
  .managed-account-compact {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -1275,16 +1396,7 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
  }
  dt {@include type.type-style('label-01');color:var(--cds-text-secondary);}
  dd {@include type.type-style('body-compact-01');margin:s.$spacing-02 0 0;}
- // The modal returns focus to its launcher. On touch, keep Carbon's idle
- // tertiary appearance after dismissal; retain the normal keyboard focus style.
- @media (any-hover: none) {
-  .cds--btn--tertiary:focus:not(:focus-visible):not(:active) {
-   background-color:transparent;
-   border-color:var(--cds-button-tertiary);
-   color:var(--cds-button-tertiary);
-   box-shadow:none;
-  }
- }
+
 }
 .advisory-summary-actions {
  display:flex;
@@ -1388,4 +1500,43 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 .cds--data-table[data-fortiwatch-table] :is(th,td).fw-open-column {
  padding-inline:0;text-align:center;vertical-align:middle;
  .cds--table-header-label {display:block;text-align:center;padding-inline:0;}
+}
+
+// Nested native checkboxes: use established Carbon spacing, not a bespoke tree widget.
+.advisory-subscription-tree {
+ > legend {margin-block-end:s.$spacing-03;}
+ ul {list-style:none;padding-inline-start:s.$spacing-05;margin:0;}
+ li+li {margin-block-start:s.$spacing-02;}
+}
+.advisory-subscription-recipient {overflow-wrap:anywhere;}
+
+.assignment-notice-trigger {position:relative;}
+.assignment-notice-badge.cds--tag {
+ position:absolute;
+ inset-inline-end:0;
+ inset-block-start:0;
+ margin:0;
+ pointer-events:none;
+}
+.assignment-notice-item {
+ padding:s.$spacing-04 s.$spacing-05;
+ border-block-start:1px solid var(--cds-border-subtle-01);
+ overflow-wrap:anywhere;
+ @include type.type-style('body-compact-01');
+}
+.assignment-notice-empty {
+ @include type.type-style('body-compact-01');
+ padding:s.$spacing-04 s.$spacing-05;
+ color:var(--cds-text-secondary);
+}
+.assignment-notice-heading {display:flex;align-items:center;gap:s.$spacing-02;flex-wrap:wrap;}
+.assignment-notice-item .cds--tag {margin:0;}
+.assignment-notice-date {color:var(--cds-text-secondary);}
+
+// Notification history follows the wrapped table-cell pattern used by My work.
+// A long hostname must not force its page or controls wider than the viewport.
+.notification-history-page > * {min-inline-size:0;}
+[data-fortiwatch-table="notification-history"] :is(td,th) {
+ white-space:normal;
+ overflow-wrap:anywhere;
 }

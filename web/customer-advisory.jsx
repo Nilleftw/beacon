@@ -1,13 +1,17 @@
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Button,InlineLoading,InlineNotification,Modal,RadioButton,RadioButtonGroup,Search,Stack} from '@carbon/react';
 import {api} from './live-api.mjs';
+import {formatCustomerEmail,copyAdvisoryEmail} from './advisory-email.mjs';
+import {ReportEmailPreview} from './report-email-preview.jsx';
 
 export function CustomerInformation({advisory,customers,launcher,onClose}){
- const id=useId(), search=useRef(null), previewHeading=useRef(null), text=useRef(null);
- const options=useMemo(()=>customers.filter(c=>c.can_record===true)
+ const id=useId(), search=useRef(null), previewHeading=useRef(null);
+ const options=useMemo(()=>customers.filter(c=>(c.can_report??c.can_record)===true)
   .map(c=>({...c,label:c.customer_code?c.name+' ('+c.customer_code+')':c.name})),[customers]);
  const [query,setQuery]=useState(''),[choice,setChoice]=useState(''),[selected,setSelected]=useState(null);
  const [preview,setPreview]=useState(null),[feedback,setFeedback]=useState(''),[attempt,setAttempt]=useState(0);
+ const [selectRequest,setSelectRequest]=useState(0);
+ const email=useMemo(()=>preview?.summary?formatCustomerEmail(preview):null,[preview]);
  const filtered=options.filter(c=>c.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
  const selectedOption=filtered.find(c=>c.id===choice);
  useLayoutEffect(()=>{
@@ -19,12 +23,13 @@ export function CustomerInformation({advisory,customers,launcher,onClose}){
  useEffect(()=>{
   if(!selected)return;
   const controller=new AbortController();
-  const query=new URLSearchParams({vendor:advisory.vendorKey,advisory_id:advisory.key});
+  const query=new URLSearchParams({vendor:advisory.vendorKey,advisory_id:advisory.key,
+   ...(advisory.vendorKey==='microsoft'?{area:'servers'}:{})});
   api('/api/customers/'+encodeURIComponent(selected.id)+'/advisory-response?'+query,{signal:controller.signal})
    .then(result=>{
     if(controller.signal.aborted)return;
     const valid=typeof result?.summary==='string'&&result.summary.length>0;
-    setPreview(valid?{summary:result.summary}:{error:'Could not prepare the information. Try again.'});
+    setPreview(valid?result:{error:'Could not prepare the information. Try again.'});
    },error=>{
     if(controller.signal.aborted)return;
     setPreview({error:error?.status===403?'You do not have permission to export information for this customer.':
@@ -35,22 +40,18 @@ export function CustomerInformation({advisory,customers,launcher,onClose}){
  },[selected,advisory.vendorKey,advisory.key,attempt]);
  function chooseCustomer(){
   if(!selectedOption)return;
-  setPreview(null);setFeedback('');setSelected(selectedOption);
+  setPreview(null);setFeedback('');setSelectRequest(0);setSelected(selectedOption);
  }
  function changeCustomer(){
-  setSelected(null);setPreview(null);setFeedback('');
+  setSelected(null);setPreview(null);setFeedback('');setSelectRequest(0);
  }
  async function copy(){
-  if(!preview?.summary)return;
-  const content=text.current;
+  if(!email)return;
   try{
-   await navigator.clipboard.writeText(preview.summary);
-   if(content?.isConnected)setFeedback('Customer information copied.');
+   const kind=await copyAdvisoryEmail(email);
+   setFeedback(kind==='html'?'Formatted customer information copied.':'Customer information copied as plain text.');
   }catch{
-   if(!content?.isConnected)return;
-   content.focus();
-   const range=document.createRange(),selection=window.getSelection();
-   range.selectNodeContents(content);selection?.removeAllRanges();selection?.addRange(range);
+   setSelectRequest(i=>i+1);
    setFeedback('Copy the selected information manually.');
   }
  }
@@ -61,7 +62,7 @@ export function CustomerInformation({advisory,customers,launcher,onClose}){
   secondaryButtonText="Close" onRequestClose={onClose} onRequestSubmit={selected?copy:chooseCustomer}
   launcherButtonRef={launcher}>
   {!selected?<Stack gap={5}>
-   <p>Choose one customer to prepare a Swedish advisory update. Nothing is sent automatically.</p>
+   <p>Choose one customer to prepare a Swedish advisory update. Only aggregate information is included; no device names or internal notes. Verify the selected customer before sharing. Nothing is sent automatically.</p>
    <Search id={id+'-search'} ref={search} labelText="Search customers" placeholder="Search customers"
     value={query} onChange={event=>setQuery(event.currentTarget.value)}
     onKeyDownCapture={event=>{
@@ -83,9 +84,8 @@ export function CustomerInformation({advisory,customers,launcher,onClose}){
     {preview.error.endsWith('Try again.')&&
      <div><Button size="sm" kind="ghost" onClick={()=>{setPreview(null);setAttempt(i=>i+1);}}>Try again</Button></div>}
    </Stack>}
-   {preview?.summary&&<pre ref={text} className="customer-information-text" tabIndex={-1}
-    aria-label="Information preview">{preview.summary}</pre>}
    {feedback&&<InlineNotification kind="info" lowContrast hideCloseButton title={feedback}/>}
+   {email&&<ReportEmailPreview key={selected.id} email={email} plainLabel="Customer information" selectRequest={selectRequest}/>}
   </Stack>}
  </Modal>;
 }

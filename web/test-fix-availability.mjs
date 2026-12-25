@@ -13,6 +13,9 @@ for(const [description,row,version,expected] of [
  ['stale fix',{...affected,evaluation_stale:true},'9.20.4.49','Fix not confirmed'],
  ['already fixed',{...affected,match_state:'NOT_AFFECTED',fixed_firmware_from:'9.20.4.49'},null,null],
  ['not affected',{...affected,match_state:'NOT_AFFECTED'},null,null],
+ ['Windows role review with confirmed KB',{...affected,vendor:'microsoft',match_state:'UNKNOWN',fixed_build:'20348.200',fix_kb:'KB9999999'},null,'Compatible fix confirmed'],
+ ['Windows role review without confirmed KB',{...affected,vendor:'microsoft',match_state:'UNKNOWN'},null,'Fix not confirmed'],
+ ['Windows stale confirmed KB',{...affected,vendor:'microsoft',evaluation_stale:true,fixed_build:'20348.200',fix_kb:'KB9999999'},null,'Fix not confirmed'],
  ['unknown firmware',{...affected,match_state:'UNKNOWN'},null,'Fix not confirmed'],
 ]){
  test(description,()=>assert.equal(fixAvailability(row,version),expected));

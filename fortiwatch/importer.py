@@ -34,6 +34,7 @@ def engine_from_env() -> Engine:
 
 def import_csaf(
     engine: Engine, raw: bytes, source_url: str, *, missing_only: bool = False, reconcile: bool = False,
+    live_publication: bool = False,
 ) -> dict[str, object]:
     """Insert one immutable revision; never update or delete an earlier revision."""
     normalized = normalize_csaf(raw, source_url)
@@ -45,6 +46,8 @@ def import_csaf(
         release=_csaf_release(normalized),
         dates=csaf_dates(cast(dict[str, object], normalized["tracking"]), allow_naive=True),
         missing_only=missing_only, reconcile=reconcile,
+        publication_initial=(cast(dict[str, object], normalized["tracking"]).get("initial_release_date")
+                             if live_publication and not missing_only and not reconcile else None),
     )
 
 
@@ -85,7 +88,7 @@ def _archived_release(raw: bytes, url: str) -> date | None:
 def _import_revision(
     engine: Engine, raw: bytes, source_url: str, advisory_id: str, digest: str, issues: list[str],
     *, release: date | None, dates: AdvisoryDates, missing_only: bool = False,
-    fallback: bool = False, reconcile: bool = False,
+    fallback: bool = False, reconcile: bool = False, publication_initial: object = None,
 ) -> dict[str, object]:
     with engine.begin() as connection:
         # All Fortinet publication paths share a per-advisory transaction lock.
@@ -96,6 +99,9 @@ def _import_revision(
             .on_conflict_do_nothing(index_elements=["vendor", "vendor_advisory_id"])
             .returning(Advisory.vendor_advisory_id)
         ).scalar_one_or_none()
+        if inserted_advisory is not None and publication_initial is not None:
+            from fortiwatch.live_publications import record_live_publication
+            record_live_publication(connection, "fortinet", advisory_id, publication_initial, "FORTINET_RSS")
         can_insert = not missing_only or inserted_advisory is not None
         retained_reason = None
         if inserted_advisory is None and (fallback or can_insert):
@@ -208,7 +214,7 @@ def sync_current_to_db(
                 continue
             if not isinstance(metadata, dict) or not isinstance(metadata.get("source_url"), str):
                 raise ValueError("invalid archive metadata")
-            result = import_csaf(engine, raw, metadata["source_url"])
+            result = import_csaf(engine, raw, metadata["source_url"], live_publication=True)
         except (ValueError, OSError, SQLAlchemyError, KeyError, TypeError) as exc:
             failures.append({"advisory_id": advisory_id, "stage": "IMPORT", "type": type(exc).__name__})
             continue

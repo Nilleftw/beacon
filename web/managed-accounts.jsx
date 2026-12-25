@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Checkbox,InlineLoading,InlineNotification,Modal,OverflowMenuItem,Select,SelectItem,Stack,TextInput} from '@carbon/react';
+import {Button,Checkbox,InlineLoading,InlineNotification,Modal,OverflowMenuItem,Select,SelectItem,Stack,Table,TableBody,TableCell,TableHead,TableHeader,TableRow,TextInput} from '@carbon/react';
 import {Add,Copy} from '@carbon/react/icons';
 import {api,readPages} from './live-api.mjs';
 import {RowOverflowMenu,TableView,useCompactLayout} from './data-table.jsx';
 
-const actionNames={reset:'Reset password',profile:'Edit account',entraComment:'Edit account',create:'Create account',block:'Block account',unblock:'Unblock account',remove:'Remove account',roles:'Assign roles',team:'Assign team',custom:'Create role'};
+const actionNames={grantMail:'Allow advisory email',revokeMail:'Revoke advisory email',reset:'Reset password',profile:'Edit account',entraComment:'Edit account',create:'Create account',block:'Block account',unblock:'Unblock account',remove:'Remove account',roles:'Assign roles',team:'Assign team',custom:'Create role',api:'API access','resend-invitation':'Resend invitation','cancel-invitation':'Revoke invitation'};
 const presets=[
  ['operator','Operator'],['technician','Technician'],['viewer','Viewer'],
 ];
@@ -16,13 +16,37 @@ const canonicalRoles=roles=>{
  return [...(highest?[highest]:[]),...roles.filter(id=>!presetIds.includes(id))];
 };
 
-const permissionLabels={edit_devices:'Edit devices',decommission_devices:'Decommission and restore devices'};
+const permissionAreas=[['overview','Overview',false],['advisories','Advisories and remediation',true],['customers','Customers and sites',true],['devices','Devices',true],['firmware','Firmware catalog',false],['models','Models',true],['settings','Settings',false],['audit','Audit log',false]];
+const extraPermissions=[['reports_export','Reports and export'],['decommission_devices','Decommission and restore devices']];
+const permissionLabels={edit_devices:'Edit devices (legacy)',legacy_viewer_read:'Legacy Viewer read access',...Object.fromEntries(permissionAreas.flatMap(([id,label,write])=>[[id+'_read',label+': Read'],...(write?[[id+'_write',label+': Write']]:[])])),...Object.fromEntries(extraPermissions)};
+function normalizePermissions(values){
+ const result=new Set(values);
+ for(const [id,,write] of permissionAreas)if(write&&result.has(id+'_write'))result.add(id+'_read');
+ if(['firmware_read','models_read','models_write','decommission_devices'].some(id=>result.has(id)))result.add('devices_read');
+ if(result.has('audit_read'))result.add('settings_read');
+ if(result.has('reports_export'))result.add('advisories_read');
+ return [...result];
+}
+function PermissionMatrix({permissions,setPermissions}){
+ const forced=id=>id.endsWith('_read')&&normalizePermissions(permissions.filter(p=>p!==id)).includes(id);
+ const change=(id,checked)=>setPermissions(current=>normalizePermissions(checked?[...current,id]:current.filter(item=>item!==id)));
+ return <Stack gap={4}>
+  <p>Custom-only roles grant just the selected areas. A preset role also grants its existing access. Write includes read. Firmware and models need device access for installed counts.</p>
+  <Table size="sm" aria-label="Feature permissions">
+   <TableHead><TableRow><TableHeader>Area</TableHeader><TableHeader>Read</TableHeader><TableHeader>Write</TableHeader></TableRow></TableHead>
+   <TableBody>{permissionAreas.map(([id,label,write])=><TableRow key={id}><TableCell>{label}</TableCell><TableCell><Checkbox id={'perm-'+id+'-read'} labelText={label+' read'} hideLabel checked={permissions.includes(id+'_read')} disabled={forced(id+'_read')} onChange={(_, {checked})=>change(id+'_read',checked)}/></TableCell><TableCell>{write?<Checkbox id={'perm-'+id+'-write'} labelText={label+' write'} hideLabel checked={permissions.includes(id+'_write')} onChange={(_, {checked})=>change(id+'_write',checked)}/>: '—'}</TableCell></TableRow>)}</TableBody>
+  </Table>
+  <fieldset><legend>Additional capabilities</legend>{extraPermissions.map(([id,label])=><Checkbox key={id} id={'perm-'+id} labelText={label} checked={permissions.includes(id)} onChange={(_, {checked})=>change(id,checked)}/>)}</fieldset>
+  <p>User and team administration, source and integration changes, permanent removal, linked model correction and backups remain Operator-only. Microsoft roles are managed in Entra.</p>
+ </Stack>;
+}
+
 const effective=(roles,custom)=>[
- 'Read across all customers',
+ ...(roles.some(role=>presetIds.includes(role))?['Read across all customers']:[]),
  ...(roles.includes('operator')||roles.includes('technician')?['Edit inventory and findings','Change customer teams','Decommission records','Create customers','Import devices across customers']:[]),
  ...(roles.includes('operator')?['Manage accounts and roles','Permanently remove eligible inventory']:[]),
  ...(!roles.includes('operator')&&!roles.includes('technician')?
-  [...new Set(custom.filter(role=>roles.includes(role.id)).flatMap(role=>role.permissions))].map(id=>permissionLabels[id]):[]),
+  [...new Set(custom.filter(role=>roles.includes(role.id)).flatMap(role=>role.permissions))].map(id=>permissionLabels[id]||id):[]),
 ];
 const messages={
  ACCOUNT_PROFILE_CHANGED:'This account changed. Close the dialog and reload the page.',
@@ -33,8 +57,9 @@ const messages={
  ACCOUNT_CONFIRMATION_MISMATCH:'Enter the exact username to remove this account.',
  ACCOUNT_ADMIN_DENIED:'An Operator account is required.',
  ACCOUNT_EMAIL_INVALID:'Enter a valid email address.',
- ACCOUNT_RECOVERY_UNAVAILABLE:'Password recovery is not available. Check SMTP settings.',
- INVALID_CUSTOM_ROLE:'Choose a unique role name and at least one device permission.',
+ ACCOUNT_RECOVERY_UNAVAILABLE:'Email delivery is not available. Check SMTP and the recovery service.',
+ INVITATION_RATE_LIMIT:'Too many invitations were requested. Wait before trying again.',
+ INVALID_CUSTOM_ROLE:'Choose a unique role name and at least one permission.',
 };
 const usernameHelp='3–20 characters: letters A–Z, digits 0–9, dots (.), underscores (_) and hyphens (-). No spaces or other special characters. Saved in lowercase.';
 const usernameInvalidText='Use 3–20 characters: A–Z, 0–9, dots (.), underscores (_) or hyphens (-). No spaces.';
@@ -71,13 +96,16 @@ function TemporaryPassword({credential}){
 function AccountActions({row,compact,onOpen,teamReady}){
  const button=useRef(null);
  if(row.protected&&!teamReady)return null;
- const blocked=row.status==='Blocked';
+ const blocked=row.status==='Blocked',invited=Boolean(row.invitation_status);
  return <RowOverflowMenu ref={button} aria-label={'Actions for '+row.username} iconDescription={'Actions for '+row.username}
   size={compact?'md':'sm'}>
   {!row.protected&&<OverflowMenuItem itemText="Edit account" onClick={()=>onOpen('profile',row,button.current)}/>}
   {!row.protected&&blocked&&<OverflowMenuItem itemText="Unblock" onClick={()=>onOpen('unblock',row,button.current)}/>}
-  {!row.protected&&!blocked&&!row.is_self&&<OverflowMenuItem itemText="Reset password" onClick={()=>onOpen('reset',row,button.current)}/> }
+  {!row.protected&&!blocked&&!row.is_self&&!invited&&<OverflowMenuItem itemText="Reset password" onClick={()=>onOpen('reset',row,button.current)}/> }
+  {!row.protected&&!blocked&&invited&&<OverflowMenuItem itemText="Resend invitation" onClick={()=>onOpen('resend-invitation',row,button.current)}/>}
+  {!row.protected&&!blocked&&invited&&row.invitation_status!=='CANCELLED'&&<OverflowMenuItem itemText="Revoke invitation" onClick={()=>onOpen('cancel-invitation',row,button.current)}/>}
   {!row.protected&&!blocked&&<OverflowMenuItem itemText="Assign roles" onClick={()=>onOpen('roles',row,button.current)}/>}
+  {!row.protected&&!blocked&&<OverflowMenuItem itemText="API access" onClick={()=>onOpen('api',row,button.current)}/>}
   {teamReady&&<OverflowMenuItem itemText="Assign team" onClick={()=>onOpen('team',row,button.current)}/>}
   {!row.protected&&!blocked&&!row.is_self&&<OverflowMenuItem itemText="Block" hasDivider isDelete onClick={()=>onOpen('block',row,button.current)}/>}
   {!row.protected&&!row.is_self&&<OverflowMenuItem itemText="Remove account" hasDivider={blocked} isDelete onClick={()=>onOpen('remove',row,button.current)}/>}
@@ -89,6 +117,8 @@ function MicrosoftAccountActions({row,compact,onOpen}){
  return <RowOverflowMenu ref={button} aria-label={'Actions for '+row.name} iconDescription={'Actions for '+row.name}
   size={compact?'md':'sm'}>
   <OverflowMenuItem itemText="Edit account" onClick={()=>onOpen('entraComment',row,button.current)}/>
+  {row.advisory_mail&&<OverflowMenuItem itemText={row.advisory_mail.approved?actionNames.revokeMail:actionNames.grantMail}
+   onClick={()=>onOpen(row.advisory_mail.approved?'revokeMail':'grantMail',row,button.current)}/>}
   <OverflowMenuItem itemText="Assign team" onClick={()=>onOpen('team',row,button.current)}/>
  </RowOverflowMenu>;
 }
@@ -96,10 +126,10 @@ function MicrosoftAccountActions({row,compact,onOpen}){
 export function ManagedAccounts({Page}){
  const compact=useCompactLayout();
  const [rows,setRows]=useState(null),[loadError,setLoadError]=useState('');
- const [custom,setCustom]=useState([]),[permissions,setPermissions]=useState([]);
+ const [custom,setCustom]=useState([]),[permissions,setPermissions]=useState([]),[apiEnabled,setApiEnabled]=useState(false);
  const [membership,setMembership]=useState(null),[membershipError,setMembershipError]=useState(''),[selectedTeam,setSelectedTeam]=useState('');
  const [version,setVersion]=useState(0),[dialog,setDialog]=useState(null);
- const [comment,setComment]=useState(''),[email,setEmail]=useState(''),[resetSent,setResetSent]=useState(false);
+ const [comment,setComment]=useState(''),[email,setEmail]=useState(''),[resetSent,setResetSent]=useState(false),[invitationSent,setInvitationSent]=useState(false),[createMode,setCreateMode]=useState('temporary'),[inviteRole,setInviteRole]=useState('viewer');
  const [username,setUsername]=useState(''),[roles,setRoles]=useState([]);
  const [operation,setOperation]=useState({}),[credential,setCredential]=useState('');
  const [usernameTouched,touchUsername]=useState(false);
@@ -111,7 +141,7 @@ export function ManagedAccounts({Page}){
  const usernameProblem=operation.usernameError||(usernameTouched&&!validUsername?usernameInvalidText:'');
  const commentProblem=operation.commentError||(!validComment?commentHelp:'');
  const emailInvalid=nameForm&&!dialog?.row?.recovery_email_verified&&email.trim()!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
- const nameInvalid=nameForm&&(!validUsername||Boolean(operation.usernameError)||emailInvalid);
+ const nameInvalid=nameForm&&(!validUsername||Boolean(operation.usernameError)||emailInvalid||(dialog?.action==='create'&&createMode==='invite'&&!email.trim()));
  const commentInvalid=['profile','entraComment'].includes(dialog?.action)&&Boolean(commentProblem);
  function changeUsername(value){setUsername(value);touchUsername(true);setOperation(previous=>({...previous,usernameError:undefined}));}
  function changeComment(value){setComment(value);setOperation(previous=>({...previous,commentError:undefined}));}
@@ -135,11 +165,11 @@ export function ManagedAccounts({Page}){
  },[version]);
  function open(action,row,button){
   launcher.current=button;returnToCreate.current=false;
-  setUsername(action==='profile'?row.username:'');touchUsername(false);setComment(row?.comment??'');setEmail(row?.recovery_email??'');setResetSent(false);setRoles(canonicalRoles(row?.roles??[]));setSelectedTeam(row?.team??'');setPermissions([]);setOperation({});setDialog({action,row});
+  setUsername(action==='profile'?row.username:'');touchUsername(false);setComment(row?.comment??'');setEmail(row?.recovery_email??'');setResetSent(false);setInvitationSent(false);setCreateMode('temporary');setInviteRole('viewer');setRoles(canonicalRoles(row?.roles??[]));setSelectedTeam(row?.team??'');setPermissions([]);setApiEnabled(row?.api_access===true);setOperation({});setDialog({action,row});
  }
  function close(){
   if(submitting.current)return;
-  setCredential('');setResetSent(false);setDialog(null);
+  setCredential('');setResetSent(false);setInvitationSent(false);setDialog(null);
   requestAnimationFrame(()=>{
    if(!returnToCreate.current&&launcher.current?.isConnected)launcher.current.focus();
    else create.current?.focus();
@@ -151,22 +181,31 @@ export function ManagedAccounts({Page}){
   setOperation({pending:true});
   try{
    const {action,row}=dialog;
+   if(action==='api'){
+    await api('/api/system/accounts/'+encodeURIComponent(row.id)+'/api-access',{method:'PUT',json:{enabled:apiEnabled}});
+    setVersion(x=>x+1);submitting.current=false;close();setOperation({});return;
+   }
    if(action==='team'){
     await api('/api/system/team-memberships/'+encodeURIComponent(row.id),{method:'PUT',json:{provider:row.provider,expected_team:row.team??null,team:selectedTeam||null}});
+    setVersion(x=>x+1);submitting.current=false;close();setOperation({});return;
+   }
+   if(action==='grantMail'||action==='revokeMail'){
+    await api('/api/system/microsoft-accounts/'+encodeURIComponent(row.id)+'/advisory-mail',{method:'PUT',json:{approved:action==='grantMail',revision:row.advisory_mail.revision}});
     setVersion(x=>x+1);submitting.current=false;close();setOperation({});return;
    }
    if(action==='entraComment'){
     await api('/api/system/microsoft-accounts/'+encodeURIComponent(row.id)+'/comment',{method:'PUT',json:{comment:comment.trim()||null,expected_comment:row.comment??null}});
     setVersion(x=>x+1);submitting.current=false;close();setOperation({});return;
    }
-   const url=action==='custom'?'/api/system/roles':'/api/system/accounts'+(row?'/'+encodeURIComponent(row.id)+'/'+action:'');
+   const url=action==='custom'?'/api/system/roles':action==='create'&&createMode==='invite'?'/api/system/accounts/invite':'/api/system/accounts'+(row?'/'+encodeURIComponent(row.id)+'/'+action:'');
    const result=await api(url,{
     method:action==='roles'||action==='profile'?'PUT':'POST',
-    json:action==='profile'?{username:username.trim(),comment:comment.trim()||null,expected_username:row.username,expected_comment:row.comment??null,...(!row.recovery_email_verified&&email.trim()!==(row.recovery_email??'')?{recovery_email:email.trim()||null,expected_recovery_email:row.recovery_email??null}:{})}:action==='create'?{username:username.trim(),...(email.trim()?{recovery_email:email.trim()}: {})}:action==='remove'?{username}:action==='roles'?{roles}:action==='custom'?{name:username,permissions}:undefined,
+    json:action==='profile'?{username:username.trim(),comment:comment.trim()||null,expected_username:row.username,expected_comment:row.comment??null,...(!row.recovery_email_verified&&email.trim()!==(row.recovery_email??'')?{recovery_email:email.trim()||null,expected_recovery_email:row.recovery_email??null}:{})}:action==='create'?{username:username.trim(),...(email.trim()?{recovery_email:email.trim()}: {}),...(createMode==='invite'?{role:inviteRole}:{})}:action==='remove'?{username}:action==='roles'?{roles}:action==='custom'?{name:username,permissions}:undefined,
    });
    setVersion(x=>x+1);
    if(result?.temporary_password)setCredential(result.temporary_password);
    else if(result?.reset_requested)setResetSent(true);
+   else if(result?.invitation_requested)setInvitationSent(true);
    else{
     returnToCreate.current=['block','unblock','remove'].includes(action);
     submitting.current=false;close();
@@ -181,7 +220,8 @@ export function ManagedAccounts({Page}){
    }else if(['profile','entraComment'].includes(dialog.action)&&error.code==='ACCOUNT_COMMENT_INVALID'){
     setOperation({commentError:commentHelp});
     requestAnimationFrame(()=>document.getElementById('managed-account-comment')?.focus());
-   }else if(dialog.action==='team')setOperation({error:error.status===409?'Team membership changed. Close this dialog and reload the accounts.':error.status===422?'This team is no longer available. Close this dialog and try again.':'Team membership could not be saved.'});
+   }else if(error.code==='ENTRA_MAIL_CHANGED')setOperation({error:'Mail access changed. Close this dialog and reload the accounts.'});
+   else if(dialog.action==='team')setOperation({error:error.status===409?'Team membership changed. Close this dialog and reload the accounts.':error.status===422?'This team is no longer available. Close this dialog and try again.':'Team membership could not be saved.'});
    else setOperation({error:messages[error.code]||'Account change could not be saved.'});
   }
   finally{submitting.current=false;}
@@ -207,18 +247,22 @@ export function ManagedAccounts({Page}){
    name:compact?<div className="managed-account-compact"><Stack gap={2}><strong>{displayName??row.handle??row.id}</strong>{displayName&&<span>{row.handle??'—'}</span>}<span>{role}</span><span>{row.team??'Unassigned'}</span>{row.comment&&<span className="account-comment">{row.comment}</span>}</Stack>{action}</div>:displayName??'—'};
  });
 
- return <Page className="settings-subpage" title="Users & roles" returnLink={['#/settings','Settings']} description="Manage local accounts, roles and team membership. Microsoft roles are managed in Entra ID. Previously signed-in Microsoft users can be assigned a Beacon team. Teams do not grant or restrict access. Local users recover access using their verified email. Operators can reset accounts without a verified address using a one-time password."
-  actions={rows&&<>
+ return <Page className="settings-subpage" title="Users & roles" returnLink={['#/settings','Settings']} description="Manage accounts, local roles and team membership."
+  actions={rows&&<Stack gap={3} className="settings-page-actions">
    <Button ref={create} renderIcon={Add} onClick={event=>open('create',null,event.currentTarget)}>Create account</Button>
-  </>}>
+   <Button kind="secondary" renderIcon={Add} onClick={event=>open('custom',null,event.currentTarget)}>Create role</Button>
+  </Stack>}>
   <Stack gap={4}>
    <Feedback message={loadError}/><Feedback message={membershipError}/>
-   {rows?<TableView id="managed-accounts" title="Local accounts" rows={tableRows}
-    tools={<Button kind="ghost" renderIcon={Add} onClick={event=>open('custom',null,event.currentTarget)}>Create role</Button>}
-    headers={[[ 'username','Username'],['status','Status'],['roles','Roles'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
-    rowHeader="username" compactColumns={['username']}/>:!loadError&&<InlineLoading description="Loading accounts…"/>}
+   {rows?<section aria-labelledby="local-accounts-heading"><Stack gap={3}>
+    <h2 id="local-accounts-heading">Local accounts</h2>
+    <TableView id="managed-accounts" title="Local accounts" rows={tableRows}
+     headers={[[ 'username','Username'],['status','Status'],['roles','Roles'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
+     rowHeader="username" compactColumns={['username']}/>
+    </Stack></section>:!loadError&&<InlineLoading description="Loading accounts…"/>}
    {membership&&<section aria-label="Microsoft accounts"><Stack gap={3}><h2>Microsoft accounts</h2>
-    <p>Roles reflect the last verified sign-in. Manage roles and sign-in access in Entra ID.</p>
+    <p className="settings-section-description">Roles reflect the last verified sign-in. Manage roles and sign-in access in Entra ID.</p>
+    <p className="settings-section-description">Personal advisory email for Microsoft accounts requires automatic directory authorization. Users opt in from Account; manage sign-in permissions in Microsoft Entra ID.</p>
     <TableView id="microsoft-accounts" title="Microsoft accounts" searchLabel="Search Microsoft accounts" rows={microsoftRows} headers={[[ 'name','Name'],['handle','Account'],['role','Role'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
      rowHeader="name" compactColumns={['name']} emptyMessage="No Microsoft users have signed in yet."/>
    </Stack></section>}
@@ -228,16 +272,26 @@ export function ManagedAccounts({Page}){
     <p>Copy and share this password securely. Beacon shows it only once. It expires after 24 hours, and the user must choose a new password at their next sign-in.</p>
     <TemporaryPassword credential={credential}/>
    </Stack>
+  </Modal>:invitationSent?<Modal open passiveModal size="sm" modalHeading="Invitation requested" onRequestClose={close}>
+   <InlineNotification kind="success" lowContrast hideCloseButton title="Invitation queued" subtitle="The account cannot sign in until its recipient sets a password. Delivery status is shown in Local accounts."/>
   </Modal>:resetSent?<Modal open passiveModal size="sm" modalHeading="Password recovery requested" onRequestClose={close}>
    <InlineNotification kind="success" lowContrast hideCloseButton title="Reset link requested" subtitle="The link will be sent to the account's verified recovery email."/>
-  </Modal>:<Modal open size="sm" modalHeading={actionNames[dialog.action]}
-   primaryButtonText={['profile','team','entraComment'].includes(dialog.action)?'Save':actionNames[dialog.action]} secondaryButtonText="Cancel"
-   danger={dialog.action==='block'||dialog.action==='remove'}
+  </Modal>:<Modal open size={dialog.action==='custom'?'md':'sm'} modalHeading={actionNames[dialog.action]}
+   primaryButtonText={dialog.action==='grantMail'?'Allow':dialog.action==='revokeMail'?'Revoke':dialog.action==='create'&&createMode==='invite'?'Send invitation':['profile','team','entraComment','api'].includes(dialog.action)?'Save':actionNames[dialog.action]} secondaryButtonText="Cancel"
+   danger={dialog.action==='block'||dialog.action==='remove'||dialog.action==='revokeMail'}
    selectorPrimaryFocus={dialog.action==='remove'?'#managed-account-remove-name':undefined}
-   primaryButtonDisabled={operation.pending||(dialog.action==='entraComment'&&comment.trim()===existingComment)||(dialog.action==='team'&&selectedTeam===(dialog.row.team??''))||nameInvalid||commentInvalid||(dialog.action==='roles'&&!roles.length)||(dialog.action==='custom'&&(!username.trim()||!permissions.length))||(dialog.action==='remove'&&username!==dialog.row.username)}
+   primaryButtonDisabled={operation.pending||(dialog.action==='entraComment'&&comment.trim()===existingComment)||(dialog.action==='team'&&selectedTeam===(dialog.row.team??''))||(dialog.action==='api'&&apiEnabled===(dialog.row.api_access===true))||nameInvalid||commentInvalid||(dialog.action==='roles'&&!roles.length)||(dialog.action==='custom'&&(!username.trim()||!permissions.length))||(dialog.action==='remove'&&username!==dialog.row.username)}
    onRequestSubmit={submit} onRequestClose={close}>
    <Stack gap={4}>
-    {dialog.action==='team'?<>
+    {['grantMail','revokeMail'].includes(dialog.action)?<>
+     <p><strong>{dialog.row.name}</strong></p>
+     {dialog.row.handle&&<p>{dialog.row.handle}</p>}
+     <p>Microsoft object ID: {dialog.row.id}</p>
+     {dialog.action==='grantMail'?<>
+      <p>Allow this person to verify a mailbox and subscribe to advisory matches across all customers. Mail continues while signed out.</p>
+      <p>Revoke this permission in Beacon during offboarding. Entra changes are not monitored continuously.</p>
+     </>:<p>Stop future delivery, cancel queued mail and clear mailbox verification. Mail already in transit may still arrive. This does not change Microsoft sign-in.</p>}
+    </>:dialog.action==='team'?<>
      <p>Assign <strong>{dialog.row.name??dialog.row.username}</strong> to a team. This does not change permissions.</p>
      <Select id="managed-account-team" labelText="Team" value={selectedTeam} disabled={operation.pending} onChange={event=>setSelectedTeam(event.target.value)}>
       <SelectItem value="" text="Unassigned"/>{membership?.teams.map(team=><SelectItem key={team} value={team} text={team}/>)}
@@ -252,9 +306,16 @@ export function ManagedAccounts({Page}){
       helperText={usernameHelp+(existingName?.length>20?' You may keep the existing longer username.':' Changing this changes the username used to sign in.')}/>
      <TextInput id="managed-account-comment" labelText="Comment (optional)" maxLength={Math.max(80,existingComment.length)} value={comment} onChange={event=>changeComment(event.target.value)}
       invalid={Boolean(commentProblem)} invalidText={commentProblem} helperText={commentHelp+(existingComment.length>80?' You may keep the existing longer comment.':'')}/>
-    </>:dialog.action==='create'?<TextInput id="managed-account-name" labelText="Username" autoComplete="off"
+    </>:dialog.action==='create'?<><TextInput id="managed-account-name" labelText="Username" autoComplete="off"
      maxLength={20} value={username} onChange={event=>changeUsername(event.target.value)}
-      onBlur={()=>touchUsername(true)} invalid={Boolean(usernameProblem)} invalidText={usernameProblem} helperText={usernameHelp}/>:dialog.action==='roles'?<>
+      onBlur={()=>touchUsername(true)} invalid={Boolean(usernameProblem)} invalidText={usernameProblem} helperText={usernameHelp}/>
+     <Select id="account-creation-method" labelText="Account setup" value={createMode} onChange={event=>setCreateMode(event.target.value)}>
+      <SelectItem value="temporary" text="One-time password"/><SelectItem value="invite" text="Invite by email"/>
+     </Select>
+     {createMode==='invite'&&<><Select id="account-invite-role" labelText="Role" value={inviteRole} onChange={event=>setInviteRole(event.target.value)}>
+      {[...presets].reverse().map(([id,label])=><SelectItem key={id} value={id} text={label}/>)}</Select>
+      <p>The recipient will set their own password using a single-use link valid for 24 hours. Their selected role becomes active after setup.</p></>}
+    </>:dialog.action==='roles'?<>
      <fieldset><legend>Roles for {dialog.row.username}</legend>
       {choices.map(([id,label])=>{
        const rank=presetIds.indexOf(id),selectedRank=presetIds.indexOf(highestPreset(roles));
@@ -263,7 +324,7 @@ export function ManagedAccounts({Page}){
         disabled={inherited} onChange={(_, {checked})=>setRoles(current=>checked?
          canonicalRoles([...current,id]):current.filter(item=>item!==id))}/>;
       })}
-      <p className="hint">Higher preset roles include the permissions of lower roles.</p>
+      <p className="hint">Higher preset roles include the permissions of lower roles. Remove preset roles to limit read access to selected custom areas.</p>
      </fieldset>
      <section aria-label="Effective permissions"><h3>Effective permissions</h3>
       {roles.length>0?<ul>{effective(roles,custom).map(item=><li key={item}>{item}</li>)}</ul>:<p>Select a role.</p>}
@@ -271,23 +332,22 @@ export function ManagedAccounts({Page}){
     </>:dialog.action==='custom'?<>
      <TextInput id="custom-role-name" labelText="Role name" maxLength={80}
       value={username} onChange={event=>setUsername(event.target.value)}/>
-     <p>Custom roles add device permissions. They do not restrict which customers the account can view.</p>
-     <fieldset><legend>Device permissions</legend>
-      {Object.entries(permissionLabels).map(([id,label])=><Checkbox key={id} id={'custom-permission-'+id}
-       labelText={label} checked={permissions.includes(id)} onChange={(_, {checked})=>setPermissions(current=>
-        checked?[...current,id]:current.filter(item=>item!==id))}/>)}
-     </fieldset>
+     <PermissionMatrix permissions={permissions} setPermissions={setPermissions}/>
+    </>:dialog.action==='api'?<>
+     <p>Allow this account to use future programmatic credentials. This does not grant feature permissions. Browser sign-in and the web interface do not depend on this setting.</p>
+     <Checkbox id="account-api-access" labelText="API access" checked={apiEnabled} onChange={(_, {checked})=>setApiEnabled(checked)}/>
+     <InlineNotification kind="info" lowContrast hideCloseButton title="Programmatic credentials are not available in this release."/>
     </>:dialog.action==='remove'?<>
      <p>Remove sign-in access for <strong>{dialog.row.username}</strong>. This cannot be undone. Their notes and activity history stay visible.</p>
      <TextInput id="managed-account-remove-name" labelText="Enter the username to confirm" autoComplete="off"
       maxLength={80} value={username} onChange={event=>setUsername(event.target.value)}/>
-    </>:dialog.action==='reset'?<p>{dialog.row.recovery_email_verified?'Send a reset link to the verified recovery email. The link will not be shown here.':'Generate a one-time password for this account and sign out its existing sessions. The user must change it at the next sign-in.'}</p>:dialog.action==='unblock'?
+    </>:dialog.action==='resend-invitation'?<p>Send a fresh invitation to {dialog.row.recovery_email}. Any previous link will stop working.</p>:dialog.action==='cancel-invitation'?<p>Revoke the invitation for {dialog.row.username}. This account cannot sign in until a new invitation is accepted.</p>:dialog.action==='reset'?<p>{dialog.row.recovery_email_verified?'Send a reset link to the verified recovery email. The link will not be shown here.':'Generate a one-time password for this account and sign out its existing sessions. The user must change it at the next sign-in.'}</p>:dialog.action==='unblock'?
      <p>Allow <strong>{dialog.row.username}</strong> to sign in again. Their previous sessions stay signed out.</p>:
      <p>Block sign-in and end current sessions for <strong>{dialog.row.username}</strong>.</p>}
-    {nameForm&&<TextInput id="managed-account-email" type="email" labelText="Recovery email (optional)" maxLength={254}
+    {nameForm&&<TextInput id="managed-account-email" type="email" labelText={dialog.action==='create'&&createMode==='invite'?'Recipient email':'Recovery email (optional)'} maxLength={254}
       value={email} readOnly={dialog.row?.recovery_email_verified===true} onChange={event=>{setEmail(event.target.value);setOperation(previous=>({...previous,emailError:undefined}));}}
       invalid={emailInvalid||Boolean(operation.emailError)} invalidText={operation.emailError||'Enter a valid email address.'}
-      helperText={dialog.row?.recovery_email_verified?'Verified. Only the account owner can change this address.':'The account owner must verify the address before it can be used for recovery.'}/>}
+      helperText={dialog.action==='create'&&createMode==='invite'?'This address becomes the verified recovery email after setup.':dialog.row?.recovery_email_verified?'Verified. Only the account owner can change this address.':'The account owner must verify the address before it can be used for recovery.'}/>}
     <Feedback message={operation.error}/>
    </Stack>
   </Modal>)}

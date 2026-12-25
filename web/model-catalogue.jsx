@@ -8,18 +8,18 @@ import {api,endpoint} from './live-api.mjs';
 
 const quantity=count=>count===1?'1 device':count+' devices';
 
-function ModelActions({row,compact,launcher,onEvidence,onEdit,onRemove}){
+function ModelActions({row,compact,launcher,onEvidence,onEdit,onRemove,canManage}){
  const trigger=useRef(null);
  const name='Actions for '+row.name;
  const launch=handler=>{launcher.current=trigger.current;handler();};
  return <RowOverflowMenu ref={trigger} size={compact?'md':'sm'} aria-label={name} iconDescription={name}>
   <OverflowMenuItem itemText="View model evidence" onClick={()=>launch(onEvidence)}/>
-  <OverflowMenuItem itemText="Edit model" onClick={()=>launch(onEdit)}/>
-  <OverflowMenuItem itemText={row.devices?'Replace model':'Delete model'} hasDivider isDelete onClick={()=>launch(onRemove)}/>
+  {canManage&&<OverflowMenuItem itemText="Edit model" onClick={()=>launch(onEdit)}/>}
+  {canManage&&<OverflowMenuItem itemText={row.devices?'Replace model':'Delete model'} hasDivider isDelete onClick={()=>launch(onRemove)}/>}
  </RowOverflowMenu>;
 }
 
-export function ModelCatalogue({onCount,onChanged}){
+export function ModelCatalogue({onCount,onChanged,canManage=true}){
  const [items,setItems]=useState(null), [revision,load]=useState(0);
  const [renaming,setRenaming]=useState(null),[evidence,setEvidence]=useState(null);
  const [dialog,setDialog]=useState(null),[replacement,setReplacement]=useState(''),[confirmation,confirm]=useState('');
@@ -77,7 +77,7 @@ export function ModelCatalogue({onCount,onChanged}){
   }finally{setPending(false);}
  }
  const display=(items??[]).map(row=>{
-   const action=<ModelActions row={row} compact={compact} launcher={launcher} onEvidence={()=>setEvidence(row)}
+   const action=<ModelActions row={row} compact={compact} canManage={canManage} launcher={launcher} onEvidence={()=>setEvidence(row)}
     onEdit={()=>{setFeedback('');setRenaming(row);}}
     onRemove={()=>setConfirmationFor(row)}/>;
    const devices=row.devices?<Link href={'#/assets/by-model/'+encodeURIComponent(row.id)}

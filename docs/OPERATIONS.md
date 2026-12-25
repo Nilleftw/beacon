@@ -79,3 +79,254 @@ Before account migrations, keep a verified pre-migration backup and record
 the running application version. Do not delete managed accounts or roll back
 their schema in place to recover access. Rehearse recovery on an isolated
 copy, with a plan for writes since the backup.
+
+### Online application backup
+
+On the matching prebuilt Compose release, complete the local Operator's initial
+password change before backing up. Local and managed Microsoft Operators use **Settings →
+Maintenance → Create backup**. Choose a unique, randomly generated passphrase
+(16–256 characters), store it separately and download once within ten minutes.
+Only the initiating Operator can retrieve or discard the package. Cancellation,
+expiry, an interrupted download or a worker restart requires a new backup.
+Audit events record start, download and cancellation **requests**, including
+attempts that subsequently fail. Keep the encrypted file off-host and test it.
+
+* **Database only** includes a PostgreSQL 17 custom dump of the entire application
+  database, schema, ACLs, workspace data, accounts, password hashes, permissions,
+  settings, subscriptions, findings, workflow and audit history. Both formats
+  carry the workspace, bootstrap Operator and evaluator IDs.
+* **Full Beacon** adds the server certificate and private key, and any stored
+  SMTP, Entra sign-in, Entra Graph, Cisco Checker credentials and enable flag.
+  Treat both packages as confidential. There is no configuration-only restore.
+  A file copy would omit database-backed settings and their account bindings.
+* Keep host and Docker backups separately. Supply external secrets, overrides,
+  network and proxy settings independently. Service passwords, the session key
+  and bootstrap change key are generated afresh. Feed archives, cache volumes,
+  catalogs, job signals and heartbeats are excluded. Refresh sources after approval.
+
+The internal backup service reads fixed files before and after the dump and fails
+if they differ. Avoid integration edits, schema changes and certificate rotation
+during backup. Files and SQL do not share an atomic snapshot. Normal reads and
+writes continue during [pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).
+Allow for CPU, memory and database I/O. One job runs at a time, with a five-minute
+dump deadline, three-second lock wait, 64 MiB compressed dump and 1 MiB per file.
+A larger installation needs a separately tested database backup. The worker uses
+two connections and SELECT on Beacon's public tables and sequences, with BYPASSRLS
+for all workspaces. Use a dedicated Beacon cluster. Web shares only the worker
+socket for this operation. Protect that socket as privileged access. Keep request
+body logging disabled at proxies. Use HTTPS and a trusted Operator workstation.
+
+Format 1 authenticates the package with AES-256-GCM and a fresh 96-bit nonce.
+The cryptography library derives the key with scrypt (N=131072, r=8, p=1,
+16 random salt bytes). The encrypted manifest records SHA-256 per entry, time,
+mode, schema and PostgreSQL major version. The worker holds one result in memory.
+The source-build Compose and test-only hybrid login overlay lack this supported
+path. Legacy configuration-backed Operators require the documented database
+credential cutover first. Keep a verified independent recovery copy.
+
+#### Recover on an isolated host
+
+Schedule a cutover separately. Only restore trusted backups. PostgreSQL warns
+that [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) can
+execute code supplied by the source. Use the same image and prebuilt Compose
+release, schema 0099_backup_audit and PostgreSQL 17. On a fresh host with
+outbound traffic blocked, use an unused project name, no shared volumes, no
+external credentials and loopback binding. Keep the source intact. Start only
+the new database and its initializer. Place the encrypted file in a private
+directory readable by container root. Use a private interactive terminal.
+
+```sh
+export COMPOSE_PROJECT_NAME=beacon-drill-new
+docker compose up -d --wait db
+docker compose --profile host-admin run --rm --no-deps \
+  -v "$PWD/beacon-full.backup:/input.backup:ro" recover
+```
+
+For database only, substitute the downloaded filename. Type `RESTORE NEW` and
+enter the passphrase at the hidden prompt. On any failure keep services stopped
+and use another fresh project. Never repair a partial restore in place.
+The helper refuses an occupied application database or existing application
+roles, restores with no-login roles in a single pg_restore transaction, then
+rebinds identifiers and grants login with new service passwords after quarantine.
+Sessions, reset challenges, outstanding invitations and mail jobs are cleared
+or invalidated. Subscriptions, Graph delivery and contacts are disabled.
+Local account passwords persist. Review accounts and rotate credentials before
+admitting traffic. Reconcile changes made after the snapshot.
+
+Protected files remain under the root-only review directories in the
+`recovery_review` volume. They are **not activated**. Keep the volume private
+and protect or dispose of it after review. By default setup generates new TLS.
+For a reviewed matching certificate, have the host administrator install both
+`tls/server.crt` and `tls/server.key` into the empty target TLS volume before
+setup, owned by 10001 with mode 0600. Reconfigure integrations using Settings
+with rotated credentials and verify the Entra registration before enabling it.
+Do not copy an old enabled flag into a running worker.
+
+Run the initializer again to distribute the recovered installation IDs, then start only setup and web.
+
+```sh
+docker compose run --rm --no-deps initialize
+docker compose run --rm --no-deps setup
+docker compose up -d --no-deps web
+```
+
+Use the original local Operator password. Verify workspace and role isolation,
+inventory, decisions, audit history, certificate and delivery suppression.
+Keep SMTP, recovery mail, Graph, Checker, evaluator and feed services stopped
+until the review is complete. Confirm no old mail is eligible before enabling
+delivery. Enable subscriptions deliberately and verify fresh data before cutover.
+
+### Encrypted full-installation recovery (Compose)
+
+The legacy host-level cold backup is separate and requires downtime.
+Keep using it for verified host recovery until an application restore drill
+meets your recovery requirements.
+
+Download `backup_installation.py` from the exact matching release (or use
+`tools/backup_installation.py` from the matching source checkout). The host
+requires Python 3, Docker with Compose v2 and GnuPG. Keep the same Compose files,
+project name, optional `--env-file` and `-f` overlays used by the running stack.
+Run from the deployment directory; choose a different, protected filename each
+time. For a manual cold backup run the following command.
+
+```sh
+python3 backup_installation.py backup beacon-backup.tar.gpg
+```
+
+The cold backup command stops the running services, checks that no running container still mounts
+an installation volume, copies every initialized named volume in the project, and records absent optional-profile volumes.
+It copies the explicitly selected Compose files, `.env` and regular read-only bind
+files, and restarts the previously running services. PostgreSQL must be fully
+stopped. GnuPG prompts for an encryption passphrase on the host. Store the
+passphrase separately and retain an encrypted copy and the exact immutable
+application and database images off-host. Plaintext staging files temporarily
+exist under `TMPDIR` with mode 0700; set `TMPDIR` to protected encrypted host
+storage with enough capacity. Deleted staging files are not guaranteed securely
+erased from SSDs or snapshots. The operation requires a maintenance window and
+exclusive control of the Compose deployment; do not start other containers,
+rotate credentials, edit Compose files or upgrade during a snapshot.
+
+This is a PostgreSQL [cold file-system backup](https://www.postgresql.org/docs/17/backup-file.html), not an online or
+portable database dump. It preserves the entire cluster (all tables, database
+roles, grants, migrations and WAL), TLS, secret/configuration volumes and source
+state without guessing which tables are important. Exact image IDs, volume
+inventory and SHA-256 file checksums are recorded. It requires the same images,
+platform/architecture, PostgreSQL version and compatible volume layout; external
+volumes, bind-mounted directories, tablespaces and arbitrary symlinks are not
+supported. Optional profile volumes absent at backup time are recorded and left absent on restore. They initialize normally if those services are deliberately enabled later. This does not recover optional volumes deleted before the snapshot. Missing default-service or running-service volumes cause backup to fail. Use the existing `pg_dump` procedure and PostgreSQL migration guidance
+for recovery across PostgreSQL major versions. Neither method is point-in-time
+recovery. The RPO is the time of the stopped snapshot, and RTO must be measured
+by a rehearsal; a successful archive alone does not establish either guarantee.
+
+#### Verify and recover into a new project
+
+Only use a backup created by a trusted host administrator. GPG verifies the
+encrypted payload and the helper checks each archived member and its checksum,
+rejecting symlinks, special files, path traversal and unexpected entries. This
+is not an arbitrary uploaded backup format or proof that an archive is safe to
+execute. Restoring customer data reintroduces sensitive secrets and potentially
+older credentials; require access controls on the new host before recovery.
+
+```sh
+python3 backup_installation.py verify beacon-backup.tar.gpg
+python3 backup_installation.py recover-config beacon-backup.tar.gpg --destination ./recovered-private-config
+```
+
+Review the protected recovered files. The numbered `config/` files correspond
+to the original Compose file order and the private `.env` if present (the helper
+removes its leading dot in the archive). The `binds/` files are named after
+service and mount index; restore any required bind files to private paths and
+update the new Compose configuration explicitly. Do not copy secrets into Git.
+Use a new directory/project, distinct local HTTPS address/port and **no external
+network egress** during the recovery drill (apply a host firewall policy that
+blocks integration traffic, including mail). Do not point the original project
+at these files or vice versa. A new restore project cannot already have containers
+or volumes; the helper refuses any in-place restore or reuse of the source name.
+Use original exact images locally, not whatever `stable` refers to today. Keep
+original files and the existing deployment intact as the rollback point.
+
+```sh
+python3 backup_installation.py --project beacon-recovery -f compose.yaml \
+  restore beacon-backup.tar.gpg --confirm-new-project beacon-recovery
+```
+
+Nothing is started automatically. If copying fails, do not start the incomplete
+project. Review and remove only its newly created volumes manually or pick
+another new project name. The source remains untouched. Restore is host-only;
+there is deliberately no in-browser destructive restore action.
+
+Before starting the restored web/worker services, start only the restored
+database and invalidate restored web sessions and outstanding recovery proofs.
+For schema `0099_backup_audit`, the following transaction invalidates
+sessions and outstanding recovery/enrollment mail requests on the **new** project
+only. Confirm the new name and host before running; use your exact Compose options.
+
+```sh
+docker compose -p beacon-recovery up -d --no-deps db
+docker compose -p beacon-recovery exec -T db psql -U fortiwatch_owner -d fortiwatch -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+DELETE FROM auth_sessions;
+DELETE FROM local_reset_intake;
+DELETE FROM bootstrap_reset_intake;
+UPDATE notification_outbox SET status='FAILED' WHERE status IN ('PENDING','RUNNING');
+DELETE FROM local_recovery_challenges;
+DELETE FROM bootstrap_recovery_challenges;
+DELETE FROM local_enrollment_mail_jobs;
+DELETE FROM local_reset_mail_jobs;
+DELETE FROM bootstrap_enrollment_mail_job;
+DELETE FROM bootstrap_reset_mail_job;
+DELETE FROM account_security_notices;
+DELETE FROM smtp_test_outbox;
+UPDATE account_invitations SET status='CANCELLED',digest=NULL,lease_until=NULL
+  WHERE status<>'REDEEMED';
+-- Prevent replay from this restored copy; preserve historical delivery results.
+UPDATE assignment_notice_preferences SET enabled=false,verified_at=NULL WHERE enabled;
+UPDATE assignment_notices SET mail_status=CASE WHEN mail_status='RUNNING' THEN 'UNCERTAIN' ELSE 'CANCELLED' END,lease_until=NULL WHERE mail_status IN ('PENDING','RUNNING');
+UPDATE personal_advisory_subscriptions SET enabled=false WHERE enabled;
+DELETE FROM personal_advisory_tokens;
+SELECT public.invalidate_entra_mail(NULL);
+UPDATE personal_advisory_jobs SET status='CANCELLED',completed_at=clock_timestamp(),lease_until=NULL
+  WHERE status='PENDING';
+UPDATE personal_advisory_jobs SET status='UNCERTAIN',completed_at=clock_timestamp(),lease_until=NULL
+  WHERE status='RUNNING';
+UPDATE finding_alert_subscriptions SET enabled=false WHERE enabled;
+UPDATE external_notification_contacts SET enabled=false,verified_at=NULL,
+  verification_status='CANCELLED',verification_job=NULL,verification_lease_until=NULL;
+DELETE FROM external_notification_tokens;
+UPDATE finding_alert_jobs SET status='CANCELLED',completed_at=clock_timestamp(),lease_until=NULL
+  WHERE status='PENDING';
+UPDATE finding_alert_jobs SET status='UNCERTAIN',completed_at=clock_timestamp(),lease_until=NULL
+  WHERE status='RUNNING';
+COMMIT;
+SQL
+```
+
+Do not allow previously queued mail to send during testing. The snapshot
+may contain valid-at-the-time sessions, links and queued deliveries. The
+transaction disables outbound priority alert subscriptions only in the restored
+project, cancels pending priority digests, and marks interrupted in-flight
+digests uncertain: the original instance may have delivered them since the
+snapshot. External contacts must reconfirm their address after restoration;
+all old verification and unsubscribe links are invalidated. The source installation remains unchanged. Re-enable the desired
+subscriptions deliberately in Settings → Notifications after validation/cutover; never
+replay those historical queued messages. After
+starting the isolated full stack, verify readiness, Operator sign-in, user roles,
+representative inventory/findings/history, migration revision, TLS and source
+configuration. Re-enter/rotate externally revoked or changed credentials rather
+than using obsolete ones. Keep the old deployment and a verified pre-cutover
+backup until the new instance is accepted; return traffic to the old instance if
+validation fails. Re-enable integrations deliberately after addressing any
+queued notifications and changes since the snapshot. Record recovery time and
+observed data loss. Maintenance shows online backup status. Verify cold backups separately.
+
+An earlier cold-backup rehearsal with a disposable offline Compose installation restored
+24 initialized volumes (two optional profile volumes were absent), an encrypted
+archive of about 50 MiB, and synthetic account, inventory, and remediation data.
+The backup command took 20.61 seconds including shutdown, copy, restart and
+archive encryption; the restore command took 9.99 seconds to verify and copy
+volumes, before database startup, session invalidation and application checks.
+These are phase measurements, not general RTO guarantees. The rehearsal
+confirmed the synthetic records present at the stopped snapshot, role grants,
+protected configuration, and the original TLS certificate; writes after the
+snapshot are not recovered. Measure your own end-to-end recovery time and data
+loss with representative installation size, disk and host performance.

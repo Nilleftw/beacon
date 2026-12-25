@@ -124,12 +124,15 @@ state. Use an image that contains these adapters.
 
 | Product | Evidence | Important limitation |
 | --- | --- | --- |
+| FortiSwitchOS | [Official release notes](https://docs.fortinet.com/product/fortiswitch), exact build and supported-model table | Switch software is separate from FortiLink/controller compatibility; no implied upgrade path. |
+| FortiAP, FortiAP-W2 | [Official access-point release notes](https://docs.fortinet.com/product/fortiap), exact model lists and explicit special builds | Separate software families; no inferred AP/controller interoperability or model membership. |
+| Cisco ISE | [Official release notes](https://www.cisco.com/c/en/us/support/security/identity-services-engine/products-release-notes-list.html), general-availability history for 3.1–3.5 | Published base release/patch and date only; not a model-specific firmware choice, deployment compatibility, or fix threshold. |
 | FortiManager, FortiAnalyzer, FortiAuthenticator | Official release notes and explicit supported-model metadata | Retain only documented software/model relationships. |
 | FortiClient EMS | Official EMS release notes | Family-only records are not model-specific compatibility evidence. |
 | Cisco ASA | [Official ASA compatibility guide](https://www.cisco.com/c/en/us/td/docs/security/asa/compatibility/asamatrx.html) | Explicit supported combinations; not the Cisco Software Checker. |
 | Cisco FTD | [Release builds](https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/roadmap/device-manager-new-features-by-release.html) and [Firepower 1000 compatibility data](https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html) | Bounded catalog reference only; not a general FTD build matcher or an automatic firmware suggestion. |
 
-FortiSwitch, FortiAP, Cisco IOS/IOS XE, Cisco ISE and Meraki firmware catalog
-sync are not included in this set of adapters. The advisory source coverage
+FortiAP-C/-S/-U, Cisco IOS/IOS XE, Catalyst AP/controller relations and Meraki firmware catalog
+sync are not included in this set of adapters. FortiSwitchOS and FortiAP branch support dates are drawn from the existing public Fortinet lifecycle feed; FortiAP-W2 does not inherit FortiAP branch dates. A reviewed Cisco ISE 3.1–3.3 software end-of-support date and IOS XE 17.9 date are from explicit Cisco EoL notices. Missing dates remain unverified. The advisory source coverage
 is different from firmware catalog coverage; see [sources](SOURCES.md).
 Do not infer compatibility, a fix, exposure or lifecycle from a catalog listing.

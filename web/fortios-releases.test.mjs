@@ -117,3 +117,41 @@ test('inventory identity preserves significant build digits and special tags',()
   recordedFirmwareIdentity('Fortinet','FortiOS','v7.4.13-build0071'));
  assert.deepEqual(recordedFirmwareIdentity('Cisco','Cisco ASA','unknown'),{version:'Unknown',branch:'Unknown'});
 });
+
+test('FortiSwitch and AP catalog aliases, exact builds and special SKU boundaries',async()=>{
+ const {loadProductReleases}=await import('./firmware-releases.mjs');
+ const source='https://example.invalid/synthetic';
+ loadProductReleases([
+  {product:'FortiSwitchOS',version:'7.4.99',build:'0007',models:['FS-199F-POE'],kind:'standard',source},
+  {product:'FortiAP',version:'7.4.99',build:'0007',models:['FAP-999F'],kind:'standard',source},
+  {product:'FortiAP',version:'7.4.99',build:'0079',models:['FAP-998F'],kind:'special',source},
+  {product:'FortiAP-W2',version:'7.4.99',build:'0007',models:['FAP-997E'],kind:'standard',source},
+  {product:'Cisco ISE',version:'3.4 patch 7',build:'',models:[],kind:'family',source},
+ ]);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiSwitch','FortiSwitch 199F-POE'),['v7.4.99-build0007']);
+ assert.equal(catalogRelease('Fortinet','FortiSwitchOS','7.4.99.0007','FS-199F-POE').build,'0007');
+ assert.equal(catalogRelease('Fortinet','FortiSwitchOS','7.4.99','FS-199F-POE'),null);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiAP','FAP-998F'),['v7.4.99-build0079']);
+ assert.equal(catalogRelease('Fortinet','FortiAP','7.4.99.0007','FAP-998F'),null);
+ assert.equal(catalogRelease('Fortinet','FortiAP','7.4.99.0007','FAP-997E'),null);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiAP-W2','FAP-997E'),['v7.4.99-build0007']);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco ISE','SNS-9999'),[]);
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.4 patch 7'),'3.4');
+ loadProductReleases([]);
+});
+
+test('ISE patch observations preserve their recorded spelling',()=>{
+ for(const raw of ['3.3 P2','3.3 Patch 3','3.3P4','3.3'])
+  assert.equal(firmwareLabel('Cisco','ise',raw,null),raw);
+ assert.equal(firmwareLabel('Cisco','ios_xe','3.3 P2',null),'Unrecognized');
+ assert.equal(firmwareLabel('Cisco','Cisco Identity Services Engine Software','3.3 P2 hotfix',null),'3.3 P2 hotfix');
+ for(const raw of ['3.3 P3','3.3 Patch 3','3.3P3','3.3.0 p3','3.3.0 Patch 3']){
+  assert.deepEqual(recordedFirmwareIdentity('Cisco','Cisco ISE',raw),{version:'3.3 patch 3',branch:'3.3'});
+ }
+ assert.deepEqual(recordedFirmwareIdentity('Cisco','Cisco ISE','3.3.0.430'),{version:'3.3.0.430',branch:'3.3'});
+ assert.equal(firmwareLabel('Cisco','ise','3.3.0 p3',null),'3.3.0 p3');
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3 P03'),null);
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3.1 p3'),null);
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3.0.430 p3'),null);
+ assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3 P3 hotfix'),null);
+});

@@ -4,15 +4,24 @@ from collections import OrderedDict, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from threading import Lock
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, func, select, tuple_
+from sqlalchemy import Connection, Engine, Select, case, func, select, tuple_
 
+from fortiwatch.advisory_revisions import advisory_revision_order
 from fortiwatch.cisco_matching import CiscoMetadata, cisco_evidence_indices, cisco_finding_metadata
 from fortiwatch.csaf import normalize_csaf
 from fortiwatch.cvrf import CVRF_URL_PREFIX, CvrfAdvisory, normalize_cvrf
-from fortiwatch.db import AdvisoryRevision, Asset, Finding, KevSnapshot, TeamRegistration, Tenant
+from fortiwatch.db import (
+    AdvisoryProductScope,
+    AdvisoryRevision,
+    Asset,
+    Finding,
+    KevSnapshot,
+    TeamRegistration,
+    Tenant,
+)
 from fortiwatch.findings import (
     _assessment_fingerprint,
     _fortinet_affected_indices,
@@ -24,7 +33,8 @@ from fortiwatch.inventory import TrustedPrincipal, global_role, team_scope_condi
 from fortiwatch.kev_db import matched_kev_entries
 from fortiwatch.matching import DOCUMENTED_FORTIOS_FIX, NO_FORTIOS_STATUS_REASON, reviewed_fixed_release_floor
 from fortiwatch.msp_overview import msp_workspaces
-from fortiwatch.software_identity import inventory_product
+from fortiwatch.software_identity import inventory_product, inventory_product_sql
+from fortiwatch.windows import WindowsEvidence, verified_covered_update
 from fortiwatch.workflow_status import COMPLETED_DECISIONS, current_workflow_state, latest_workflow_for_assets
 
 Revision = tuple[str, str, str]
@@ -104,7 +114,11 @@ class CatalogIndices:
                 )
             ):
                 try:
-                    if vendor == "cisco":
+                    if vendor == "microsoft":
+                        from fortiwatch.windows import PRODUCTS
+
+                        index = CveIndex({}, {f"/products/{pid}": {name} for pid in PRODUCTS})
+                    elif vendor == "cisco":
                         index = CveIndex.cisco(cisco_finding_metadata(raw, name))
                     elif url.startswith(CVRF_URL_PREFIX):
                         index = CveIndex.cvrf(normalize_cvrf(raw, url))
@@ -188,8 +202,53 @@ def workspace_teams(engine: Engine, principal: TrustedPrincipal) -> dict[str, ob
     return {"items": sorted(teams)}
 
 
+def _windows_status_query(tenant: UUID, team: str | None, windows: WindowsEvidence) -> Select[Any]:
+    # Compare observation time before grouping. Affected devices retain their
+    # identity and pointers for workflow and KEV, even on identical builds.
+    affected = Finding.match_state == "AFFECTED"
+    current = Asset.last_verified_at.between(windows.now - windows.observation_max_age, windows.now)
+    columns = (
+        case((affected, Finding.asset_id)).label("asset_id"),
+        Finding.vendor, Finding.vendor_advisory_id, Finding.match_state,
+        Finding.latest_asset_fingerprint, Finding.latest_revision_sha256, Finding.reason,
+        case((affected, Finding.evidence_pointers)).label("evidence_pointers"),
+        Asset.vendor.label("asset_vendor"), Asset.product, Asset.version,
+        Asset.model, Asset.platform, Asset.edition, current.is_(True).label("observed"),
+    )
+    grouped = (
+        select(*columns, func.count().label("devices"))
+        .join(Asset, (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id))
+        .where(Finding.tenant_id == tenant, Finding.vendor == "microsoft",
+               Asset.retired_at.is_(None), *team_scope_conditions(team, tenant))
+        .group_by(*columns)
+        .subquery()
+    )
+    revision = AdvisoryRevision
+    latest = (
+        select(revision.vendor_advisory_id, revision.content_sha256.label("latest"))
+        .where(revision.vendor == "microsoft")
+        .distinct(revision.vendor_advisory_id)
+        .order_by(revision.vendor_advisory_id, *advisory_revision_order())
+        .subquery()
+    )
+    scope = AdvisoryProductScope
+    row = grouped.c
+    # Only an explicit exclusion on the current revision removes an UNKNOWN.
+    # A missing product index cannot establish a negative verdict.
+    return (
+        select(grouped, latest.c.latest)
+        .outerjoin(latest, latest.c.vendor_advisory_id == row.vendor_advisory_id)
+        .outerjoin(scope, (scope.vendor == row.vendor)
+                   & (scope.vendor_advisory_id == row.vendor_advisory_id)
+                   & (scope.revision_sha256 == latest.c.latest))
+        .where((row.match_state != "UNKNOWN") | scope.products.is_(None)
+               | scope.products.has_key(inventory_product_sql(row.vendor, row.product)))
+    )
+
+
 def advisory_status(
-    engine: Engine, principal: TrustedPrincipal, team: str | None, indices: CatalogIndices
+    engine: Engine, principal: TrustedPrincipal, team: str | None, indices: CatalogIndices,
+    *, servers: bool = False,
 ) -> dict[str, object]:
     validate_team_scope(team)
     comparisons: dict[tuple[str, str, str, str], bool] = {}
@@ -197,9 +256,12 @@ def advisory_status(
     evidence: dict[Revision, set[Evidence]] = defaultdict(set)
     with engine.execution_options(isolation_level="REPEATABLE READ").begin() as conn:
         now = conn.scalar(select(func.transaction_timestamp()))
+        from fortiwatch.msrc import evidence_context
+
+        windows = evidence_context(conn, servers)
         snapshot = conn.scalar(select(func.max(KevSnapshot.released_at)))
         for tenant in _scopes(conn, engine, principal):
-            query = (
+            query = _windows_status_query(tenant, team, windows) if servers else (
                 select(
                     Finding.asset_id,
                     Finding.vendor,
@@ -214,12 +276,13 @@ def advisory_status(
                     Asset.version,
                     Asset.model,
                     Asset.platform,
-                    Asset.edition,
+                    Asset.edition, Asset.last_verified_at,
                     _latest_revision_hash().label("latest"),
                 )
                 .join(Asset, (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id))
                 .where(
                     Finding.tenant_id == tenant,
+                    Finding.vendor != "microsoft",
                     Asset.retired_at.is_(None),
                     *team_scope_conditions(team, tenant),
                     ~_outside_current_product_scope(),
@@ -244,6 +307,7 @@ def advisory_status(
                         0,
                     ),
                 )
+                devices = row.devices if servers else 1
                 fingerprint = _assessment_fingerprint(
                     {
                         "vendor": row.asset_vendor,
@@ -255,16 +319,19 @@ def advisory_status(
                     },
                     name,
                     digest,
-                    reason=row.reason,
+                    reason=row.reason, windows=windows,
                 )
-                if digest != row.latest or fingerprint != row.latest_asset_fingerprint:
-                    counts["pending_recheck"] += 1
+                if (digest != row.latest or fingerprint != row.latest_asset_fingerprint
+                        or servers and (windows.source_stale(name)
+                            or not row.observed)):
+                    counts["pending_recheck"] += devices
                 elif row.match_state == "AFFECTED":
                     counts["affected_assets"] += 1
                     affected.append(row)
                 elif row.match_state == "NOT_AFFECTED":
                     if (
                         row.reason in (DOCUMENTED_FORTIOS_FIX, VERIFIED_RELEASE_FIX)
+                        or vendor == "microsoft" and verified_covered_update(row.reason)
                         or vendor == "fortinet"
                         and reviewed_fixed_release_floor(
                             name,
@@ -274,11 +341,11 @@ def advisory_status(
                         )
                         is not None
                     ):
-                        counts["verified_fixed_assets"] += 1
+                        counts["verified_fixed_assets"] += devices
                 elif row.reason == NO_FORTIOS_STATUS_REASON:
-                    counts["no_product_status_assets"] += 1
+                    counts["no_product_status_assets"] += devices
                 else:
-                    counts["unresolved_assets"] += 1
+                    counts["unresolved_assets"] += devices
             workflow = latest_workflow_for_assets(
                 conn, tenant, {r.asset_id for r in affected}, revision_comparisons=comparisons,
             )
@@ -298,7 +365,7 @@ def advisory_status(
                 counts["open_decisions"] += 1
                 if state in {"NEEDS_REVIEW", "AWAITING_VERIFICATION"}:
                     counts["workflow_review_assets"] += 1
-                if snapshot and vendor in {"fortinet", "cisco"}:
+                if snapshot and vendor in {"fortinet", "cisco", "microsoft"}:
                     evidence[vendor, name, digest].add(
                         (
                             inventory_product(vendor, row.product),

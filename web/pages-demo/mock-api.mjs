@@ -5,10 +5,18 @@ const workspaces=[
  {id:'demo-a',name:'Northwind Lab',customer_code:'NWL',responsible_team:'North'},
  {id:'demo-b',name:'Cedar Test Company',customer_code:'CED',responsible_team:'South'},
  {id:'demo-c',name:'Orbit Demo Services',customer_code:'ORB',responsible_team:'North'},
-].map(w=>({...w,can_record:true,can_manage:false}));
+].map(w=>({...w,can_record:true,can_manage:true,can_report:true}));
 const sites=workspaces.flatMap((w,i)=>[{id:'site-'+i,name:'Demo site '+(i+1),site_code:'LAB-0'+(i+1),tenant_id:w.id,workspace_id:w.id,team:w.responsible_team}]);
 const deviceTypes=[['fortinet','fortios','FortiGate 60F','7.4.9'],['fortinet','fortimanager','FortiManager VM','7.6.1'],['cisco','asa','FPR1010','9.16(4)57'],['cisco','ios_xe','C9200-24P','17.9.4']];
-const assets=sites.flatMap((site,i)=>deviceTypes.map(([vendor,product,model,version],j)=>({id:`demo-device-${i}-${j}`,hostname:`lab-${i+1}-${['edge','manager','vpn','switch'][j]}.example`,tenant_id:site.tenant_id,site_id:site.id,vendor,product,model,model_display:model,version:i===2?({fortios:'7.4.13',fortimanager:'7.6.8',asa:'9.16(4)103',ios_xe:'17.9.5'}[product]??version):version,responsible_team:site.team,retired_at:null})));
+const networkAssets=sites.flatMap((site,i)=>deviceTypes.map(([vendor,product,model,version],j)=>({id:`demo-device-${i}-${j}`,hostname:`lab-${i+1}-${['edge','manager','vpn','switch'][j]}.example`,tenant_id:site.tenant_id,site_id:site.id,vendor,product,model,model_display:model,version:i===2?({fortios:'7.4.13',fortimanager:'7.6.8',asa:'9.16(4)103',ios_xe:'17.9.5'}[product]??version):version,responsible_team:site.team,retired_at:null})));
+const serverAssets=sites.flatMap((site,i)=>[
+ {product:'11923',version:['20348.8000','20348.8100','20348.8200'][i],edition:'Standard',platform:'x64 LTSC',hostname:`lab-${i+1}-srv.example`},
+ {product:'12437',version:['26100.8000','26100.8100','26100.8200'][i],edition:'Datacenter',platform:'x64 LTSC',hostname:`lab-${i+1}-core.example`},
+].map((server,j)=>({...server,id:`demo-server-${i}-${j}`,external_id:`SYN-SRV-${i+1}-${j+1}`,tenant_id:site.tenant_id,site_id:site.id,vendor:'microsoft',model:null,responsible_team:site.team,last_verified_at:'2026-12-20T08:30:00Z',retired_at:null})));
+const retiredModel='Synthetic firewall (retired model)';
+const retiredLifecycle={state:'end_of_support',end_of_support:'2025-01-01',support_source:'https://example.invalid/synthetic-support-evidence',vendor_final_release:'6.0.99',vendor_final_release_source:'https://example.invalid/synthetic-compatibility'};
+networkAssets.push({id:'demo-legacy',hostname:'lab-legacy.example',tenant_id:sites[0].tenant_id,site_id:sites[0].id,vendor:'fortinet',product:'fortios',model:retiredModel,model_display:retiredModel,version:'6.0.99',responsible_team:sites[0].team,model_lifecycle:retiredLifecycle,retired_at:null});
+const assets=[...networkAssets,...serverAssets];
 const specs=[
  ['fortinet','FG-IR-99-001','Synthetic FortiOS remote code execution','FortiOS','fortios','CRITICAL',9.8,true,'7.4.13'],
  ['cisco','cisco-sa-demo-asa-01','Synthetic Cisco ASA authentication bypass','Cisco ASA','asa','HIGH',8.8,true,'9.16(4)103'],
@@ -16,22 +24,76 @@ const specs=[
  ['cisco','cisco-sa-demo-iosxe-02','Synthetic Cisco IOS XE denial of service','Cisco IOS XE','ios_xe','MEDIUM',5.3,false,'17.9.5'],
  ['fortinet','FG-IR-99-003','Synthetic FortiOS completed example','FortiOS','fortios','HIGH',7.5,false,'7.4.13'],
  ['fortinet','FG-IR-99-004','Synthetic unassessed FortiAuthenticator example','FortiAuthenticator','fortiauthenticator','LOW',3.3,false,null],
+ ['microsoft','CVE-2099-91007','Synthetic Windows Server 2022 remote code execution','Windows Server 2022','11923','CRITICAL',9.8,false,'20348.8200'],
+ ['microsoft','CVE-2099-91008','Synthetic Windows Server 2025 privilege escalation','Windows Server 2025 Core','12437','HIGH',8.1,false,'26100.8200'],
+ ['microsoft','CVE-2099-91009','Synthetic optional Windows Server DNS role','Windows Server 2022','11923','HIGH',8.1,false,'20348.8200'],
 ];
 const hash=(n)=>n.toString(16).padStart(64,'0');
 const advisories=specs.map(([vendor,advisory_id,title,label,product,advisory_severity,score,kev,fixed],i)=>({vendor,advisory_id,title,affected_products:[label],product,advisory_severity,advisory_cvss_base_score:score,cisa_kev:kev,cves:[`CVE-2099-${91001+i}`],published_date:`2026-12-${String(19-i).padStart(2,'0')}`,updated_date:'2026-12-20',content_sha256:hash(i+1),vendor_summary:'Fictional advisory for an interactive demo. No real vulnerability, vendor statement or customer device is represented.',fixed}));
-const rows=advisories.flatMap((a,i)=>assets.filter(asset=>asset.product===a.product).map((asset,j)=>({vendor:a.vendor,vendor_advisory_id:a.advisory_id,advisory_title:a.title,tenant_id:asset.tenant_id,site_id:asset.site_id,asset_id:asset.id,hostname:asset.hostname,product:asset.product,model:asset.model,version:asset.version,responsible_team:asset.responsible_team,match_state:i===4||j===2?'NOT_AFFECTED':j===1&&i===2?'UNKNOWN':'AFFECTED',workflow_state:i===4?'RESOLVED':j===1?'INVESTIGATING':'NEW',fixed_firmware_from:a.fixed,evaluation_stale:false,latest_revision_sha256:a.content_sha256,latest_asset_fingerprint:hash(500+i*10+j),matched_kev:a.cisa_kev?[a.cves[0]]:[],matched_cves:a.cves,needs_review:j===1&&i===2,assignee:j===0&&i===0?{...people[0],is_me:true}:null,assignment_revision:j===0&&i===0?1:0,last_change_at:j===0&&i===0?'2026-12-20T09:00:00Z':null,history:[],assignment_history:j===0&&i===0?[{id:1,previous_label:null,next_label:people[0].label,actor_label:people[0].label,created_at:'2026-12-20T09:00:00Z'}]:[]})));
+const rows=advisories.flatMap((a,i)=>assets.filter(asset=>asset.product===a.product&&asset.id!=='demo-legacy').map((asset,j)=>({vendor:a.vendor,vendor_advisory_id:a.advisory_id,advisory_title:a.title,tenant_id:asset.tenant_id,site_id:asset.site_id,asset_id:asset.id,hostname:asset.hostname,product:asset.product,model:asset.model,version:asset.version,responsible_team:asset.responsible_team,match_state:i===4||j===2?'NOT_AFFECTED':i===8||j===1&&i===2?'UNKNOWN':'AFFECTED',workflow_state:i===4?'RESOLVED':j===1?'INVESTIGATING':'NEW',fixed_firmware_from:a.vendor==='microsoft'?null:a.fixed,evaluation_stale:false,latest_revision_sha256:a.content_sha256,latest_asset_fingerprint:hash(500+i*10+j),matched_kev:a.cisa_kev?[a.cves[0]]:[],matched_cves:a.cves,needs_review:i===8&&j!==2||j===1&&i===2,assignee:j===0&&i===0?{...people[0],is_me:true}:null,assignment_revision:j===0&&i===0?1:0,last_change_at:j===0&&i===0?'2026-12-20T09:00:00Z':null,history:[],assignment_history:j===0&&i===0?[{id:1,previous_label:null,next_label:people[0].label,actor_label:people[0].label,created_at:'2026-12-20T09:00:00Z'}]:[]})));
 for(const f of rows){const a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);if(f.product==='asa'&&f.match_state==='AFFECTED')f.cisco_first_fixed={source:'csaf',advisory:a.advisory_id,revision:a.content_sha256,product:f.product,installed:f.version,model:f.model,recorded_platform:null,platform:'Cisco ASA',version:a.fixed};}
-const models=[...new Map(assets.map(a=>[a.vendor+':'+a.model,{id:a.model,vendor:a.vendor,product:a.product,name:a.model}])).values()];
+for(const f of rows.filter(f=>f.vendor==='microsoft')){
+ const asset=serverAssets.find(a=>a.id===f.asset_id),a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);
+ Object.assign(f,{edition:asset.edition,platform:asset.platform,last_verified_at:asset.last_verified_at,fixed_build:a.fixed,fix_kb:f.product==='11923'?'KB9999001':'KB9999002',reason:f.match_state==='NOT_AFFECTED'?'Synthetic observation includes the demo fix.':f.match_state==='UNKNOWN'?'Synthetic missing update; verify whether the optional role is installed.':'Synthetic affected build below the demo fix.',windows_evidence:{statuses:[f.match_state==='NOT_AFFECTED'?'Fixed':'Known affected'],severity:[a.advisory_severity],scores:[['CVSS',a.advisory_cvss_base_score]],fixes:[]}});
+}
+const productNames={fortios:'FortiOS',fortimanager:'FortiManager',asa:'Cisco ASA',ios_xe:'Cisco IOS XE','11923':'Windows Server 2022','12437':'Windows Server 2025 Core'};
+const models=[...new Map(networkAssets.map(a=>[a.vendor+':'+a.model,{id:a.model,vendor:a.vendor,family:productNames[a.product],name:a.model,devices:networkAssets.filter(x=>x.model===a.model).length,lifecycle:a.model_lifecycle??{state:'unverified'}}])).values()];
 // Synthetic catalog records, with the same shape as Beacon's real endpoints.
 const releases=[
  {product:'FortiOS',version:'7.4.13',build:'9001',models:['FG-60F'],kind:'standard'},
+ {product:'FortiOS',version:'6.0.99',build:'9099',models:[retiredModel],kind:'standard'},
+ {product:'FortiSwitchOS',version:'7.6.99',build:'9900',models:['FS-DEMO'],kind:'standard'},
+ {product:'FortiAP',version:'7.6.99',build:'9900',models:['FAP-DEMO'],kind:'standard'},
+ {product:'Cisco ISE',version:'3.4 patch 99',build:null,models:[],kind:'standard'},
  {product:'FortiManager',version:'7.6.8',build:'9002',models:['FMG-VM'],kind:'standard'},
  {product:'Cisco ASA',version:'9.16.4.103',build:null,models:['FPR1010'],kind:'standard'},
 ].map(r=>({...r,source:'https://example.invalid/synthetic-release-notes'}));
 const list=(items,extra={})=>({items,has_more:false,total:items.length,...extra});
 const complete=f=>['RESOLVED','NOT_APPLICABLE'].includes(f.workflow_state)||f.match_state==='NOT_AFFECTED';
 const findingKey=(f)=>`${f.asset_id}/${f.vendor}/${f.vendor_advisory_id}`;
+const areaItems=(items,url)=>items.filter(item=>(item.vendor==='microsoft')===(url.searchParams.get('area')==='servers'));
+const demoId=people[0].id;
+const memberships=[{id:demoId,provider:'local',username:'demo-operator',team:'North'},{id:people[1].id,provider:'local',username:'demo-technician',team:'South'},{id:'00000000-0000-4000-8000-000000000103',provider:'entra',display_name:'Casey Example',name:'Casey Example',advisory_mail:null,handle:'casey@example.invalid',last_verified_role:'viewer',team:'North',comment:'Synthetic Microsoft user'}];
+const accounts=[{id:demoId,username:'demo-operator',status:'Active',roles:['operator'],comment:'Demo administrator',protected:true,built_in_admin:true,is_self:true},{id:people[1].id,username:'demo-technician',status:'Active',roles:['technician'],comment:'Synthetic technician',recovery_email_verified:true},{id:'demo-invite',username:'demo-invited',status:'Invitation sent',roles:[],comment:'Synthetic pending invitation',invitation_status:'ACCEPTED'}];
+let subscription={available:true,reason:null,email_masked:'d•••@example.invalid',enabled:false,vendors:[],last_result:null};
+const priorities=new Map();
+const contacts=[{id:'demo-contact',name:'Taylor Example',role:'CISO',email_masked:'t•••@example.invalid',verified:true,critical:true,kev:true,enabled:false}];
+function demoReport(url,customer){
+ const a=advisories.find(item=>item.vendor===url.searchParams.get('vendor')&&item.advisory_id===url.searchParams.get('advisory_id'));
+ if(!a)return {error:{code:'DEMO_INVALID_SELECTION'}};
+ const findings=rows.filter(f=>f.vendor_advisory_id===a.advisory_id&&f.vendor===a.vendor&&(!customer||f.tenant_id===customer.id));
+ const unresolved=findings.filter(f=>f.match_state==='AFFECTED'&&!complete(f)),fixed=findings.filter(f=>f.match_state==='NOT_AFFECTED');
+ const counts={affected_firmware:findings.filter(f=>f.match_state==='AFFECTED').length,unresolved:unresolved.length,needs_review:findings.filter(f=>f.match_state==='UNKNOWN'&&!complete(f)).length,completed:findings.filter(complete).length,fixed:fixed.length,risk_accepted:0,unassessed:0,not_affected:0};
+ const report={title:a.title,advisory_id:a.advisory_id,revision:a.content_sha256,vendor:a.vendor,severity:a.advisory_severity,as_of:'2026-12-20T12:00:00Z',published:a.published_date,updated:a.updated_date,customer_count:new Set(findings.map(f=>f.tenant_id)).size,asset_count:findings.length,counts,cves:a.cves,kev_matches:a.cisa_kev?a.cves:[],kev_label:a.cisa_kev?'Listed':'Not listed',kev_released_at:'2026-12-20 00:00 UTC',source_url:'https://example.invalid/synthetic-advisory',remediation_targets:unresolved.length?[{product:productNames[a.product],count:unresolved.length,fix:a.vendor==='microsoft'?findings[0]?.fix_kb+' (build '+a.fixed+')':a.fixed}]:[],next_steps:['Synthetic data only. Do not use this sample for remediation.'],summary:customer?'Fiktivt exempel för demonstrationen. Ingen faktisk kundinformation.':'Synthetic Beacon report. No actionable vulnerability or customer data.','rows':findings.map(f=>({customer:workspaces.find(w=>w.id===f.tenant_id).name,site:sites.find(s=>s.id===f.site_id).name,device:f.hostname,product:productNames[f.product],model:f.model??f.edition,firmware:f.version,assessment:f.match_state,status:f.workflow_state,fix:a.fixed,owner:f.assignee?.label??'',team:f.responsible_team,bucket:complete(f)?'completed':'unresolved'}))};
+ if(customer){delete report.rows;report.customer=customer.name;}return report;
+}
 function scoped(items,url){const team=url.searchParams.get('team_scope'),workspace=url.searchParams.get('workspace_id'),site=url.searchParams.get('site_id');return items.filter(item=>(!team||item.responsible_team===team||item.team===team)&&(!workspace||item.tenant_id===workspace||item.workspace_id===workspace)&&(!site||item.site_id===site));}
+function groupedServerUpdates(url){
+ const groups=new Map(),assetId=url.searchParams.get('asset_id');
+ const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||25);
+ for(const f of scoped(rows.filter(row=>row.vendor==='microsoft'&&!complete(row)),url)){
+  if(assetId&&f.asset_id!==assetId)continue;
+  const site=sites.find(s=>s.id===f.site_id),workspace=workspaces.find(w=>w.id===f.tenant_id);
+  const kb=f.evaluation_stale?null:f.fix_kb,build=f.evaluation_stale?null:f.fixed_build;
+  const key=JSON.stringify([f.tenant_id,f.asset_id,kb,build]);
+  if(!groups.has(key))groups.set(key,{asset_id:f.asset_id,workspace_id:f.tenant_id,workspace:workspace.name,
+   hostname:f.hostname,site:site.name,site_code:site.site_code,product:productNames[f.product],edition:f.edition,
+   track:f.platform,installed_build:f.version,kb,fixed_build:build,affected:0,needs_review:0,reassessment_pending:0,members:[]});
+  const group=groups.get(key),status=f.evaluation_stale?'reassessment_pending':f.match_state==='AFFECTED'?'affected':'needs_review';
+  group[status]++;group.members.push({cve:f.vendor_advisory_id,status,reason:f.reason,workflow_state:f.workflow_state});
+ }
+ const items=[...groups.values()];
+ if(assetId){
+  const group=items.find(g=>(g.kb??'unverified')===url.searchParams.get('kb')&&
+   (g.fixed_build??null)===url.searchParams.get('fixed_build'));
+  if(!group)return {error:{code:'UPDATE_GROUP_NOT_FOUND'},status:404};
+  return {items:group.members.slice(offset,offset+limit),total:group.members.length};
+ }
+ const query=(url.searchParams.get('search')??'').trim().toLowerCase();
+ const found=items.filter(g=>['hostname','workspace','site','site_code','product','kb','fixed_build','installed_build']
+  .some(field=>String(g[field]??'').toLowerCase().includes(query)));
+ return {items:found.slice(offset,offset+limit).map(({members,...group})=>group),total:found.length};
+}
 function applyAssignment(f,assigneeId){
  const previous=f.assignee,next=people.find(person=>person.id===assigneeId);
  if((previous?.id??null)===(next?.id??null))return assignment(f);
@@ -61,30 +123,67 @@ function batchChange(url,body,kind){
  return {items:targets.map(({f})=>({asset_id:f.asset_id,...(kind==='assignment'?applyAssignment(f,body.assignee_id):applyWorkflow(f,{state:body.state,reason:body.reason,ticket_reference:body.ticket_reference}))}))};
 }
 function assignment(f){return {revision:f.assignment_revision,assignee:f.assignee,can_assign:true,viewer_id:people[0].id,eligible:people,history:f.assignment_history};}
+const noticeRow=rows.find(f=>f.assignee?.is_me);
+let demoNotices=[{id:'demo-notice-1',read:false,available:true,created_at:'2026-12-20T09:00:00Z',
+ vendor:noticeRow.vendor,advisory:noticeRow.vendor_advisory_id,asset_id:noticeRow.asset_id,hostname:noticeRow.hostname,actor:'Robin Taylor'}];
+let demoAssignmentPreference={available:true,enabled:false};
 function mock(url,method,body){
  const path=url.pathname; const data=()=>{try{return JSON.parse(body||'{}')}catch{return {}}};
- if(path==='/auth/session')return {authenticated:true,auth_mode:'demo',username:'Demo technician',account_label:'Demo technician',can_manage_accounts:false,can_manage_sso:false,can_change_password:false};
+ // All administrative/external updates fail closed. Only the explicitly simulated
+ // workflow and preferences below may mutate in-memory demo state.
+ if(method!=='GET'&&!((method==='POST'&&['/auth/logout','/api/findings/assignment/batch','/api/findings/workflow/batch','/api/account/assignment-notifications/read'].includes(path))||
+  (method==='PUT'&&['/api/account/advisory-subscription','/api/settings/vulnerability-notifications','/api/account/assignment-notifications/preference'].includes(path))||
+  (/^\/api\/findings\/[^/]+\/[^/]+\/[^/]+\/(assignment|workflow)$/.test(path)&&
+   (method==='PUT'&&path.endsWith('/assignment')||method==='POST'&&path.endsWith('/workflow')))))return {error:{code:'DEMO_ACTION_DISABLED'}};
+ if(path==='/auth/session')return {authenticated:true,auth_mode:'demo',username:'demo-operator',account_label:'demo-operator',can_manage_accounts:true,can_manage_sso:true,can_change_password:false};
  if(path==='/auth/logout'&&method==='POST'){location.hash='#/';location.reload();return 204;}
  if(path==='/api/context')return {tenant_id:workspaces[0].id,name:'Synthetic demo workspace',can_assign_team:false,source_health_by_vendor:{},running_build_revision:'synthetic-demo'};
  if(path==='/api/teams')return list(teams);
  if(path==='/api/msp/workspaces')return list(workspaces);
- if(path==='/api/settings/smtp')return {unavailable:true,can_manage:false};
- if(path==='/api/settings/entra')return {available:false,can_manage:false};
- if(path==='/api/kev/sync'||path==='/api/fortios-releases/sync')return {phase:'unavailable',enabled:false,can_manage:false};
+ if(path==='/api/settings/smtp'&&method==='GET')return {unavailable:true,can_manage:false,can_manage_alerts:true,worker_ready:false,source:'settings',enabled:false};
+ if(path.startsWith('/api/account/assignment-notifications')){
+  if(path.endsWith('/read')&&method==='POST')demoNotices=demoNotices.map(n=>({...n,read:n.read||data().id===null||data().id===n.id}));
+  if(path.endsWith('/preference')&&method==='PUT')demoAssignmentPreference={available:true,enabled:!!data().enabled};
+  const filtered=demoNotices.filter(n=>url.searchParams.get('unread_only')!=='true'||!n.read);
+  const offset=Number(url.searchParams.get('offset')??0),limit=Number(url.searchParams.get('limit')??50);
+  return {items:filtered.slice(offset,offset+limit),unread:demoNotices.filter(n=>!n.read).length,total:filtered.length,preference:demoAssignmentPreference};
+ }
+ if(path==='/api/account/advisory-subscription'){
+  if(method==='GET')return subscription;
+  if(method==='PUT'){const {enabled,vendors}=data();if(typeof enabled!=='boolean'||!Array.isArray(vendors)||vendors.some(v=>!['fortinet','cisco','microsoft'].includes(v))||enabled&&!vendors.length)return {error:{code:'DEMO_INVALID_SELECTION'},status:422};subscription={...subscription,enabled,vendors};return subscription;}
+ }
+ if(path==='/api/settings/vulnerability-notifications'&&method==='GET')return {subscription:priorities.get(url.searchParams.get('workspace_id'))??null,recipients:[{principal_id:demoId,name:'demo-operator'}],last_result:null};
+ if(path==='/api/settings/vulnerability-notifications'&&method==='PUT'){const {enabled,critical,kev,recipient}=data();const sub={enabled,critical,kev,recipient_id:recipient,recipient_valid:recipient===demoId};if(enabled&&(!sub.recipient_valid||!critical&&!kev))return {error:{code:'DEMO_INVALID_SELECTION'},status:422};priorities.set(url.searchParams.get('workspace_id'),sub);return {subscription:sub,recipients:[{principal_id:demoId,name:'demo-operator'}],last_result:null};}
+ if(path==='/api/settings/notification-contacts'&&method==='GET')return list(url.searchParams.get('workspace_id')===workspaces[0].id?contacts:[]);
+ if(path==='/api/settings/maintenance/online'&&method==='GET')return {status:'unavailable'};
+ if(path==='/api/system/accounts'&&method==='GET')return list(accounts);
+ if(path==='/api/system/roles'&&method==='GET')return list([{id:'demo-reporter',name:'Synthetic reporting role',permissions:['advisories_read','reports_export']}]);
+ if(path==='/api/system/team-memberships'&&method==='GET')return {items:memberships,teams};
+ if(path==='/api/settings/teams'&&method==='GET')return {items:teams,counts:Object.fromEntries(teams.map(team=>[team,{customers:workspaces.filter(w=>w.responsible_team===team).length,devices:assets.filter(a=>a.responsible_team===team).length,retained_customers:0,retained_devices:0}]))};
+ if(path==='/api/sources/msrc'&&method==='GET')return {available:false,automatic_enabled:false};
+ if(path==='/api/fortinet-lifecycle'&&method==='GET')return {FortiOS:{'6.0':'2025-01-01'}};
+ if(path==='/api/internal-advisory-report'&&method==='GET')return demoReport(url);
+ if(path.startsWith('/api/customers/')&&path.endsWith('/advisory-response')&&method==='GET'){const customer=workspaces.find(w=>path===`/api/customers/${w.id}/advisory-response`);return customer?demoReport(url,customer):{error:{code:'DEMO_INVALID_SELECTION'}};}
+ if(path==='/api/settings/entra'&&method==='GET')return {available:false,active:true,managed:false,can_manage:false};
+ if(path==='/api/settings/entra/advisory-sync'&&method==='GET')return {available:false,enabled:false,worker_ready:false,matching:false,test:null,draft:null,candidates:[]};
+ if(method==='GET'&&(path==='/api/kev/sync'||path==='/api/fortios-releases/sync'||path.endsWith('/sync')||path==='/api/cisco-checker'))return {phase:'unavailable',enabled:false,can_manage:false};
  if(path==='/api/assets/import/capabilities'||path==='/api/customers/capabilities')return {};
  if(path==='/api/sites')return list(scoped(sites,url));
- if(path==='/api/msp/overview')return list(sites.map(s=>({workspace_id:s.tenant_id,workspace:workspaces.find(w=>w.id===s.tenant_id).name,customer_code:workspaces.find(w=>w.id===s.tenant_id).customer_code,site_id:s.id,site:s.name,site_code:s.site_code,responsible_team:s.team,assets:assets.filter(a=>a.site_id===s.id).length})));
- if(path==='/api/advisories')return list(advisories);
- if(path==='/api/msp/advisory-status')return list(advisories.flatMap(a=>{const f=scoped(rows,url).filter(x=>x.vendor_advisory_id===a.advisory_id);return f.length?[{vendor:a.vendor,advisory_id:a.advisory_id,affected_assets:f.filter(x=>x.match_state==='AFFECTED').length,open_decisions:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length,unresolved_assets:f.filter(x=>x.match_state==='UNKNOWN'&&!complete(x)).length,completed_decisions:f.filter(x=>x.workflow_state==='RESOLVED'&&x.match_state!=='NOT_AFFECTED').length,verified_fixed_assets:f.filter(x=>x.match_state==='NOT_AFFECTED').length,open_kev_cves:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length&&a.cisa_kev?a.cves:[]}]:[]}),{kev_catalog_released_at:'2026-12-20T00:00:00Z'});
+ if(path==='/api/msp/overview')return list(sites.map(s=>({workspace_id:s.tenant_id,workspace:workspaces.find(w=>w.id===s.tenant_id).name,customer_code:workspaces.find(w=>w.id===s.tenant_id).customer_code,site_id:s.id,site:s.name,site_code:s.site_code,responsible_team:s.team,assets:areaItems(assets,url).filter(a=>a.site_id===s.id).length})));
+ if(path==='/api/advisories')return list(areaItems(advisories,url));
+ if(path==='/api/msp/advisory-status')return list(areaItems(advisories,url).flatMap(a=>{const f=scoped(rows,url).filter(x=>x.vendor_advisory_id===a.advisory_id);return f.length?[{vendor:a.vendor,advisory_id:a.advisory_id,affected_assets:f.filter(x=>x.match_state==='AFFECTED').length,open_decisions:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length,unresolved_assets:f.filter(x=>x.match_state==='UNKNOWN'&&!complete(x)).length,completed_decisions:f.filter(x=>x.workflow_state==='RESOLVED'&&x.match_state!=='NOT_AFFECTED').length,verified_fixed_assets:f.filter(x=>x.match_state==='NOT_AFFECTED').length,open_kev_cves:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length&&a.cisa_kev?a.cves:[]}]:[]}),{kev_catalog_released_at:'2026-12-20T00:00:00Z'});
  if(method==='POST'&&path==='/api/findings/assignment/batch')return batchChange(url,data(),'assignment');
  if(method==='POST'&&path==='/api/findings/workflow/batch')return batchChange(url,data(),'workflow');
- if(path==='/api/assets')return list(scoped(assets,url));
- if(path==='/api/findings')return list(scoped(rows,url).filter(f=>(!url.searchParams.get('vendor')||f.vendor===url.searchParams.get('vendor'))&&(!url.searchParams.get('advisory_id')||f.vendor_advisory_id===url.searchParams.get('advisory_id'))));
- if(path==='/api/my-work'){const items=rows.filter(f=>f.assignee?.is_me&&!complete(f));return list(items,{needs_review:items.filter(f=>f.needs_review).length});}
+ if(path==='/api/assets')return list(scoped(areaItems(assets,url),url));
+ if(path==='/api/findings')return list(scoped(areaItems(rows,url),url).filter(f=>(!url.searchParams.get('vendor')||f.vendor===url.searchParams.get('vendor'))&&(!url.searchParams.get('advisory_id')||f.vendor_advisory_id===url.searchParams.get('advisory_id'))));
+ if(path==='/api/server-updates')return groupedServerUpdates(url);
+ if(path==='/api/my-work'){const items=areaItems(rows,url).filter(f=>f.assignee?.is_me&&!complete(f));return list(items,{needs_review:items.filter(f=>f.needs_review).length});}
  if(path==='/api/device-models'||path==='/api/model-catalogue')return list(models,{can_edit:false});
+ const modelPath=/^\/api\/model-catalogue\/([^/]+)\/devices$/.exec(path);
+ if(modelPath&&method==='GET'){const name=decodeURIComponent(modelPath[1]),model=models.find(m=>m.id===name);return model?list(networkAssets.filter(a=>a.model===name),{model}):{error:{code:'DEMO_INVALID_SELECTION'}};}
  if(path==='/api/fortios-releases')return list(releases.filter(r=>r.product==='FortiOS'));
  if(path==='/api/product-releases')return list(releases.filter(r=>r.product!=='FortiOS'));
- if(path.startsWith('/api/advisories/')&&path.includes('/revisions/')){const a=advisories.find(a=>path.includes('/'+a.advisory_id+'/'));return a?{...a,advisory_facts:{impacts:[a.product==='fortios'?'Fictional example: an unauthenticated attacker could execute code in the demo scenario.':'Fictional example: an authenticated user could gain additional privileges.']},source_format:a.vendor==='fortinet'?'csaf':'cisco',entries:[],vendor_summary:a.vendor_summary,advisory_description:{text:a.vendor_summary}}:{};}
+ if(path.startsWith('/api/advisories/')&&path.includes('/revisions/')){const a=advisories.find(a=>path.includes('/'+a.advisory_id+'/'));return a?{...a,advisory_facts:{impacts:[a.title.includes('remote code execution')?'Fictional example: an unauthenticated attacker could execute code in the demo scenario.':a.title.includes('authentication bypass')?'Fictional example: an authentication check could be bypassed.':a.title.includes('denial of service')?'Fictional example: the service could become unavailable.':'Fictional example: an authenticated user could gain additional privileges.']},source_format:a.vendor==='fortinet'?'csaf':a.vendor==='microsoft'?'cvrf':'cisco',entries:[],vendor_summary:a.vendor_summary,advisory_description:{text:a.vendor_summary}}:{};}
  const f=rows.find(f=>path.startsWith('/api/findings/'+findingKey(f)+'/')&&f.tenant_id===url.searchParams.get('workspace_id'));
  if(f&&path.endsWith('/assignment')){
   if(method==='GET')return assignment(f);

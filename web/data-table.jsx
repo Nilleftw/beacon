@@ -50,6 +50,15 @@ export function RowDetailPanel({children,className=''}){
  return <div className={['row-detail-panel',className].filter(Boolean).join(' ')}>{children}</div>;
 }
 
+// Keep remediation prominent in all expanded finding and update rows.
+export function FindingNextStep({children,fix}){
+ return <Stack as="section" className="finding-next-step" gap={3} aria-label="Next step">
+  <h4>Next step</h4>
+  {fix&&<div className="finding-primary-fix">{fix}</div>}
+  <p>{children}</p>
+ </Stack>;
+}
+
 export function RowDetailHeading({label,value,tone}){
  return <div className="row-detail-heading">
   <h3>{label}</h3>

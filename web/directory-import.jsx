@@ -3,6 +3,7 @@ import {Accordion,AccordionItem,Button,Checkbox,ComboBox,FormGroup,InlineNotific
 import {ColumnAlignedDetails,RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
 import {firmwareLabel,isFortios,versionsForProduct} from './firmware-releases.mjs';
 import {FirmwarePicker} from './firmware-picker.jsx';
+import {releaseProduct} from './parity.jsx';
 
 const destinations={CUSTOMER_REFERENCE_REQUIRED:'Add a Customer ID or customer CMDB ID in the file.',
  CUSTOMER_NAME_REQUIRED:'Add the customer name in the source file, or link this reference to an existing customer.',
@@ -23,10 +24,11 @@ const destinations={CUSTOMER_REFERENCE_REQUIRED:'Add a Customer ID or customer C
 const fields=['hostname','vendor','product','version'];
 const labels={customer_code:'Customer ID',customer_name:'Customer name',site_name:'Site name',hostname:'Hostname',
  vendor:'Vendor',product:'Software family',version:'Installed version',platform:'Platform',edition:'Edition',
- model:'Model',external_id:'External ID',site_code:'Site ID',customer_cmdb_id:'Customer CMDB ID'};
+ model:'Model',external_id:'External ID',site_code:'Site ID',customer_cmdb_id:'Customer CMDB ID',observed_at:'Observed at'};
 const required=['hostname','vendor','product'];
-const optional=['version','platform','edition','model','external_id','site_code'];
-const fieldLabel=key=>labels[key]+(optional.includes(key)?' (optional)':'');
+const optional=['version','platform','edition','model','external_id','site_code','observed_at'];
+const serverRequired=['platform','edition','external_id','observed_at'];
+const fieldLabel=(key,row)=>labels[key]+(optional.includes(key)&&!(row?.vendor?.toLowerCase()==='microsoft'&&serverRequired.includes(key))?' (optional)':'');
 const deviceErrors={hostname:'Use letters, numbers, periods, hyphens or underscores. Each part must start and end with a letter or number.',vendor:'Enter a supported vendor, such as Cisco or Fortinet.',
  product:'Enter a supported software family for this vendor.',version:'Enter a valid installed version or leave it blank for Unknown.'};
 const editValue=(row,key)=>key==='version'&&row[key]==='UNKNOWN'?'':row[key]??'';
@@ -57,6 +59,7 @@ function valueFor(row,key){
  const value=key==='site_name'?row.site:row[key];
  if(row.issue==='INVALID_COLUMN_COUNT')return '—';
  if(key==='version'&&(!value||value==='UNKNOWN'))return 'Unknown';
+ if(key==='product'&&row.vendor?.toLowerCase()==='microsoft'&&value&&releaseProduct(value)!==value)return releaseProduct(value)+' ('+value+')';
  if(key==='version'&&isFortios(row.vendor,row.product))return firmwareLabel(row.vendor,row.product,value,row.model);
  if(value?.trim())return value;
  if(required.includes(key)||key==='site_name'||(key==='customer_code'&&!row.customer_cmdb_id)||
@@ -65,7 +68,7 @@ function valueFor(row,key){
 }
 function Facts({row,keys}){
  return <dl className="record-facts">{keys.map(key=><div key={key}>
-  <dt>{fieldLabel(key)}</dt><dd>{valueFor(row,key)}</dd>
+  <dt>{fieldLabel(key,row)}</dt><dd>{valueFor(row,key)}</dd>
  </div>)}</dl>;
 }
 const itemLabel=item=>item?(item.code?item.code+' ('+item.name+')':item.name):'';

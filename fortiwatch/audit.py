@@ -12,21 +12,77 @@ from fortiwatch.db import Asset, AuditEvent, DeviceModel, NotificationOutbox, Si
 from fortiwatch.inventory import TrustedPrincipal, authorize
 
 AUDIT_ACTIONS = {
-    "ENTRA_SETUP_DRAFT_SUBMITTED", "ENTRA_SETUP_TEST_VERIFIED",
-    "ENTRA_SETUP_ACTIVATION_REQUESTED", "ENTRA_SETUP_DEACTIVATION_REQUESTED",
-    "ACCOUNT_CREATED", "ACCOUNT_EDITED", "ACCOUNT_BLOCKED", "ACCOUNT_UNBLOCKED", "ACCOUNT_REMOVED",
-    "ACCOUNT_PASSWORD_RESET", "ACCOUNT_PASSWORD_CHANGED",
-    "ACCOUNT_RECOVERY_EMAIL_VERIFIED", "ACCOUNT_PASSWORD_RECOVERED", "ACCOUNT_RECOVERY_REQUESTED",
-    "ACCOUNT_ROLES_CHANGED", "ACCOUNT_TEAM_CHANGED", "ACCOUNT_ROLE_CREATED", "DEVICE_MODEL_ADDED", "DEVICE_MODEL_RENAMED",
-    "DEVICE_MODEL_REPLACED", "DEVICE_MODEL_REMOVED", "DEVICE_MODEL_CORRECTED",
-    "CUSTOMER_CREATED", "CUSTOMER_RENAMED", "CUSTOMER_RETIRED", "CUSTOMER_RESTORED", "CUSTOMER_REMOVED",
-    "SITE_DECOMMISSIONED", "SITE_DELETED",
-    "SITE_REMOVED", "SITE_ID_CHANGED", "ASSET_REMOVED",
-    "SITE_RENAMED", "SITE_RETIRED", "SITE_RESTORED",
-    "ASSET_IDENTITY_CHANGED", "ASSET_RETIRED", "ASSET_RESTORED",
-    "SITE_CREATED", "ASSET_CREATED", "WORKFLOW_CHANGED", "LOGIN_SUCCEEDED",
-    "LOGOUT_SUCCEEDED", "FINDINGS_EXPORTED", "NOTIFICATION_DELIVERED", "NOTIFICATION_FAILED",
-    "ASSET_VERSION_CHANGED", "ASSET_SOFTWARE_CORRECTED", "ASSET_TEAM_CHANGED", "ASSET_CUSTOMER_CHANGED",
+    "ENTRA_GRAPH_DRAFT_SAVED",
+    "ENTRA_GRAPH_TEST_REQUESTED",
+    "ENTRA_GRAPH_ENABLED",
+    "ENTRA_GRAPH_DISABLED",
+    "ENTRA_MAIL_APPROVED",
+    "ENTRA_MAIL_REVOKED",
+    "BACKUP_REQUESTED",
+    "BACKUP_START_REQUESTED",
+    "BACKUP_DOWNLOAD_REQUESTED",
+    "BACKUP_CANCEL_REQUESTED",
+    "ACCOUNT_API_ACCESS_CHANGED",
+    "NOTIFICATION_SETTINGS_CHANGED",
+    "NOTIFICATION_CONTACT_CREATED",
+    "NOTIFICATION_CONTACT_CHANGED",
+    "NOTIFICATION_CONTACT_REMOVED",
+    "NOTIFICATION_CONTACT_VERIFY_REQUESTED",
+    "NOTIFICATION_CONTACT_VERIFIED",
+    "NOTIFICATION_CONTACT_UNSUBSCRIBED",
+    "ACCOUNT_INVITATION_REQUESTED",
+    "ACCOUNT_INVITATION_CANCELLED",
+    "ACCOUNT_INVITATION_REDEEMED",
+    "ENTRA_SETUP_DRAFT_SUBMITTED",
+    "ENTRA_SETUP_TEST_VERIFIED",
+    "ENTRA_SETUP_ACTIVATION_REQUESTED",
+    "ENTRA_SETUP_DEACTIVATION_REQUESTED",
+    "ACCOUNT_CREATED",
+    "ACCOUNT_EDITED",
+    "ACCOUNT_BLOCKED",
+    "ACCOUNT_UNBLOCKED",
+    "ACCOUNT_REMOVED",
+    "ACCOUNT_PASSWORD_RESET",
+    "ACCOUNT_PASSWORD_CHANGED",
+    "ACCOUNT_RECOVERY_EMAIL_VERIFIED",
+    "ACCOUNT_PASSWORD_RECOVERED",
+    "ACCOUNT_RECOVERY_REQUESTED",
+    "ACCOUNT_ROLES_CHANGED",
+    "ACCOUNT_TEAM_CHANGED",
+    "ACCOUNT_ROLE_CREATED",
+    "DEVICE_MODEL_ADDED",
+    "DEVICE_MODEL_RENAMED",
+    "DEVICE_MODEL_REPLACED",
+    "DEVICE_MODEL_REMOVED",
+    "DEVICE_MODEL_CORRECTED",
+    "CUSTOMER_CREATED",
+    "CUSTOMER_RENAMED",
+    "CUSTOMER_RETIRED",
+    "CUSTOMER_RESTORED",
+    "CUSTOMER_REMOVED",
+    "SITE_DECOMMISSIONED",
+    "SITE_DELETED",
+    "SITE_REMOVED",
+    "SITE_ID_CHANGED",
+    "ASSET_REMOVED",
+    "SITE_RENAMED",
+    "SITE_RETIRED",
+    "SITE_RESTORED",
+    "ASSET_IDENTITY_CHANGED",
+    "ASSET_RETIRED",
+    "ASSET_RESTORED",
+    "SITE_CREATED",
+    "ASSET_CREATED",
+    "WORKFLOW_CHANGED",
+    "LOGIN_SUCCEEDED",
+    "LOGOUT_SUCCEEDED",
+    "FINDINGS_EXPORTED",
+    "NOTIFICATION_DELIVERED",
+    "NOTIFICATION_FAILED",
+    "ASSET_VERSION_CHANGED",
+    "ASSET_SOFTWARE_CORRECTED",
+    "ASSET_TEAM_CHANGED",
+    "ASSET_CUSTOMER_CHANGED",
 }
 
 
@@ -57,7 +113,11 @@ def list_audit(
     with engine.begin() as connection:
         scope = authorize(connection, principal, tenant_id)
         if scope.role == "viewer":
-            raise PermissionError("audit requires an analyst grant")
+            from fortiwatch.feature_permissions import account_features
+            access = (account_features(connection, principal.id)
+                      if principal.feature_permissions is not None else None)
+            if access is None or "audit_read" not in access.permissions:
+                raise PermissionError("audit requires an analyst or delegated audit grant")
         query = select(
             AuditEvent.id, AuditEvent.actor_id, AuditEvent.action,
             AuditEvent.object_id, AuditEvent.created_at,
@@ -132,6 +192,13 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
         elif action.startswith("WORKFLOW_"):
             row.update(record_type="Device finding",
                        **{k: v for k, v in workflow_details.get(object_id, {}).items() if k != "id"})
+        elif action == "NOTIFICATION_SETTINGS_CHANGED":
+            row.update(record_type="Customer notifications",
+                       record_label=customer if object_id == tenant_id else None)
+        elif action.startswith("NOTIFICATION_CONTACT_"):
+            row.update(record_type="External notification contact")
+            if action in {"NOTIFICATION_CONTACT_VERIFIED", "NOTIFICATION_CONTACT_UNSUBSCRIBED"}:
+                row["actor_label"] = "External contact"
         elif action.startswith("NOTIFICATION_"):
             row.update(record_type="Notification",
                        **{k: v for k, v in delivery_details.get(object_id, {}).items() if k != "id"})

@@ -15,6 +15,14 @@ _FORTINET_LABELS = {
     **INSTALLED_PRODUCT_ALIASES,
 }
 _CISCO_LABELS = {
+    "cisco aireos": "aireos",
+    "cisco wlc aireos": "aireos",
+    "cisco wireless lan controller (wlc)": "aireos",
+    "cisco wireless lan controller (wlc) aireos software": "aireos",
+    "cisco ise": "ise",
+    "cisco identity services engine": "ise",
+    "cisco identity services engine software": "ise",
+    "identity services engine": "ise",
     IOS_XE_FAMILY.translate(_ASCII_FOLD): "ios_xe",
     "cisco ios xe": "ios_xe",
     "ios xe": "ios_xe",

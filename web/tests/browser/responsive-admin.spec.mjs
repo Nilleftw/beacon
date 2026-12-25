@@ -47,7 +47,7 @@ for(const width of [1512,1065,390,320])test('CSV preview and local accounts fit 
  await expect(button('Actions for synthetic.operator.0')).toHaveCount(0);
  const createAccount=button('Create account'),createRole=button('Create role');
  await expect(createAccount).toHaveClass(/cds--btn--primary/);
- await expect(createRole).toHaveClass(/cds--btn--ghost/);
+ await expect(createRole).toHaveClass(/cds--btn--secondary/);
  await expect(createAccount.locator('svg')).toHaveCount(1);
  await expect(createRole.locator('svg')).toHaveCount(1);
  expect(await createAccount.locator('svg').innerHTML()).toBe(await createRole.locator('svg').innerHTML());

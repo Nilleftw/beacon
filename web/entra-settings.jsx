@@ -1,11 +1,88 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Modal,PasswordInput,Stack,Tag,TextInput,Tile} from '@carbon/react';
+import {Button,Column,Dropdown,Form,Grid,InlineLoading,InlineNotification,Modal,PasswordInput,Stack,Tag,TextInput,Tile} from '@carbon/react';
 import {Copy,Launch} from '@carbon/react/icons';
 import {api} from './live-api.mjs';
 
 const path='/api/settings/entra';
 const initialFields=config=>({tenant_id:config?.tenant_id??'',client_id:config?.client_id??'',client_secret:''});
 const idPattern='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+function GraphAuthorization(){
+ const endpoint=path+'/advisory-sync';
+ const [state,setState]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [client,setClient]=useState(''),[secret,setSecret]=useState(''),[person,setPerson]=useState(null);
+ const [editing,setEditing]=useState(false),[confirm,setConfirm]=useState(false);
+ const pending=useRef(false);
+ useEffect(()=>{
+  let stopped=false;
+  async function load(){
+   try{
+    const next=await api(endpoint);
+    if(!stopped){setState(next);setClient(next.draft?.client_id??'');setEditing(!next.draft);}
+   }catch{if(!stopped)setError('Could not load notification authorization settings.');}
+  }
+  void load();return()=>{stopped=true;};
+ },[]);
+ useEffect(()=>{
+  if(state?.test!=='PENDING')return;
+  let stopped=false;
+  const timer=setInterval(async()=>{
+   try{const next=await api(endpoint);if(!stopped)setState(next);}catch{if(!stopped)setError('Could not check the Microsoft Graph test result.');}
+  },2000);
+  return()=>{stopped=true;clearInterval(timer);};
+ },[state?.test]);
+ async function mutate(operation,payload){
+  if(pending.current)return;
+  pending.current=true;setBusy(true);setError('');
+  try{
+   const next=await api(endpoint+(operation==='save'?'':'/'+operation),{method:operation==='save'?'PUT':'POST',json:payload});
+   setState(next);setSecret('');setEditing(false);setConfirm(false);
+  }catch{setSecret('');setError(operation==='save'?'Could not save this Graph configuration. Use a separate application and its secret Value.':
+   operation==='test'?'Could not start the test. Select a user who has signed in to Beacon.':
+   'Could not change notification authorization. Check the current configuration and test.');}
+  finally{pending.current=false;setBusy(false);}
+ }
+ function save(event){event.preventDefault();void mutate('save',{client_id:client.trim(),client_secret:secret,revision:state.draft?.revision??null});}
+ const ready=state?.test==='ALLOWED'&&state.test_fresh&&state.worker_ready;
+ if(!state)return error?<InlineNotification kind="error" title={error} lowContrast hideCloseButton/>:<InlineLoading description="Loading notification authorization…"/>;
+ return <Tile className="entra-graph-settings" role="region" aria-label="Microsoft advisory notification authorization"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
+  <h2>Advisory notification authorization</h2>
+  <div role="status"><Tag type={state.enabled?'green':'gray'}>{state.enabled?'On':'Off'}</Tag></div>
+  <p className="settings-section-description">Enable automatic access checks for Microsoft accounts that opt in to advisory notifications. This requires a separate Microsoft Entra application with read-only Microsoft Graph application permissions.</p>
+  {!state.available?<InlineNotification kind="info" lowContrast title="Notification authorization is unavailable in this deployment." hideCloseButton/>:<>
+   <p className="settings-section-description">Grant admin consent for Application.Read.All and User.Read.All on the separate app registration. Assign Beacon app roles directly to users; group-only assignments are not supported. Local sign-in and local notifications are unaffected.</p>
+   <a className="cds--link" href="https://github.com/Nilleftw/beacon/blob/main/docs/vulnerability-notifications.md" target="_blank" rel="noopener noreferrer">Configuration guide <Launch size={16}/></a>
+   {error&&<InlineNotification kind="error" lowContrast title={error} hideCloseButton/>}
+   {editing?<Form onSubmit={save}><Stack gap={4}>
+    {state.enabled&&<InlineNotification kind="warning" title="Saving changes pauses Microsoft notifications and clears existing enrollments." lowContrast hideCloseButton/>}
+    <TextInput id="entra-graph-client" labelText="Graph application (client) ID" required pattern={idPattern} maxLength={36} value={client} onChange={event=>setClient(event.target.value)} disabled={busy}/>
+    <PasswordInput id="entra-graph-secret" labelText="Graph client secret" autoComplete="new-password" value={secret} onChange={event=>setSecret(event.target.value)} required={client!==state.draft?.client_id} maxLength={4096} disabled={busy}
+     helperText={client===state.draft?.client_id?'Leave blank to retain the saved value.':'Enter the secret Value, not its Secret ID. Beacon does not display saved secrets.'}/>
+    <div className="entra-draft-actions"><Button type="submit" size="md" disabled={busy}>Save draft</Button><Button size="md" kind="secondary" disabled>Test Graph access</Button>{state.draft&&<Button kind="ghost" size="md" disabled={busy} onClick={()=>{setEditing(false);setSecret('');setClient(state.draft.client_id);}}>Cancel</Button>}</div>
+   </Stack></Form>:<>
+    <TextInput id="entra-graph-saved-id" labelText="Graph application (client) ID" readOnly value={state.draft?.client_id??''}/>
+    {!state.matching&&<InlineNotification kind="warning" lowContrast title="Save and test this configuration again because Microsoft sign-in or the installation changed." hideCloseButton/>}
+    {!state.enabled&&state.matching&&<Stack gap={3}>
+     <Dropdown id="entra-graph-test-person" titleText="Test Microsoft account" label="Select an account" items={state.candidates??[]} selectedItem={person}
+      itemToString={item=>item?item.name+(item.handle&&item.handle!==item.name?' ('+item.handle+')':''):''} onChange={({selectedItem})=>setPerson(selectedItem)} disabled={busy||state.test==='PENDING'}/>
+     {!state.candidates?.length&&<p>Sign in once with an authorized Microsoft account, then return here.</p>}
+     {state.test==='PENDING'&&<InlineLoading description="Checking Microsoft Graph access…"/>}
+     {state.test==='ALLOWED'&&<InlineNotification kind="success" lowContrast title="Graph access test passed." subtitle="The selected account has a supported direct role and is enabled." hideCloseButton/>}
+     {['DENIED','UNAVAILABLE'].includes(state.test)&&<InlineNotification kind="error" lowContrast title="Graph access test did not pass." subtitle="Check the permissions, admin consent and direct role for the selected account." hideCloseButton/>}
+     <div className="entra-draft-actions"><Button size="md" kind="secondary" disabled={!person||busy||state.test==='PENDING'} onClick={()=>mutate('test',{revision:state.draft.revision,person:person.id})}>Test Graph access</Button>
+      <Button size="md" disabled={!ready||busy} onClick={()=>mutate('enable',{revision:state.draft.revision})}>Enable notifications</Button></div>
+    </Stack>}
+    {state.enabled&&<p className="settings-section-description">Microsoft subscribers are checked automatically before mail is sent. If authorization cannot be confirmed, no message is sent.</p>}
+    <div className="entra-draft-actions"><Button size="md" kind="ghost" disabled={busy} onClick={()=>setEditing(true)}>Edit draft</Button>
+     {state.enabled&&<Button size="md" kind="danger--ghost" disabled={busy} onClick={()=>setConfirm(true)}>Disable authorization</Button>}</div>
+   </>}
+  </>}
+ </Stack></Column></Grid>
+ {confirm&&<Modal open danger modalHeading="Disable Microsoft notification authorization?" primaryButtonText="Disable authorization" secondaryButtonText="Cancel" onRequestClose={()=>setConfirm(false)} onRequestSubmit={()=>mutate('disable',{revision:state.draft.revision})}>
+  <p>Microsoft subscriptions and pending notifications are stopped. Local notifications are unaffected. Subscribers will need to enroll again after authorization is enabled.</p>
+ </Modal>}
+ </Tile>;
+}
 
 function EntraConfiguration(){
  const [state,setState]=useState(null),[loadError,setLoadError]=useState(false),[busy,setBusy]=useState('');
@@ -118,13 +195,15 @@ function EntraConfiguration(){
  const draft=state?.draft;
  const pendingDraft=draft&&draft.revision!==state?.active_config?.revision;
  const preserveSecret=[draft,state?.active_config].some(config=>config?.tenant_id===fields.tenant_id.trim()&&config?.client_id===fields.client_id.trim());
- return <Tile role="region" aria-label="Microsoft Entra ID"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={5}>
+ return <Stack gap={5}><Tile role="region" aria-label="Microsoft Entra ID"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={5}>
   <h2 tabIndex={-1} ref={heading}>Microsoft Entra ID</h2>
   {!state&&!loadError?<InlineLoading description="Loading single sign-on settings…"/>:loadError?
    <InlineNotification kind="error" lowContrast title="Single sign-on settings are unavailable." hideCloseButton/>:<>
    <div role="status"><Tag type={state.active?'green':'gray'}>{state.active?'On':'Off'}</Tag></div>
-   <p>Enable Microsoft sign-in without turning off local sign-in. Saving a draft does not change the active sign-in settings.</p>
-   {!state.managed&&<p>Assign a Microsoft Entra application role to each user before testing: Beacon.Viewer, Beacon.Technician or Beacon.Operator.</p>}
+   <p className="settings-section-description">Enable Microsoft sign-in without turning off local sign-in. Saving a draft does not change the active sign-in settings.</p>
+   {!state.managed&&<p className="settings-section-description">Assign a Microsoft Entra application role to each user before testing: Beacon.Viewer, Beacon.Technician or Beacon.Operator.</p>}
+
+
    {state.managed&&<p>Microsoft sign-in is configured on the Beacon server and cannot be changed here.</p>}
    {!state.available&&!state.managed&&<InlineNotification kind="info" lowContrast title="Setup is unavailable."
     subtitle="Set Beacon’s external HTTPS address and allow single sign-on setup on the server first." hideCloseButton/>}
@@ -175,7 +254,7 @@ function EntraConfiguration(){
   <p>Existing Microsoft sessions will end. Users can still sign in locally.</p>
   {notice?.kind==='error'&&<InlineNotification lowContrast hideCloseButton {...notice}/>}
  </Modal>}
- </Tile>;
+ </Tile>{state?.active&&!state?.managed&&<GraphAuthorization/>}</Stack>;
 }
 
 export function EntraSettings({Page,operator}){

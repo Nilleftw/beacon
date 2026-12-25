@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from fortiwatch.db import Advisory, Asset, EvaluationJob, Finding
 from fortiwatch.findings import _assessment_fingerprint
 from fortiwatch.inventory import TrustedPrincipal, authorize
+from fortiwatch.msrc import evidence_context
 from fortiwatch.product_scope import eligible_product, latest_for_advisory
 from fortiwatch.software_identity import inventory_vendor, inventory_vendor_sql
 
@@ -89,7 +90,9 @@ def reconcile_tenant_page(
             statement = statement.where(tuple_(Asset.id, Advisory.vendor_advisory_id) > after)
         rows = connection.execute(statement.order_by(Asset.id, Advisory.vendor_advisory_id)
                                   .limit(RECONCILIATION_PAGE_SIZE + 1)).mappings().all()
-        queued = 0
+        pending = []
+        windows = evidence_context(connection, any(str(row["vendor"]).lower() == "microsoft" for row in rows),
+                                   freshness=False)
         for row in rows[:RECONCILIATION_PAGE_SIZE]:
             if row["revision_sha256"] is None:
                 continue
@@ -99,22 +102,24 @@ def reconcile_tenant_page(
                     dict(row),
                     row["vendor_advisory_id"],
                     row["revision_sha256"],
-                    reason=row["reason"],
+                    reason=row["reason"], windows=windows,
                 )
                 == row["evaluated_fingerprint"]
             ):
                 continue
-            inserted = connection.execute(insert(EvaluationJob).values(
+            pending.append(dict(
                 tenant_id=scope.tenant_id, id=uuid4(), asset_id=row["asset_id"],
                 vendor=inventory_vendor(row["vendor"]), vendor_advisory_id=row["vendor_advisory_id"],
                 status="PENDING", attempts=0,
-            ).on_conflict_do_update(
+            ))
+        queued = 0
+        if pending:
+            queued = len(connection.execute(insert(EvaluationJob).values(pending).on_conflict_do_update(
                 constraint="uq_evaluation_job_identity",
                 set_={"status": "PENDING", "attempts": 0, "lease_until": None,
                       "next_attempt_at": datetime.now(UTC), "last_error_type": None},
                 where=EvaluationJob.status.in_(("DONE", "FAILED")),
-            ).returning(EvaluationJob.id)).scalar_one_or_none()
-            queued += inserted is not None
+            ).returning(EvaluationJob.id)).all())
         if len(rows) <= RECONCILIATION_PAGE_SIZE:
             return queued, None
         last = rows[RECONCILIATION_PAGE_SIZE - 1]

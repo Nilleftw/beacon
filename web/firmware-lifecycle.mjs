@@ -5,6 +5,7 @@ const ciscoSource='https://www.cisco.com/c/en/us/products/collateral/ios-nx-os-s
 const cisco={
  '16.6':['2024-07-31','2021-07-31','https://www.cisco.com/c/en/us/products/collateral/routers/asr-1000-series-aggregation-services-routers/eos-eol-notice-c51-741918.html'],
  '17.3':['2027-03-31','2023-09-30',ciscoSource+'17-3-x-eol.html'],
+ '17.9':['2027-03-31','2026-09-30',ciscoSource+'17-9-x-eol.html'],
  '17.12':['2028-03-31','2027-09-30',ciscoSource+'17-12-x-eol.html'],
  '17.15':['2029-03-31','2028-09-30',ciscoSource+'17-15-x-eol.html'],
  '17.18':['2030-03-30','2029-09-30',ciscoSource+'17-18-x-eol.html'],
@@ -12,6 +13,12 @@ const cisco={
 // Cisco EOL14837, Table 1: Last Date of Support (App SW).
 const ciscoAsa={
  '9.12':['2026-02-28','https://www.cisco.com/c/en/us/products/collateral/security/asa-firepower-services/adaptive-security-appliance-9-12x-eol.html'],
+};
+const iseSource='https://www.cisco.com/c/en/us/products/collateral/security/identity-services-engine/identity-service-engine-software-';
+const iseBranches={
+ '3.1':['2027-11-30','2026-11-03',iseSource+'3-1-3-2.html'],
+ '3.2':['2027-11-30','2026-11-03',iseSource+'3-1-3-2.html'],
+ '3.3':['2028-08-31','2027-08-12',iseSource+'3-3.pdf'],
 };
 const fortios72={
  extended_support:'2028-03-31',
@@ -28,6 +35,10 @@ export function firmwareLifecycle(release, today=new Date().toISOString().slice(
  // Do not infer access-point image lifecycle from the controller / IOS XE train.
  if(vendor==='Cisco'&&product==='Cisco IOS XE'&&Object.hasOwn(cisco,branch)){
   const [end,security,source]=cisco[branch];
+  return mark(end,source,{security_support:security,security_support_ended:security<today});
+ }
+ if(vendor==='Cisco'&&product==='Cisco ISE'&&Object.hasOwn(iseBranches,branch)){
+  const [end,security,source]=iseBranches[branch];
   return mark(end,source,{security_support:security,security_support_ended:security<today});
  }
  if(vendor==='Cisco'&&product==='Cisco ASA'&&Object.hasOwn(ciscoAsa,branch)){
