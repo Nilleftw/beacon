@@ -943,11 +943,18 @@ async function run() {
     await expect(teamProgress).toHaveCount(0);
     const readingCopy=overview.locator('.advisory-identities');
     const pageTitle=page.getByRole('heading',{level:1});
-    assert.ok(Math.abs((await pageTitle.boundingBox()).x-(await readingCopy.boundingBox()).x)<=1);
+    // Team changes can briefly replace the advisory overview while its data
+    // is reloaded. Check the actual rendered geometry, retrying that transient.
+    await expect.poll(async()=>{
+      const [title,copy]=await Promise.all([pageTitle.boundingBox(),readingCopy.boundingBox()]);
+      return title!==null&&copy!==null&&Math.abs(title.x-copy.x)<=1;
+    },{message:'Advisory title and metadata must align'}).toBe(true);
     for(const width of [320,390,671,672,1055,1056,1312,1440,1512,1584]){
       await page.setViewportSize({width,height:982});
-      const box=await readingCopy.boundingBox();
-      assert.ok(box.x>=0&&box.x+box.width<=width,'Advisory metadata stays in view at '+width);
+      await expect.poll(async()=>{
+        const box=await readingCopy.boundingBox();
+        return box!==null&&box.x>=0&&box.x+box.width<=width;
+      },{message:'Advisory metadata stays in view at '+width}).toBe(true);
     }
     await page.setViewportSize({width:1512,height:982});
 

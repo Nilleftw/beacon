@@ -71,6 +71,11 @@ for(const width of [1512,1065,390,320])test('firmware support and source at '+wi
  await searchbox.fill('');
  await expect(table.locator('tbody>tr')).toHaveCount(1);
  await page.getByRole('navigation',{name:'Firmware catalog hierarchy'}).getByRole('link',{name:'All vendors',exact:true}).click();
+ // A one-row branch and a one-row vendor directory are both possible. Wait
+ // for the navigation to finish before typing a new search.
+ await expect(page).toHaveURL(/#\/assets\/firmware$/);
+ await expect(table.getByRole('columnheader',{name:'Vendor',exact:true})).toBeVisible();
+ await expect(table.getByRole('link',{name:'Browse Fortinet products',exact:true})).toBeVisible();
  await expect(table.locator('tbody>tr')).toHaveCount(1);
  await expect(table).not.toContainText('Cisco');
  await searchbox.fill('2933');
