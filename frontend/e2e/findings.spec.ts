@@ -714,7 +714,7 @@ test("renders branded workspace navigation and keyboard-accessible theme control
     await expect.poll(() => logo.evaluate((image: HTMLImageElement) => new URL(image.currentSrc).pathname))
       .toBe(asset);
     const dimensions = await logo.evaluate((image: HTMLImageElement) => ([image.naturalWidth, image.naturalHeight]));
-    expect(dimensions).toEqual([compact ? 64 : 300, 64]);
+    expect(dimensions).toEqual([compact ? 64 : 290, 64]);
     await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", `/brand/beacon-mark-on-${theme}.svg`);
     await expect(page).toHaveTitle("Beacon — Findings");
   }
