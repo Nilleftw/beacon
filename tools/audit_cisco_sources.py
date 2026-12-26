@@ -10,13 +10,13 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 
-from fortiwatch.cisco_firewall import REVIEWED_FIREWALL_REVISIONS, firewall_relationships
-from fortiwatch.cisco_ios import (
+from beacon.cisco_firewall import REVIEWED_FIREWALL_REVISIONS, firewall_relationships
+from beacon.cisco_ios import (
     REVIEWED_IOS_MODEL_SCOPES,
     REVIEWED_IOS_REVISIONS,
     REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS,
 )
-from fortiwatch.cisco_source import (
+from beacon.cisco_source import (
     MAX_DOCUMENT_BYTES,
     MAX_ITEMS,
     Fetcher,

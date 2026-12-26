@@ -8,7 +8,7 @@ import httpx
 import pytest
 import yaml
 
-from fortiwatch.cisco_first_fixed import Scope, cached
+from beacon.cisco_first_fixed import Scope, cached
 from tools import compose_checker as worker
 
 SCOPE = Scope("asa", "Cisco Firepower 1000 Series", "9.18.4.24", "cisco-sa-synthetic", "a" * 64)
@@ -93,7 +93,7 @@ def test_checkpoint_and_status(monkeypatch, tmp_path):
     assert worker.cycle() == "disabled" and not calls
     assert worker._cycle() == ("disabled", True)
     worker.save("status", {"state": "disabled", "configured": True, "at": now})
-    from fortiwatch.cisco_checker_control import set_enabled
+    from beacon.cisco_checker_control import set_enabled
     assert set_enabled(control, True, now)["enabled"]
     assert worker.cycle() == "active"
     assert calls == ["POST"] + ["GET"] * 8 and sleeps == [1] * 7

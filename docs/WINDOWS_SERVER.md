@@ -132,7 +132,7 @@ For example, when MSRC lists **Role: DNS Server** as Known Affected:
 - **Not affected** without a fix requires explicit MSRC Known Not Affected
   status for the exact product without contradictory fix evidence.
 
-The exact tags in `fortiwatch/windows_components.py` permit OS coverage only.
+The exact tags in `beacon/windows_components.py` permit OS coverage only.
 A tag alone cannot prove coverage. New tags require review of servicing scope.
 Unrecognized or multiple tags, conflicting conventional updates, mismatched
 KBs, ambiguous months and unsupported tracks remain unresolved. Check separate

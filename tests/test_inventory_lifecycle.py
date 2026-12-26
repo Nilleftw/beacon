@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.inventory_lifecycle import InventoryAction, InventoryState, inventory_action_error
+from beacon.inventory_lifecycle import InventoryAction, InventoryState, inventory_action_error
 
 
 @pytest.mark.parametrize(("action", "state", "role", "expected"), [
@@ -30,9 +30,9 @@ def test_site_retirement_uses_grants_and_preserves_audit() -> None:
 
     from sqlalchemy import create_engine, insert, select, text
 
-    from fortiwatch.db import AuditEvent, PrincipalGrant, Site, Tenant
-    from fortiwatch.inventory import AssetConflict, TrustedPrincipal, change_site, list_sites
-    from fortiwatch.msp_overview import msp_overview
+    from beacon.db import AuditEvent, PrincipalGrant, Site, Tenant
+    from beacon.inventory import AssetConflict, TrustedPrincipal, change_site, list_sites
+    from beacon.msp_overview import msp_overview
 
     admin_url = os.environ.get("FORTIWATCH_DATABASE_URL")
     app_url = os.environ.get("FORTIWATCH_APP_DATABASE_URL")
@@ -91,8 +91,8 @@ def test_retired_inventory_removal_does_not_remove_active_or_referenced_rows() -
 
     from sqlalchemy import create_engine, insert, select, text
 
-    from fortiwatch.db import Asset, AssetObservation, AuditEvent, PrincipalGrant, Site, Tenant
-    from fortiwatch.inventory import (
+    from beacon.db import Asset, AssetObservation, AuditEvent, PrincipalGrant, Site, Tenant
+    from beacon.inventory import (
         AssetConflict,
         AssetInput,
         TrustedPrincipal,

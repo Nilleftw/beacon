@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.entra_refresh_crypto import RefreshBinding, RefreshMaterial, open_refresh, seal_refresh
+from beacon.entra_refresh_crypto import RefreshBinding, RefreshMaterial, open_refresh, seal_refresh
 
 
 def test_refresh_ciphertext_is_bound_and_tamper_evident():

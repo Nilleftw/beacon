@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text, update
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ApiSettings, create_app
-from fortiwatch.db import Asset
-from fortiwatch.inventory import AssetInput, create_asset, create_site
-from fortiwatch.jobs import process_one
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.msrc import log, store
+from beacon.api import ApiSettings, create_app
+from beacon.db import Asset
+from beacon.inventory import AssetInput, create_asset, create_site
+from beacon.jobs import process_one
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.msrc import log, store
 
 pytestmark = pytest.mark.integration
 

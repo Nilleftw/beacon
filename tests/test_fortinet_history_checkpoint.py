@@ -4,8 +4,8 @@ from urllib.error import HTTPError
 import pytest
 from sqlalchemy import create_engine
 
-from fortiwatch.fortinet_catalog import catalog_page_number, parse_catalog_page
-from fortiwatch.fortinet_history_checkpoint import sync_historical_catalog
+from beacon.fortinet_catalog import catalog_page_number, parse_catalog_page
+from beacon.fortinet_history_checkpoint import sync_historical_catalog
 
 FIRST = "FG-IR-24-120"
 SECOND = "FG-IR-21-165"
@@ -36,8 +36,8 @@ def test_catalog_checkpoint_resumes_batches_and_honors_retry_after(tmp_path, mon
     engine = create_engine("postgresql+psycopg://localhost/unused")
     calls = []
     now = [1000.0]
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.time.time", lambda: now[0])
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.time.sleep",
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.time.time", lambda: now[0])
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.time.sleep",
                         lambda seconds: now.__setitem__(0, now[0] + seconds))
 
     def fetch(url, kind):
@@ -77,7 +77,7 @@ def test_catalog_checkpoint_resumes_batches_and_honors_retry_after(tmp_path, mon
 
 def test_catalog_checkpoint_rejects_duplicate_ids_between_pages(tmp_path, monkeypatch):
     engine = create_engine("postgresql+psycopg://localhost/unused")
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
 
     def fetch(url, kind):
         assert kind == "catalog"
@@ -95,7 +95,7 @@ def test_catalog_checkpoint_rejects_duplicate_ids_between_pages(tmp_path, monkey
 
 def test_challenge_page_does_not_finish_advisory(tmp_path, monkeypatch):
     engine = create_engine("postgresql+psycopg://localhost/unused")
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
 
     def fetch(url, kind):
         if kind == "catalog":
@@ -119,8 +119,8 @@ def test_continuous_history_refresh_revisits_a_completed_catalog(tmp_path, monke
     engine = create_engine("postgresql+psycopg://localhost/unused")
     calls = []
     now = [1000.0]
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.time.time", lambda: now[0])
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.time.time", lambda: now[0])
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
 
     def fetch(url, kind):
         calls.append(kind)
@@ -148,7 +148,7 @@ def test_cutoff_scopes_checkpoint_without_deleting_old_runs(tmp_path, monkeypatc
     from datetime import date
 
     engine = create_engine("postgresql+psycopg://localhost/unused")
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
     calls = []
 
     def fetch(_url, kind):
@@ -159,7 +159,7 @@ def test_cutoff_scopes_checkpoint_without_deleting_old_runs(tmp_path, monkeypatc
         calls.append((ids, reconcile, cutoff))
         return {"items": [{"status": "OUTSIDE_HISTORY_WINDOW"}], "failures": []}
 
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.backfill_historical", backfill)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.backfill_historical", backfill)
     try:
         narrow = date(2026, 1, 1)
         wider = date(2024, 1, 1)
@@ -185,8 +185,8 @@ def test_cutoff_scopes_checkpoint_without_deleting_old_runs(tmp_path, monkeypatc
 def test_history_window_never_guesses_missing_dates(published, updated, outside):
     from datetime import date
 
-    from fortiwatch.advisory_dates import AdvisoryDates
-    from fortiwatch.fortinet_history import _before_window
+    from beacon.advisory_dates import AdvisoryDates
+    from beacon.fortinet_history import _before_window
 
     dates = AdvisoryDates(date.fromisoformat(published) if published else None,
                           date.fromisoformat(updated) if updated else None)

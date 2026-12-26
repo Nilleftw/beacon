@@ -16,9 +16,9 @@ from test_local_recovery_boundary import accounts as recovery_accounts  # noqa: 
 from test_local_recovery_http import ORIGIN_HEADER, PATH, _signal, http_setup  # noqa: F401
 from test_local_recovery_mail import _message_token, _settings, relay_module, worker  # noqa: F401
 
-from fortiwatch.account_invitations import deliver_invitation_one
-from fortiwatch.sessions import COOKIE_NAME, complete_local_login
-from fortiwatch.smtp_delivery import SMTPDeliveryError
+from beacon.account_invitations import deliver_invitation_one
+from beacon.sessions import COOKIE_NAME, complete_local_login
+from beacon.smtp_delivery import SMTPDeliveryError
 
 pytestmark = pytest.mark.integration
 
@@ -71,7 +71,7 @@ def test_invitation_http_and_mime_single_use(http_setup, worker, relay_module): 
 
             from sqlalchemy import select
 
-            from fortiwatch.inventory import global_role, managed_account_access
+            from beacon.inventory import global_role, managed_account_access
 
             assert not conn.scalar(select(managed_account_access(UUID(identifier))))
             assert conn.scalar(select(global_role(UUID(identifier)))) is None

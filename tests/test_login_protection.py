@@ -1,6 +1,6 @@
 import pytest
 
-from fortiwatch.login_protection import delay, valid_policy
+from beacon.login_protection import delay, valid_policy
 
 
 def test_progression_and_safe_bounds():

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from fortiwatch.cisco_lifecycle import above_last_train, lifecycle_for_model, parse_final_asa_trains
+from beacon.cisco_lifecycle import above_last_train, lifecycle_for_model, parse_final_asa_trains
 
 
 def test_cisco_lifecycle_known_eol_delays_new_catalogue_models_and_does_not_guess():

@@ -9,8 +9,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, delete, insert
 
-from fortiwatch.db import Asset, PrincipalGrant, Site, Tenant
-from fortiwatch.inventory import TrustedPrincipal, list_asset_page
+from beacon.db import Asset, PrincipalGrant, Site, Tenant
+from beacon.inventory import TrustedPrincipal, list_asset_page
 
 
 @pytest.mark.integration

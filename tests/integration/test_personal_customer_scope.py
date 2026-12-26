@@ -9,10 +9,10 @@ from sqlalchemy import insert, text
 from test_personal_advisories import make_account, personal_context, publish  # noqa: F401
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.db import MspGrant, Tenant
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.inventory import AssetInput, create_asset, create_site
-from fortiwatch.personal_advisories import (
+from beacon.db import MspGrant, Tenant
+from beacon.findings import evaluate_asset
+from beacon.inventory import AssetInput, create_asset, create_site
+from beacon.personal_advisories import (
     configure_subscription,
     deliver_personal_advisory_one,
     stage_personal_advisories,
@@ -134,7 +134,7 @@ def test_scope_rejects_retired_or_unknown_customer(personal_context, monkeypatch
 
 
 def test_entra_scope_requires_own_session_and_fresh_graph_proof(personal_context, monkeypatch):
-    from fortiwatch.inventory import TrustedPrincipal
+    from beacon.inventory import TrustedPrincipal
 
     owner, app, tenant, other, evaluator, _ = personal_context
     monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)

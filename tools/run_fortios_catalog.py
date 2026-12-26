@@ -9,7 +9,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from fortiwatch.fortios_sync import COOLDOWN, configured_directory, edit
+from beacon.fortios_sync import COOLDOWN, configured_directory, edit
 
 REFRESH_INTERVAL = 6 * 60 * 60
 REFRESH_TIMEOUT = 30 * 60
@@ -34,7 +34,7 @@ def run(
 
 def refresh_once() -> None:
     subprocess.run(
-        [sys.executable, "-m", "fortiwatch.fortios_releases"],
+        [sys.executable, "-m", "beacon.fortios_releases"],
         check=True,
         timeout=REFRESH_TIMEOUT,
     )
@@ -91,7 +91,7 @@ def _product_refresh(key: str, directory: Path) -> None:
 if __name__ == "__main__":
     directory = configured_directory()
     if directory is not None:
-        from fortiwatch.product_releases import PRODUCTS, directories
+        from beacon.product_releases import PRODUCTS, directories
 
         for key, product_directory in directories().items():
             product_directory.mkdir(mode=0o700, exist_ok=True)

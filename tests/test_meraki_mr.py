@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from fortiwatch.cisco_matching import cisco_finding_metadata, cisco_matched_cvss, evaluate_cisco
-from fortiwatch.matching import AssetSoftware
-from fortiwatch.meraki_mr import MR_PRODUCT_ID, mr_release
+from beacon.cisco_matching import cisco_finding_metadata, cisco_matched_cvss, evaluate_cisco
+from beacon.matching import AssetSoftware
+from beacon.meraki_mr import MR_PRODUCT_ID, mr_release
 
 ADVISORY_ID = "cisco-sa-synthetic-mr"
 
@@ -43,7 +43,7 @@ def payload():
 
 def reviewed(doc, monkeypatch):
     raw = json.dumps(doc).encode()
-    monkeypatch.setattr("fortiwatch.meraki_mr.REVIEWED_MR_REVISIONS",
+    monkeypatch.setattr("beacon.meraki_mr.REVIEWED_MR_REVISIONS",
                         {(ADVISORY_ID, hashlib.sha256(raw).hexdigest())})
     return raw
 

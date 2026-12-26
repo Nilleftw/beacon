@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.local_auth import LocalAuthSettings
+from beacon.local_auth import LocalAuthSettings
 from tools import bootstrap_cutover as cli
 from tools.bootstrap_cutover_host import HostCutoverUnavailable, Observation
 

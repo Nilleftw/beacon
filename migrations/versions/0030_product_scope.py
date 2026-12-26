@@ -4,8 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-from fortiwatch.db import AdvisoryProductScope
-from fortiwatch.product_scope import derive_fortinet_scope
+from beacon.db import AdvisoryProductScope
+from beacon.product_scope import derive_fortinet_scope
 
 revision = "0030_product_scope"
 down_revision = "0029_advisory_dates"

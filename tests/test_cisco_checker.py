@@ -7,9 +7,9 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from fortiwatch.cisco_checker import CHECKER, TOKEN, Checker, Deferred, parse_answer
-from fortiwatch.cisco_first_fixed import Scope, cached, scope_for, source_fix
-from fortiwatch.cisco_matching import cisco_finding_metadata
+from beacon.cisco_checker import CHECKER, TOKEN, Checker, Deferred, parse_answer
+from beacon.cisco_first_fixed import Scope, cached, scope_for, source_fix
+from beacon.cisco_matching import cisco_finding_metadata
 from tools.run_cisco_checker import main
 
 ID = "cisco-sa-asaftd-vpn-rce-r4rHZ4QV"
@@ -169,7 +169,7 @@ def test_no_redirect_or_retry(status):
 def test_disabled_and_cache_expiry(monkeypatch, tmp_path):
     monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     main()
-    monkeypatch.setattr("fortiwatch.cisco_first_fixed.cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("beacon.cisco_first_fixed.cache_dir", lambda: tmp_path)
     (tmp_path / S.key).write_text(json.dumps(dict(key=S.key, expires=0, version="9.16.4.103")))
     assert cached(S) == (None, False)
 
@@ -229,7 +229,7 @@ def test_branch_rule_and_exact_csaf(monkeypatch, tmp_path):
     import hashlib
     from dataclasses import replace
 
-    from fortiwatch import cisco_first_fixed as remediation
+    from beacon import cisco_first_fixed as remediation
 
     raw = (Path(__file__).parent / "fixtures/cisco/synthetic-cisco-first-fixed.json").read_bytes()
     aid = "cisco-sa-synthetic-branch"
@@ -310,7 +310,7 @@ def test_branch_rule_and_exact_csaf(monkeypatch, tmp_path):
 
 
 def test_branch_table_keeps_scope_and_rejects_exceptions():
-    from fortiwatch.cisco_branch_fixes import BranchFix, branch_fixes
+    from beacon.cisco_branch_fixes import BranchFix, branch_fixes
 
     headers = [
         "        Cisco Secure Firewall ASA Software Release  Affected Hot Fix Release  First Fixed Release",
@@ -340,7 +340,7 @@ def test_branch_table_keeps_scope_and_rejects_exceptions():
 
 
 def test_branch_table_reference_requires_explicit_delegation():
-    from fortiwatch.cisco_branch_fixes import first_fixed_reference
+    from beacon.cisco_branch_fixes import first_fixed_reference
 
     advisory = "cisco-sa-synthetic-primary"
     target = "cisco-sa-synthetic-table"
@@ -369,7 +369,7 @@ def test_branch_table_reference_requires_explicit_delegation():
     ("ASA 5545-X", (9, 14)), ("ASA 5512-X", (9, 12)),
 ])
 def test_asa_5500x_source_fix_is_bounded_by_model(model, train):
-    from fortiwatch.cisco_firewall import ASA_5500X_SERIES, firewall_hardware
+    from beacon.cisco_firewall import ASA_5500X_SERIES, firewall_hardware
 
     assert firewall_hardware("asa", model) == ASA_5500X_SERIES
     assert firewall_hardware("ftd", model) is None
@@ -398,8 +398,8 @@ def test_reviewed_asav_model_label_can_resolve_first_fixed():
 
 
 def test_new_reference_fix_can_replace_an_unknown_evaluation():
-    from fortiwatch.cisco_matching import VERIFIED_RELEASE_FIX
-    from fortiwatch.findings import _assessment_fingerprint
+    from beacon.cisco_matching import VERIFIED_RELEASE_FIX
+    from beacon.findings import _assessment_fingerprint
 
     asset = dict(
         vendor="cisco", product="asa", version="9.16(4)103", model="FPR-1010", platform=None, edition=None

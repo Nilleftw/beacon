@@ -182,8 +182,9 @@ without enabling lookups or sending mail. Preserve the matching offline
 override to exclude those workers and public feeds. Online stacks start `recovery-mail` in auto mode. The offline overlay
 excludes it and the prebuilt Graph worker by default.
 
-The distribution is Beacon. The Python import path stays `fortiwatch` for
-existing entry points and migrations. PostgreSQL database and role names,
+The distribution and Python package are Beacon. Source deployments use
+`python -m beacon` and the updated systemd units. The prebuilt image retains
+a legacy import path for earlier Compose inline commands. PostgreSQL database and role names,
 schema history, cookie names, tenant and webhook headers, browser preference
 keys, synthetic handoff formats, Carbon selectors and encrypted credential
 paths remain compatible. The numeric service UID/GID stays 10001. New systemd

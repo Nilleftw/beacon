@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.cisco_discovery import (
+from beacon.cisco_discovery import (
     IOS_FAMILY,
     IOS_XE_FAMILY,
     MERAKI_MR_FAMILY,

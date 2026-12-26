@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.entra_settings import ENV_PATH, FILENAME, EntraSettingsError, EntraStore
+from beacon.entra_settings import ENV_PATH, FILENAME, EntraSettingsError, EntraStore
 
 SECRET = "synthetic-client-secret-A" * 2
 ROTATED = "synthetic-client-secret-B" * 2

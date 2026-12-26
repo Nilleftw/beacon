@@ -85,8 +85,8 @@ import sys
 from datetime import date
 from pathlib import Path
 from sqlalchemy import create_engine
-from fortiwatch.fortinet_history_checkpoint import sync_historical_catalog
-from fortiwatch.source_health import record_fortinet_history
+from beacon.fortinet_history_checkpoint import sync_historical_catalog
+from beacon.source_health import record_fortinet_history
 from tools.compose_service import SOURCE, SOURCE_DIR, db_url, secret
 catalog = (b"<select id=\"product_filter\"><option selected value=\"FortiOS\">FortiOS</option></select>"
            b"<p>Total: <b>1</b></p>"
@@ -114,7 +114,7 @@ done
 dc --profile enable-public-advisories run --rm --no-deps -T fortinet python -c '
 import sys
 from sqlalchemy import create_engine
-from fortiwatch.importer import import_cvrf
+from beacon.importer import import_cvrf
 from tools.compose_service import SOURCE, db_url, secret
 engine = create_engine(db_url(SOURCE, secret("FW_SOURCE_DB_PASSWORD")))
 try:

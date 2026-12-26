@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from fortiwatch.workflow_status import current_workflow_state, decision_bucket
+from beacon.workflow_status import current_workflow_state, decision_bucket
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 

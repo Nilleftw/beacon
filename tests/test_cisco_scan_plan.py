@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.cisco_scan_plan import plan_recent_history, plan_scan
+from beacon.cisco_scan_plan import plan_recent_history, plan_scan
 
 A = "2017/cisco-a.json"
 B = "2024/cisco-b.json"

@@ -5,7 +5,7 @@ import hashlib
 
 from fastapi import Response
 
-from fortiwatch.sessions import COOKIE_NAME, new_oauth_request, set_session_cookie
+from beacon.sessions import COOKIE_NAME, new_oauth_request, set_session_cookie
 
 
 def test_session_cookie_has_host_secure_http_only_and_same_site_flags():

@@ -9,9 +9,9 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from fortiwatch.csaf import normalize_csaf
-from fortiwatch.fortinet import INSTALLED_PRODUCT_ALIASES
-from fortiwatch.matching import AssetSoftware, evaluate_csaf
+from beacon.csaf import normalize_csaf
+from beacon.fortinet import INSTALLED_PRODUCT_ALIASES
+from beacon.matching import AssetSoftware, evaluate_csaf
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/fortinet-matrix"
 INVENTORY_LIMITS = {

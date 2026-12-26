@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psycopg
 
-from fortiwatch.local_auth import hash_password, verify_password
+from beacon.local_auth import hash_password, verify_password
 from tools.compose_service import OWNER, db_url
 
 

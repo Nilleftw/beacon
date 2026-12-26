@@ -1,6 +1,6 @@
 import pytest
 
-from fortiwatch import build_info
+from beacon import build_info
 
 
 @pytest.mark.parametrize(("payload", "expected"), [

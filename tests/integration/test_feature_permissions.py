@@ -9,14 +9,14 @@ from sqlalchemy import insert, select
 from sqlalchemy.engine import make_url
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import AuditEvent, ManagedLocalAccount, MspGrant
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, create_asset, create_site
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon.api import ProductionApiSettings
+from beacon.db import AuditEvent, ManagedLocalAccount, MspGrant
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, create_asset, create_site
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 pytestmark = pytest.mark.integration
 

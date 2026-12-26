@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-from fortiwatch.cisco_product_scope import derive_cisco_scope
-from fortiwatch.db import AdvisoryProductScope
+from beacon.cisco_product_scope import derive_cisco_scope
+from beacon.db import AdvisoryProductScope
 
 revision = "0031_cisco_ios_scope"
 down_revision = "0030_product_scope"

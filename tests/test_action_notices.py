@@ -3,8 +3,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from fortiwatch.action_notices import NoticeSignal, group_notices
-from fortiwatch.advisory_routine import routine_csaf_revision
+from beacon.action_notices import NoticeSignal, group_notices
+from beacon.advisory_routine import routine_csaf_revision
 
 
 def test_notice_group_never_crosses_team_customer_or_unlabelled_assets():

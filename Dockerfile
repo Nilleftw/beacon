@@ -37,15 +37,17 @@ RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/fortiwatch/entra-graph-setting
  && touch /var/lib/fortiwatch/entra-graph-settings/.volume
 COPY LICENSE NOTICE ./
 COPY alembic.ini ./
-COPY fortiwatch/ ./fortiwatch/
+COPY beacon/ ./beacon/
+# Compatibility for pre-v0.1.2 Compose inline imports; new code uses beacon.
+RUN ln -s beacon /app/fortiwatch
 COPY migrations/ ./migrations/
 COPY tools/ ./tools/
 ARG FW_BUILD_REVISION
 ARG BEACON_BUILD_REVISION
 RUN FW_BUILD_REVISION="${BEACON_BUILD_REVISION:-$FW_BUILD_REVISION}"; if [ -n "$FW_BUILD_REVISION" ]; then \
-      printf '%s\n' "$FW_BUILD_REVISION" | grep -Ex '[0-9a-f]{40}' > /app/fortiwatch/_build_revision; \
+      printf '%s\n' "$FW_BUILD_REVISION" | grep -Ex '[0-9a-f]{40}' > /app/beacon/_build_revision; \
     fi
 COPY --from=build-web /app/web/dist/ ./web/dist/
-RUN chmod -R a+rX /app/fortiwatch /app/migrations /app/tools /app/web /app/alembic.ini /app/pyproject.toml
+RUN chmod -R a+rX /app/beacon /app/migrations /app/tools /app/web /app/alembic.ini /app/pyproject.toml
 USER 10001:10001
 CMD ["python", "-m", "tools.compose_service", "web"]

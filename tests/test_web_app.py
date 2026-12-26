@@ -6,9 +6,9 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 
-from fortiwatch import production, web_app
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.local_auth import LocalAuthSettings
+from beacon import production, web_app
+from beacon.api import ProductionApiSettings
+from beacon.local_auth import LocalAuthSettings
 
 
 def _app_fixture(monkeypatch, root: Path) -> None:

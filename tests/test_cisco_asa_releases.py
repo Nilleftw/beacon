@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from fortiwatch.cisco_asa_releases import SOURCE, discover, parse_matrix, sku
+from beacon.cisco_asa_releases import SOURCE, discover, parse_matrix, sku
 
 MATRIX = """
 <table>

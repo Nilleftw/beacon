@@ -7,15 +7,15 @@ from uuid import UUID
 
 import pytest
 
-from fortiwatch import cisco_matching
-from fortiwatch.cisco_firewall import (
+from beacon import cisco_matching
+from beacon.cisco_firewall import (
     FIREWALL_DEMO_PATHS,
     FIREWALL_DEMO_REVISIONS,
     REVIEWED_FIREWALL_REVISIONS,
     canonical_firewall_release,
     firewall_hardware,
 )
-from fortiwatch.cisco_matching import (
+from beacon.cisco_matching import (
     cisco_affected_version_groups,
     cisco_catalog_metadata,
     cisco_finding_metadata,
@@ -23,9 +23,9 @@ from fortiwatch.cisco_matching import (
     cisco_matched_cvss,
     evaluate_cisco,
 )
-from fortiwatch.csv_import import CSVProblem, assessment_warnings
-from fortiwatch.inventory import AssetInput
-from fortiwatch.matching import AssetSoftware
+from beacon.csv_import import CSVProblem, assessment_warnings
+from beacon.inventory import AssetInput
+from beacon.matching import AssetSoftware
 
 FIREWALL_FIXTURE = Path(__file__).parent / "fixtures/cisco/synthetic-cisco-firewall.json"
 FIREWALL_ID = "cisco-sa-synthetic-firewall"
@@ -495,7 +495,7 @@ def test_model_scoped_ios_xe_requires_matching_model_release_revision_and_scope_
 
 
 def test_cisco_ios_family_scope_requires_closed_supported_status_tree():
-    from fortiwatch.cisco_product_scope import derive_cisco_scope
+    from beacon.cisco_product_scope import derive_cisco_scope
 
     original = json.loads(document())
     original["document"]["csaf_version"] = "2.0"
@@ -519,7 +519,7 @@ def test_cisco_ios_family_scope_requires_closed_supported_status_tree():
 
 
 def test_firewall_routing_only_indexes_exact_reviewed_and_closed_relationships(monkeypatch):
-    from fortiwatch import cisco_product_scope
+    from beacon import cisco_product_scope
 
     path = Path(__file__).parent / "fixtures/cisco/synthetic-cisco-firewall.json"
     raw = path.read_bytes()
@@ -537,7 +537,7 @@ def test_firewall_routing_only_indexes_exact_reviewed_and_closed_relationships(m
 
 
 def test_pinned_mixed_firewall_ios_routing_requires_all_status_ids_and_families(monkeypatch):
-    from fortiwatch import cisco_product_scope
+    from beacon import cisco_product_scope
 
     d = json.loads(FIREWALL_FIXTURE.read_bytes())
     branches = d["product_tree"]["branches"][0]["branches"]
@@ -585,7 +585,7 @@ def test_pinned_mixed_firewall_ios_routing_requires_all_status_ids_and_families(
 
 
 def test_reviewed_ftd_negative_meraki_note_is_not_a_positive_family(monkeypatch):
-    from fortiwatch import cisco_product_scope
+    from beacon import cisco_product_scope
 
     d = json.loads(FIREWALL_FIXTURE.read_bytes())
     d["document"]["notes"] = [
@@ -635,8 +635,8 @@ def test_reviewed_ftd_negative_meraki_note_is_not_a_positive_family(monkeypatch)
 def test_meraki_mx_routing_keeps_reviewed_z_and_rejects_changed_or_mixed_sources(monkeypatch):
     from dataclasses import replace
 
-    from fortiwatch import cisco_product_scope
-    from fortiwatch.meraki_matching import REVIEWED_MX_REVISIONS, REVIEWED_MX_TREE
+    from beacon import cisco_product_scope
+    from beacon.meraki_matching import REVIEWED_MX_REVISIONS, REVIEWED_MX_TREE
 
     source = json.loads(document())
     source["document"]["csaf_version"] = "2.0"
@@ -765,7 +765,7 @@ def test_linked_cisco_branch_floor_clears_supported_asa_without_exact_fixed_stat
     from dataclasses import replace
     from datetime import UTC, datetime
 
-    from fortiwatch.cisco_branch_fixes import BranchFix
+    from beacon.cisco_branch_fixes import BranchFix
 
     document = json.loads(FIREWALL_FIXTURE.read_bytes())
     raw = json.dumps(document).encode()
@@ -809,7 +809,7 @@ def test_reviewed_cisco_asa_positive_only_does_not_infer_fixed_or_extend_to_ftd(
 
 
 def test_controller_and_switch_notes_limit_generic_xe(monkeypatch):
-    from fortiwatch.cisco_ios import CATALYST_PORT_ADVISORY, WLC_DOS_ADVISORY
+    from beacon.cisco_ios import CATALYST_PORT_ADVISORY, WLC_DOS_ADVISORY
 
     for advisory, release, model in (
         (WLC_DOS_ADVISORY, "17.15.1", "CW9800H"),

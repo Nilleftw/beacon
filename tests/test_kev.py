@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from fortiwatch.kev import KEV_URL, match_kev, parse_kev, sync_kev
+from beacon.kev import KEV_URL, match_kev, parse_kev, sync_kev
 
 # Minimized from the official CISA mirror, catalog 2026.11.25, released
 # 2026-11-25T19:48:12.4344Z, source SHA-256

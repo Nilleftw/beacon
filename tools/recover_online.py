@@ -11,7 +11,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from fortiwatch.global_advisory_recipients import QUARANTINE as GLOBAL_QUARANTINE
+from beacon.global_advisory_recipients import QUARANTINE as GLOBAL_QUARANTINE
 from tools.online_backup import MAX_PACKAGE, SCHEMA, unpack
 
 ROLES = {

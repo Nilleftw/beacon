@@ -10,10 +10,10 @@ from sqlalchemy import create_engine, insert, text
 from test_personal_advisories import make_account, publish
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.db import MspGrant
-from fortiwatch.external_contacts import token_digest
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.global_advisory_recipients import (
+from beacon.db import MspGrant
+from beacon.external_contacts import token_digest
+from beacon.findings import evaluate_asset
+from beacon.global_advisory_recipients import (
     SMTP_GRANTS,
     deliver_global_advisory_one,
     deliver_global_invite_one,
@@ -23,7 +23,7 @@ from fortiwatch.global_advisory_recipients import (
     save_contact,
     stage_global_advisories,
 )
-from fortiwatch.inventory import AssetInput, create_asset, create_site
+from beacon.inventory import AssetInput, create_asset, create_site
 from tests.test_smtp_delivery import _settings
 
 pytestmark = pytest.mark.integration
@@ -203,7 +203,7 @@ def test_verified_viewer_invite_not_auto_subscribe(tenant_context, global_worker
 
 
 def test_high_independent_no_critical_or_scope_leak(tenant_context, global_worker):
-    from fortiwatch.db import Tenant
+    from beacon.db import Tenant
 
     owner, app, tenant, other, evaluator, _ = tenant_context
     third = uuid4()

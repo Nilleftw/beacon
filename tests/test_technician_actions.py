@@ -1,4 +1,4 @@
-from fortiwatch.technician_actions import ActionDevice, ActionFinding, WorkAction
+from beacon.technician_actions import ActionDevice, ActionFinding, WorkAction
 
 
 def test_paged_group_detail_lists_each_device_once_and_preserves_every_advisory():

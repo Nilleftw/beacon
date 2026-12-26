@@ -138,7 +138,7 @@ services:
                 if generated_first_start:
                     values["FW_INITIAL_KEY"] = secrets.token_urlsafe(48)
                 else:
-                    from fortiwatch.local_auth import hash_password
+                    from beacon.local_auth import hash_password
                     values["FW_SEED_HASH"] = values["FW_OPERATOR_HASH"]
                     values["FW_OPERATOR_HASH"] = hash_password(secrets.token_urlsafe(48))
                 put(master, json.dumps(values), 0o600)

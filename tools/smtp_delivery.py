@@ -18,19 +18,19 @@ from uuid import uuid4
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.assignment_notifications import deliver_assignment_notice_one
-from fortiwatch.external_contacts import deliver_external_alert_one, deliver_verification_one
-from fortiwatch.finding_alerts import deliver_finding_alert_one
-from fortiwatch.global_advisory_recipients import (
+from beacon.assignment_notifications import deliver_assignment_notice_one
+from beacon.external_contacts import deliver_external_alert_one, deliver_verification_one
+from beacon.finding_alerts import deliver_finding_alert_one
+from beacon.global_advisory_recipients import (
     deliver_global_advisory_one,
     deliver_global_invite_one,
     deliver_global_verification_one,
 )
-from fortiwatch.personal_advisories import deliver_entra_code_one, deliver_personal_advisory_one
-from fortiwatch.report_mail import deliver_report_mail_one
-from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError
-from fortiwatch.smtp_settings import load_smtp_settings
-from fortiwatch.smtp_test_queue import enqueue_test, process_test_one, queue_counts
+from beacon.personal_advisories import deliver_entra_code_one, deliver_personal_advisory_one
+from beacon.report_mail import deliver_report_mail_one
+from beacon.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError
+from beacon.smtp_settings import load_smtp_settings
+from beacon.smtp_test_queue import enqueue_test, process_test_one, queue_counts
 from tools.compose_service import SMTP, db_url, secret
 
 CONFIG = Path("/run/fortiwatch/smtp-config/service.json")

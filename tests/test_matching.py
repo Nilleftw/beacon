@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch import matching
-from fortiwatch.csaf import FORTINET_PARSER_REVISION
-from fortiwatch.findings import _assessment_fingerprint, _fingerprint
-from fortiwatch.matching import (
+from beacon import matching
+from beacon.csaf import FORTINET_PARSER_REVISION
+from beacon.findings import _assessment_fingerprint, _fingerprint
+from beacon.matching import (
     NO_FORTIOS_STATUS_REASON,
     REVIEWED_FORTIOS_NOTES,
     AssetSoftware,
@@ -606,7 +606,7 @@ def test_redundant_fortianalyzer_label_is_not_an_edition_or_platform():
 
 
 def test_reviewed_fixed_floor_only_applies_with_same_branch_and_byte_revision(monkeypatch):
-    from fortiwatch.fortinet import Version
+    from beacon.fortinet import Version
 
     document = json.loads(RAW)
     entry = document["vulnerabilities"][0]
@@ -676,7 +676,7 @@ def test_reviewed_branch_exclusion_is_pinned_and_does_not_override_affected(monk
 
 
 def test_reviewed_floor_covers_only_the_pinned_product_in_a_multi_product_advisory(monkeypatch):
-    from fortiwatch.fortinet import Version
+    from beacon.fortinet import Version
 
     advisory = "FG-IR-26-060"
     url = URL.replace("fg-ir-26-247", "fg-ir-26-060")
@@ -783,7 +783,7 @@ def test_documented_fix_can_replace_only_its_prior_assessment_inputs():
 
 
 def test_fortinet_first_fixed_requires_current_explicit_upgrade_and_whole_source():
-    from fortiwatch.csaf import normalize_csaf
+    from beacon.csaf import normalize_csaf
 
     document = json.loads(RAW)
     entry = copy.deepcopy(document["vulnerabilities"][0])

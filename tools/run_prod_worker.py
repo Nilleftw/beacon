@@ -12,13 +12,13 @@ from uuid import UUID
 from sqlalchemy import Engine, case, create_engine, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.db import PrincipalGrant, Tenant
-from fortiwatch.finding_alerts import stage_digest
-from fortiwatch.global_advisory_recipients import stage_global_advisories
-from fortiwatch.inventory import TrustedPrincipal, global_role
-from fortiwatch.jobs import ReconciliationCursor, process_one, reconcile_tenant, reconcile_tenant_page
-from fortiwatch.personal_advisories import stage_personal_advisories
-from fortiwatch.production_guard import verify_production_database
+from beacon.db import PrincipalGrant, Tenant
+from beacon.finding_alerts import stage_digest
+from beacon.global_advisory_recipients import stage_global_advisories
+from beacon.inventory import TrustedPrincipal, global_role
+from beacon.jobs import ReconciliationCursor, process_one, reconcile_tenant, reconcile_tenant_page
+from beacon.personal_advisories import stage_personal_advisories
+from beacon.production_guard import verify_production_database
 
 
 @dataclass(frozen=True)

@@ -11,12 +11,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import ManagedLocalAccount, MspGrant
-from fortiwatch.fortios_sync import edit, read
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon.api import ProductionApiSettings
+from beacon.db import ManagedLocalAccount, MspGrant
+from beacon.fortios_sync import edit, read
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://product-sync.example.test"

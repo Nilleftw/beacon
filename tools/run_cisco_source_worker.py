@@ -17,10 +17,10 @@ from uuid import uuid4
 from sqlalchemy import Engine, insert, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.cisco_db import BACKFILL_FAMILIES, scan_cisco_paths, scan_ios_xe_paths
-from fortiwatch.cisco_lifecycle import refresh_asa_lifecycle
-from fortiwatch.cisco_scan_plan import plan_recent_history, plan_scan
-from fortiwatch.cisco_source import (
+from beacon.cisco_db import BACKFILL_FAMILIES, scan_cisco_paths, scan_ios_xe_paths
+from beacon.cisco_lifecycle import refresh_asa_lifecycle
+from beacon.cisco_scan_plan import plan_recent_history, plan_scan
+from beacon.cisco_source import (
     BASE_URL,
     MAX_INDEX_BYTES,
     MAX_ITEMS,
@@ -29,8 +29,8 @@ from fortiwatch.cisco_source import (
     fetch_cisco,
     valid_path,
 )
-from fortiwatch.db import AdvisoryRevision, IngestionRun
-from fortiwatch.importer import engine_from_env
+from beacon.db import AdvisoryRevision, IngestionRun
+from beacon.importer import engine_from_env
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
 SOURCE_ERRORS = (OSError, ValueError, RecursionError, HTTPException, SQLAlchemyError)

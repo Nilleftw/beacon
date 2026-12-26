@@ -7,7 +7,7 @@ import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
-from fortiwatch.fortinet import MAX_BYTES, Version, advisory_url, normalize, parse_rss, parse_rule
+from beacon.fortinet import MAX_BYTES, Version, advisory_url, normalize, parse_rss, parse_rule
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures"
@@ -271,7 +271,7 @@ class DiscoveryTests(unittest.TestCase):
 
 class CLITests(unittest.TestCase):
     def test_cli_reproducible(self):
-        command = [sys.executable, "-m", "fortiwatch", "normalize",
+        command = [sys.executable, "-m", "beacon", "normalize",
                    str(FIXTURES / "official/fg-ir-24-535.json")]
         first = subprocess.run(command, cwd=ROOT, capture_output=True, check=True)
         second = subprocess.run(command, cwd=ROOT, capture_output=True, check=True)
@@ -279,7 +279,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual(json.loads(first.stdout)["applicability"], "UNKNOWN")
 
     def test_invalid_file_has_structured_error_and_nonzero_exit(self):
-        result = subprocess.run([sys.executable, "-m", "fortiwatch", "normalize", "missing.json"],
+        result = subprocess.run([sys.executable, "-m", "beacon", "normalize", "missing.json"],
                                 cwd=ROOT, capture_output=True)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stderr)["error"], "INVALID_EVIDENCE")

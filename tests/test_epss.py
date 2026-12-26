@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from fortiwatch.epss import epss_url, parse_epss, requested_cves, sync_epss
+from beacon.epss import epss_url, parse_epss, requested_cves, sync_epss
 
 # Public FIRST API response observed 2026-11-26 for these two CVEs.
 CVES = ["CVE-2024-55591", "CVE-2024-47575"]

@@ -5,7 +5,7 @@ from email.message import Message
 
 import pytest
 
-from fortiwatch.fortimanager_inventory import (
+from beacon.fortimanager_inventory import (
     fetch_device_list,
     parse_device_list,
     probe_device_list,
@@ -132,6 +132,6 @@ def test_transport_uses_only_fixed_read_request_and_bearer_header(monkeypatch):
             assert request.get_header("Authorization") == "Bearer " + "s" * 16
             return FakeResponse()
 
-    monkeypatch.setattr("fortiwatch.fortimanager_inventory.urllib.request.build_opener",
+    monkeypatch.setattr("beacon.fortimanager_inventory.urllib.request.build_opener",
                         lambda *_args: FakeOpener())
     assert fetch_device_list("https://fmg.example.test", "s" * 16) == raw

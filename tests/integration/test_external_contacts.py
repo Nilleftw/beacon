@@ -11,9 +11,9 @@ from sqlalchemy import create_engine, event, insert, text
 from sqlalchemy.exc import DBAPIError
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, ROOT, tenant_context  # noqa: F401
 
-from fortiwatch.api import ApiSettings, create_app
-from fortiwatch.db import MspGrant
-from fortiwatch.external_contacts import (
+from beacon.api import ApiSettings, create_app
+from beacon.db import MspGrant
+from beacon.external_contacts import (
     add_contact,
     deliver_external_alert_one,
     deliver_verification_one,
@@ -22,13 +22,13 @@ from fortiwatch.external_contacts import (
     request_verification,
     update_contact,
 )
-from fortiwatch.finding_alerts import deliver_finding_alert_one, stage_digest
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, authorize, create_asset, create_site
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings
+from beacon.finding_alerts import deliver_finding_alert_one, stage_digest
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, authorize, create_asset, create_site
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.smtp_delivery import SMTPDeliveryError, SMTPSettings
 from tests.test_smtp_delivery import tls_config  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -188,8 +188,8 @@ def test_http_permissions_expiry_resend_and_isolated_worker(tenant_context, monk
         "kev": False,
     }
     monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
-    monkeypatch.setattr("fortiwatch.external_contacts.diagnostic_worker_ready", lambda: True)
-    monkeypatch.setattr("fortiwatch.external_contacts.load_smtp_settings", lambda _: SETTINGS)
+    monkeypatch.setattr("beacon.external_contacts.diagnostic_worker_ready", lambda: True)
+    monkeypatch.setattr("beacon.external_contacts.load_smtp_settings", lambda _: SETTINGS)
     with TestClient(create_app(ApiSettings("development", True, url, tenant, principal.id))) as client:
         response = client.post(path + query, json=body)
         assert response.status_code == 200
@@ -307,7 +307,7 @@ def test_external_real_tls_roundtrip_retry_and_restore_guard(
     from email import policy
     from email.parser import BytesParser
 
-    from fortiwatch.smtp_delivery import send_text
+    from beacon.smtp_delivery import send_text
     from tests.test_smtp_delivery import _relay, _settings
 
     owner, app, tenant, _, principal, _ = tenant_context
@@ -426,15 +426,15 @@ def test_external_real_tls_roundtrip_retry_and_restore_guard(
 
 
 def test_production_csrf_and_anonymous_token_endpoint(tenant_context, monkeypatch):  # noqa: F811
-    from fortiwatch.api import ProductionApiSettings
-    from fortiwatch.local_auth import LocalAuthSettings, hash_password
-    from fortiwatch.production import create_production_app
-    from fortiwatch.sessions import CSRF_COOKIE_NAME
+    from beacon.api import ProductionApiSettings
+    from beacon.local_auth import LocalAuthSettings, hash_password
+    from beacon.production import create_production_app
+    from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, app, tenant, _, principal, _ = tenant_context
     monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
-    monkeypatch.setattr("fortiwatch.external_contacts.diagnostic_worker_ready", lambda: True)
-    monkeypatch.setattr("fortiwatch.external_contacts.load_smtp_settings", lambda _: SETTINGS)
+    monkeypatch.setattr("beacon.external_contacts.diagnostic_worker_ready", lambda: True)
+    monkeypatch.setattr("beacon.external_contacts.load_smtp_settings", lambda _: SETTINGS)
     password = "synthetic-only-contact-role-password"
     local = LocalAuthSettings(
         ORIGIN,
@@ -570,7 +570,7 @@ def test_upgrade_preserves_existing_internal_subscription(tenant_context):
         admin.dispose()
 
 def test_synthetic_notification_diagnostic_queue(tenant_context):  # noqa: F811
-    from fortiwatch.smtp_test_queue import process_test_one
+    from beacon.smtp_test_queue import process_test_one
 
     owner, app, *_ = tenant_context
     key = uuid4()

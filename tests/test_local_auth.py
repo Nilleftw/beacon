@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.local_auth import LocalAuthSettings, hash_password, verify_password
+from beacon.local_auth import LocalAuthSettings, hash_password, verify_password
 
 
 def test_scrypt_hash_round_trip_and_rejects_tampering() -> None:

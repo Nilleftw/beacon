@@ -7,8 +7,8 @@ import pytest
 from sqlalchemy import insert, text
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, ROOT, tenant_context  # noqa:F401
 
-from fortiwatch.db import ManagedLocalAccount
-from fortiwatch.external_contacts import (
+from beacon.db import ManagedLocalAccount
+from beacon.external_contacts import (
     add_contact,
     deliver_external_alert_one,
     deliver_verification_one,
@@ -17,19 +17,19 @@ from fortiwatch.external_contacts import (
     request_verification,
     update_contact,
 )
-from fortiwatch.finding_alerts import (
+from beacon.finding_alerts import (
     alert_settings,
     configure_alerts,
     deliver_finding_alert_one,
     stage_digest,
 )
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, authorize, create_asset, create_site
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_recovery import LocalRecoveryAddress
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, authorize, create_asset, create_site
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_recovery import LocalRecoveryAddress
+from beacon.smtp_delivery import SMTPSettings
 
 pytestmark = pytest.mark.integration
 RELAY = SMTPSettings("127.0.0.1", 587, "starttls", "sender@example.test")

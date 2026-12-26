@@ -7,9 +7,9 @@ from pathlib import Path
 
 from sqlalchemy import Connection, create_engine, text
 
-from fortiwatch.local_auth import hash_password, verify_password
-from fortiwatch.login_protection import DISABLE_AT
-from fortiwatch.password_policy import validate_new_password
+from beacon.local_auth import hash_password, verify_password
+from beacon.login_protection import DISABLE_AT
+from beacon.password_policy import validate_new_password
 from tools.compose_service import OWNER, db_url
 
 

@@ -13,8 +13,8 @@ import httpx
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.entra_graph import GraphCredential, verify_direct_role
-from fortiwatch.entra_settings import EntraSettingsError, EntraStore
+from beacon.entra_graph import GraphCredential, verify_direct_role
+from beacon.entra_settings import EntraSettingsError, EntraStore
 from tools.compose_service import ENTRA_SYNC, db_url
 
 CONFIG = Path("/run/fortiwatch/entra-sync-config/service.json")

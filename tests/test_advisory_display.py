@@ -1,6 +1,6 @@
 """Advisory display projections preserve explicit vendor evidence only."""
 
-from fortiwatch.advisory_display import affected_ranges_by_vulnerability
+from beacon.advisory_display import affected_ranges_by_vulnerability
 
 
 def _rule(product_id: object, source_status: str = "known_affected") -> dict[str, object]:

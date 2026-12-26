@@ -5,15 +5,15 @@ import json
 
 import pytest
 
-from fortiwatch import cisco_matching
-from fortiwatch.cisco_ios import (
+from beacon import cisco_matching
+from beacon.cisco_ios import (
     RESTRICTED_IOS_ADVISORY_IDS,
     REVIEWED_IOS_REVISIONS,
     REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS,
     ios_release,
 )
-from fortiwatch.cisco_matching import evaluate_cisco
-from fortiwatch.matching import AssetSoftware
+from beacon.cisco_matching import evaluate_cisco
+from beacon.matching import AssetSoftware
 
 
 @pytest.mark.parametrize(("version", "train"), [

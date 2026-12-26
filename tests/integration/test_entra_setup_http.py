@@ -17,12 +17,12 @@ from sqlalchemy import insert, select
 from test_personal_advisories import publish
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import EntraAssignmentProfile, ManagedLocalAccount, MspGrant, PrincipalGrant
-from fortiwatch.entra_assignment_profiles import profile_scope
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import COOKIE_NAME, CSRF_COOKIE_NAME
+from beacon.api import ProductionApiSettings
+from beacon.db import EntraAssignmentProfile, ManagedLocalAccount, MspGrant, PrincipalGrant
+from beacon.entra_assignment_profiles import profile_scope
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import COOKIE_NAME, CSRF_COOKIE_NAME
 from tests.test_smtp_delivery import tls_config  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -41,10 +41,10 @@ def check_subscription(context, external, headers, directory, person, monkeypatc
 
     from sqlalchemy import create_engine, event, text
 
-    from fortiwatch import personal_advisories
-    from fortiwatch.findings import evaluate_asset
-    from fortiwatch.inventory import AssetInput, create_asset, create_site
-    from fortiwatch.personal_advisories import (
+    from beacon import personal_advisories
+    from beacon.findings import evaluate_asset
+    from beacon.inventory import AssetInput, create_asset, create_site
+    from beacon.personal_advisories import (
         deliver_entra_code_one,
         deliver_personal_advisory_one,
         stage_personal_advisories,
@@ -333,7 +333,7 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, 
         member_csrf = signin(local_member, "local-technician")
         backup = "/api/settings/maintenance/online"
         package = {"mode":"full", "password":"synthetic-only-password"}
-        monkeypatch.setattr("fortiwatch.backup_api.exchange",
+        monkeypatch.setattr("beacon.backup_api.exchange",
                             lambda message: b'Beacon-1\x00test' if message["action"] == "download"
                             else b'{"status":"running"}')
 

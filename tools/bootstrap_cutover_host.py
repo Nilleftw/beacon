@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fortiwatch.bootstrap_credential import BootMode, CutoverPlan
-from fortiwatch.local_auth import LocalAuthSettings, _valid_hash
+from beacon.bootstrap_credential import BootMode, CutoverPlan
+from beacon.local_auth import LocalAuthSettings, _valid_hash
 
 Layout = Literal["source", "prebuilt"]
 MAX_FILE = 64 * 1024

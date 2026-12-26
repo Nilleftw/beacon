@@ -8,8 +8,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from fortiwatch.notifications import NotificationEnvelope
-from fortiwatch.webhook import WebhookDeliveryError, WebhookDestination, deliver_webhook
+from beacon.notifications import NotificationEnvelope
+from beacon.webhook import WebhookDeliveryError, WebhookDestination, deliver_webhook
 
 
 def _event():

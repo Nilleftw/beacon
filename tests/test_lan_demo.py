@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from cryptography import x509
 
-from fortiwatch.local_auth import verify_password
+from beacon.local_auth import verify_password
 from tools import run_integration
 
 

@@ -9,13 +9,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, select, text
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch import audit, smtp_settings
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.auth_config import OidcSettings
-from fortiwatch.db import AuditEvent, ManagedLocalAccount, MspGrant
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon import audit, smtp_settings
+from beacon.api import ProductionApiSettings
+from beacon.auth_config import OidcSettings
+from beacon.db import AuditEvent, ManagedLocalAccount, MspGrant
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://security-audit.example.test"

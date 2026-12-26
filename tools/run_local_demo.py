@@ -29,9 +29,9 @@ from sqlalchemy import create_engine, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.db import Asset, PrincipalGrant, Site, Tenant
-from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
-from fortiwatch.local_auth import _valid_hash, hash_password
+from beacon.db import Asset, PrincipalGrant, Site, Tenant
+from beacon.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
+from beacon.local_auth import _valid_hash, hash_password
 from tools.run_integration import lan_ipv4
 from tools.run_persistent_fortinet_source import (
     ROOT,
@@ -312,7 +312,7 @@ def main() -> int:
             })
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "uvicorn",
-                "fortiwatch.web_app:create_app", "--factory", "--no-proxy-headers", "--host", host,
+                "beacon.web_app:create_app", "--factory", "--no-proxy-headers", "--host", host,
                 "--port", str(web_port), "--ssl-keyfile", str(key_path),
                 "--ssl-certfile", str(cert_path),
             ], cwd=ROOT, env=env, start_new_session=True))

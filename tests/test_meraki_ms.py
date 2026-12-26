@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.cisco_matching import (
+from beacon.cisco_matching import (
     cisco_catalog_metadata,
     cisco_finding_metadata,
     cisco_matched_cve_indices,
     cisco_matched_cvss,
     evaluate_cisco,
 )
-from fortiwatch.matching import AssetSoftware
-from fortiwatch.meraki_matching import meraki_model_supported, meraki_version_supported
-from fortiwatch.meraki_ms import MS_FAMILY, ms_release
+from beacon.matching import AssetSoftware
+from beacon.meraki_matching import meraki_model_supported, meraki_version_supported
+from beacon.meraki_ms import MS_FAMILY, ms_release
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cisco"
 
@@ -27,7 +27,7 @@ def payload(scope):
 def reviewed(doc, monkeypatch, scope):
     raw = json.dumps(doc).encode()
     advisory_id = doc["document"]["tracking"]["id"]
-    monkeypatch.setattr("fortiwatch.meraki_ms.REVIEWED_MS_REVISIONS",
+    monkeypatch.setattr("beacon.meraki_ms.REVIEWED_MS_REVISIONS",
                         {(advisory_id, hashlib.sha256(raw).hexdigest()): scope})
     return raw, advisory_id
 
@@ -119,7 +119,7 @@ def test_ms_hardening_rejects_altered_cve_scope(monkeypatch):
 
 
 def test_meraki_hardening_routing_excludes_asa_and_keeps_reviewed_families(monkeypatch):
-    from fortiwatch.cisco_product_scope import derive_cisco_scope
+    from beacon.cisco_product_scope import derive_cisco_scope
 
     raw, advisory_id = reviewed(payload("hardening"), monkeypatch, "hardening")
     assert derive_cisco_scope(advisory_id, raw) == [
@@ -132,7 +132,7 @@ def test_meraki_hardening_routing_excludes_asa_and_keeps_reviewed_families(monke
 
 
 def test_meraki_hardening_routing_rejects_changed_product_status(monkeypatch):
-    from fortiwatch.cisco_product_scope import derive_cisco_scope
+    from beacon.cisco_product_scope import derive_cisco_scope
 
     doc = payload("hardening")
     doc["vulnerabilities"][0]["product_status"]["known_affected"].append("CSAFPID-204723")

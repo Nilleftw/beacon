@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.fortinet_history import published_csaf_link
+from beacon.fortinet_history import published_csaf_link
 
 AID = "FG-IR-24-535"
 CSAF = "https://filestore.fortinet.com/fortiguard/psirt/csaf_synthetic_fg-ir-24-535.json"

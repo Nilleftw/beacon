@@ -11,8 +11,8 @@ from threading import Thread
 
 import pytest
 
-from fortiwatch import smtp_delivery
-from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError, SMTPSettings, send_text
+from beacon import smtp_delivery
+from beacon.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError, SMTPSettings, send_text
 from tools import smtp_delivery as smtp_cli
 
 _TEST_ORIGIN = "127.0.0.1"

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import create_engine
 
-from fortiwatch.inventory import TrustedPrincipal
+from beacon.inventory import TrustedPrincipal
 from tools.run_prod_worker import run_evaluation_loop
 
 

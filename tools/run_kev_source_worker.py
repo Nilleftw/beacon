@@ -10,9 +10,9 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.importer import engine_from_env
-from fortiwatch.kev import KEV_URL, sync_kev
-from fortiwatch.kev_db import import_kev
+from beacon.importer import engine_from_env
+from beacon.kev import KEV_URL, sync_kev
+from beacon.kev_db import import_kev
 
 
 def main() -> int:

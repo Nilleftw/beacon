@@ -7,14 +7,14 @@ import hashlib
 
 from sqlalchemy import Engine, select
 
-from fortiwatch.advisory_revisions import advisory_revision_order
-from fortiwatch.csaf import ADVISORY_ID
-from fortiwatch.cvrf import CVRF_URL_PREFIX
-from fortiwatch.db import AdvisoryDescription, AdvisoryRevision
-from fortiwatch.fortinet_detail import parse_summary, parse_vendor_ratings
-from fortiwatch.fortinet_history import published_csaf_link, published_cvrf_link
-from fortiwatch.importer import engine_from_env, import_advisory_description
-from fortiwatch.source_sync import Fetcher, fetch_official
+from beacon.advisory_revisions import advisory_revision_order
+from beacon.csaf import ADVISORY_ID
+from beacon.cvrf import CVRF_URL_PREFIX
+from beacon.db import AdvisoryDescription, AdvisoryRevision
+from beacon.fortinet_detail import parse_summary, parse_vendor_ratings
+from beacon.fortinet_history import published_csaf_link, published_cvrf_link
+from beacon.importer import engine_from_env, import_advisory_description
+from beacon.source_sync import Fetcher, fetch_official
 
 
 def backfill_rating_evidence(

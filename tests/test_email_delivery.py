@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.email_delivery import EmailDeliveryError, EmailDestination, deliver_email
-from fortiwatch.notifications import NotificationEnvelope
+from beacon.email_delivery import EmailDeliveryError, EmailDestination, deliver_email
+from beacon.notifications import NotificationEnvelope
 
 
 def _event():

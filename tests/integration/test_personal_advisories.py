@@ -15,24 +15,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, text
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, ROOT, tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import ManagedLocalAccount, ManagedLocalRole, MspGrant
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.local_recovery import LocalRecoveryAddress
-from fortiwatch.personal_advisories import (
+from beacon.api import ProductionApiSettings
+from beacon.db import ManagedLocalAccount, ManagedLocalRole, MspGrant
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.local_recovery import LocalRecoveryAddress
+from beacon.personal_advisories import (
     configure_subscription,
     deliver_personal_advisory_one,
     stage_personal_advisories,
     subscription_status,
 )
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
+from beacon.smtp_delivery import SMTPSettings
 from tests.test_smtp_delivery import _relay, _settings, tls_config  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -195,7 +195,7 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
     assert stage_personal_advisories(app, evaluator, [tenant, other]) == 1
     with owner.begin() as conn:
         conn.execute(text("UPDATE personal_advisory_subscriptions SET next_digest_at=clock_timestamp()"))
-    from fortiwatch.smtp_delivery import send_text
+    from beacon.smtp_delivery import send_text
 
     sent = []
 
@@ -430,8 +430,8 @@ def test_delivery_rechecks_account_and_restore_guard(personal_context, monkeypat
 
 
 def test_cisco_and_msrc_live_provenance_excludes_direct_backfill(personal_context):
-    from fortiwatch.cisco_db import import_cisco
-    from fortiwatch.msrc import store
+    from beacon.cisco_db import import_cisco
+    from beacon.msrc import store
 
     owner, *_ = personal_context
     today = datetime.now(UTC).strftime("%Y-%m-%dT00:00:00Z")
@@ -598,8 +598,8 @@ def test_upgrade_preserves_old_migration_data(personal_context):
 
 
 def test_assignment_notification_opt_in_mail(personal_context):
-    from fortiwatch.assignment_notifications import deliver_assignment_notice_one
-    from fortiwatch.finding_assignments import change_assignment
+    from beacon.assignment_notifications import deliver_assignment_notice_one
+    from beacon.finding_assignments import change_assignment
 
     owner, app, tenant, _, operator, _ = personal_context
     recipient = make_account(owner, ["technician"], "synthetic-assign@example.test")
@@ -637,10 +637,10 @@ def test_assignment_notification_opt_in_mail(personal_context):
 
 
 def test_assignment_notification_entra_fresh_proof_and_denial(personal_context, monkeypatch):
-    from fortiwatch import assignment_notifications
-    from fortiwatch.db import EntraAssignmentProfile
-    from fortiwatch.entra_assignment_profiles import profile_scope
-    from fortiwatch.finding_assignments import change_assignment
+    from beacon import assignment_notifications
+    from beacon.db import EntraAssignmentProfile
+    from beacon.entra_assignment_profiles import profile_scope
+    from beacon.finding_assignments import change_assignment
 
     owner, app, tenant, _, operator, _ = personal_context
     directory, registration, person, revision, application = (uuid4() for _ in range(5))

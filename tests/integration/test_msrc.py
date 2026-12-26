@@ -8,19 +8,19 @@ import pytest
 from sqlalchemy import text, update
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.db import Asset
-from fortiwatch.findings import list_findings
-from fortiwatch.inventory import AssetInput, create_asset, create_site
-from fortiwatch.jobs import process_one, reconcile_tenant
-from fortiwatch.workflow import WorkflowChange, WorkflowConflict, change_workflow
+from beacon.db import Asset
+from beacon.findings import list_findings
+from beacon.inventory import AssetInput, create_asset, create_site
+from beacon.jobs import process_one, reconcile_tenant
+from beacon.workflow import WorkflowChange, WorkflowConflict, change_workflow
 
 pytestmark = pytest.mark.integration
 
 
 def test_msrc_catalog_correction_rechecks_fixed_findings_and_never_treats_stale_as_safe(tenant_context):
-    from fortiwatch.advisory_status import CatalogIndices, advisory_status
-    from fortiwatch.inventory import list_asset_page
-    from fortiwatch.msrc import log, store
+    from beacon.advisory_status import CatalogIndices, advisory_status
+    from beacon.inventory import list_asset_page
+    from beacon.msrc import log, store
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, viewer_a) = tenant_context
     cve = "CVE-2025-99998"
@@ -47,7 +47,7 @@ def test_msrc_catalog_correction_rechecks_fixed_findings_and_never_treats_stale_
 
     from fastapi.testclient import TestClient
 
-    from fortiwatch.api import ApiSettings, create_app
+    from beacon.api import ApiSettings, create_app
 
     settings = ApiSettings(
         "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant_a, principal_a.id,
@@ -142,7 +142,7 @@ def test_msrc_catalog_correction_rechecks_fixed_findings_and_never_treats_stale_
 
 
 def test_msrc_automatic_checkpoint_restart_failure_isolation_and_fresh_history(tenant_context, monkeypatch):
-    from fortiwatch import msrc
+    from beacon import msrc
 
     owner, app, _, _, _, _ = tenant_context
     now = datetime.now(UTC)
@@ -272,7 +272,7 @@ def test_msrc_manual_queue_lease_and_crash_recovery(tenant_context, monkeypatch)
 
 
 def test_msrc_document_revision_does_not_replace_unchanged_cve_and_cross_month_is_safe(tenant_context):
-    from fortiwatch.msrc import store
+    from beacon.msrc import store
 
     owner, app, tenant, _, principal, _ = tenant_context
     cve = "CVE-2025-99992"
@@ -320,11 +320,11 @@ def test_windows_status_groups_only_equivalent_evidence(tenant_context):
     import json
     from pathlib import Path
 
-    from fortiwatch.advisory_status import CatalogIndices, advisory_status
-    from fortiwatch.kev import KEV_URL
-    from fortiwatch.kev_db import import_kev
-    from fortiwatch.msrc import store
-    from fortiwatch.server_updates import server_updates
+    from beacon.advisory_status import CatalogIndices, advisory_status
+    from beacon.kev import KEV_URL
+    from beacon.kev_db import import_kev
+    from beacon.msrc import store
+    from beacon.server_updates import server_updates
 
     owner, app, tenant, other_tenant, principal, (_, viewer) = tenant_context
     unknown, affected, fixed = ("CVE-2025-91001", "CVE-2025-91002", "CVE-2025-91003")
@@ -393,7 +393,7 @@ def test_windows_status_groups_only_equivalent_evidence(tenant_context):
 
     from fastapi.testclient import TestClient
 
-    from fortiwatch.api import ApiSettings, create_app
+    from beacon.api import ApiSettings, create_app
 
     settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, viewer.id)
     with TestClient(create_app(settings)) as client:
@@ -450,8 +450,8 @@ def test_windows_catalog_large_pages_are_bounded_and_impact_free(tenant_context)
 
     from fastapi.testclient import TestClient
 
-    from fortiwatch.api import ApiSettings, create_app
-    from fortiwatch.msrc import store
+    from beacon.api import ApiSettings, create_app
+    from beacon.msrc import store
 
     owner, _, tenant, _, principal, _ = tenant_context
     keys = [f"CVE-2025-{10000 + n}" for n in range(501)]
@@ -478,9 +478,9 @@ def test_windows_catalog_large_pages_are_bounded_and_impact_free(tenant_context)
 
 
 def test_windows_matcher_upgrade_requeues_in_pages_and_preserves_history(tenant_context, monkeypatch):
-    from fortiwatch import jobs, windows
-    from fortiwatch.advisory_status import CatalogIndices, advisory_status
-    from fortiwatch.msrc import store
+    from beacon import jobs, windows
+    from beacon.advisory_status import CatalogIndices, advisory_status
+    from beacon.msrc import store
 
     owner, app, tenant, _, principal, _ = tenant_context
     cve = "CVE-2025-99997"
@@ -530,7 +530,7 @@ def test_windows_matcher_upgrade_requeues_in_pages_and_preserves_history(tenant_
     assert all(not row["evaluation_stale"] and row["fix_kb"] == "KB9999999" for row in current)
     summary = advisory_status(app, principal, None, CatalogIndices(), servers=True)["items"][0]
     assert summary["verified_fixed_assets"] == 2 and summary["pending_recheck"] == 0
-    from fortiwatch.internal_advisory_report import internal_advisory_report
+    from beacon.internal_advisory_report import internal_advisory_report
 
     report = internal_advisory_report(app, principal, "microsoft", cve)
     assert sorted(row["assessment"] for row in report["rows"]) == (
@@ -550,8 +550,8 @@ def test_windows_matcher_upgrade_requeues_in_pages_and_preserves_history(tenant_
 
 
 def test_msrc_oob_and_winre_fix_groups_remain_separate(tenant_context):
-    from fortiwatch.msrc import log, store
-    from fortiwatch.server_updates import server_updates
+    from beacon.msrc import log, store
+    from beacon.server_updates import server_updates
 
     owner, app, tenant, _, principal, (_, viewer) = tenant_context
     oob, winre = "CVE-2026-99001", "CVE-2026-99002"

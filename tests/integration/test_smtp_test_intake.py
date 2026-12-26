@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from fortiwatch.smtp_delivery import SMTPSettings
-from fortiwatch.smtp_test_queue import process_test_one
+from beacon.smtp_delivery import SMTPSettings
+from beacon.smtp_test_queue import process_test_one
 
 pytestmark = pytest.mark.integration
 RECIPIENT = "diagnostic@example.test"

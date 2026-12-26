@@ -3,13 +3,13 @@ import hashlib
 import json
 from pathlib import Path
 
-from fortiwatch import cisco_ise
-from fortiwatch.cisco_aireos import REVIEWED_AIREOS_SCOPES, evaluate_aireos
-from fortiwatch.cisco_db import _unchanged_archive
-from fortiwatch.cisco_discovery import AIREOS_FAMILY
-from fortiwatch.cisco_ios import REVIEWED_IOS_MODEL_SCOPES, REVIEWED_IOS_XE_EXCLUDED_MODELS
-from fortiwatch.cisco_matching import evaluate_cisco
-from fortiwatch.matching import AssetSoftware
+from beacon import cisco_ise
+from beacon.cisco_aireos import REVIEWED_AIREOS_SCOPES, evaluate_aireos
+from beacon.cisco_db import _unchanged_archive
+from beacon.cisco_discovery import AIREOS_FAMILY
+from beacon.cisco_ios import REVIEWED_IOS_MODEL_SCOPES, REVIEWED_IOS_XE_EXCLUDED_MODELS
+from beacon.cisco_matching import evaluate_cisco
+from beacon.matching import AssetSoftware
 
 
 def _document(advisory, cves=(), product_tree=None):

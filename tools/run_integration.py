@@ -27,17 +27,17 @@ from cryptography.x509.oid import NameOID
 from psycopg import sql
 from sqlalchemy import create_engine, insert
 
-from fortiwatch.cisco_db import import_cisco, sync_reviewed_firewall
-from fortiwatch.db import Base, MspGrant, PrincipalGrant, Tenant
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
-from fortiwatch.importer import import_csaf, import_cvrf, sync_current_to_db
-from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site, update_asset_team
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_auth import hash_password
-from fortiwatch.personal_advisories import SCOPE_GRANTS
-from fortiwatch.production_guard import EXPECTED_MIGRATION, TENANT_TABLES
+from beacon.cisco_db import import_cisco, sync_reviewed_firewall
+from beacon.db import Base, MspGrant, PrincipalGrant, Tenant
+from beacon.findings import evaluate_asset
+from beacon.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
+from beacon.importer import import_csaf, import_cvrf, sync_current_to_db
+from beacon.inventory import AssetInput, TrustedPrincipal, create_asset, create_site, update_asset_team
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_auth import hash_password
+from beacon.personal_advisories import SCOPE_GRANTS
+from beacon.production_guard import EXPECTED_MIGRATION, TENANT_TABLES
 from tools.work_demo import SITE_NAME, seed_work_demo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -650,8 +650,8 @@ def main() -> int:
                     "FORTIWATCH_DEV_TENANT_ID": str(tenant_id),
                     "FORTIWATCH_DEV_PRINCIPAL_ID": str(principal_id),
                 })
-            api_entry = ("fortiwatch.production:create_app_from_env" if local_login_demo
-                         else "fortiwatch.api:create_app")
+            api_entry = ("beacon.production:create_app_from_env" if local_login_demo
+                         else "beacon.api:create_app")
             processes: list[subprocess.Popen[bytes]] = []
             try:
                 if args.web_smoke:
@@ -747,7 +747,7 @@ def main() -> int:
             return 0
         with tempfile.TemporaryDirectory(prefix="fortiwatch-live-") as archive:
             live = subprocess.run(
-                [str(ROOT / ".venv/bin/python"), "-m", "fortiwatch", "sync-current-db",
+                [str(ROOT / ".venv/bin/python"), "-m", "beacon", "sync-current-db",
                  archive, "--limit", str(args.live_limit)],
                 cwd=ROOT, env=env, capture_output=True, check=False,
             )

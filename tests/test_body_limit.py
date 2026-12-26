@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from fortiwatch.body_limit import BodyLimitMiddleware
+from beacon.body_limit import BodyLimitMiddleware
 
 
 def test_chunked_json_is_rejected_before_app() -> None:

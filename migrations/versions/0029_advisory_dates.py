@@ -5,10 +5,10 @@ from typing import cast
 import sqlalchemy as sa
 from alembic import op
 
-from fortiwatch.advisory_dates import AdvisoryDates, advisory_dates, csaf_dates
-from fortiwatch.cisco_source import BASE_URL, cisco_tracking, valid_path
-from fortiwatch.csaf import normalize_csaf
-from fortiwatch.cvrf import CVRF_URL_PREFIX, normalize_cvrf
+from beacon.advisory_dates import AdvisoryDates, advisory_dates, csaf_dates
+from beacon.cisco_source import BASE_URL, cisco_tracking, valid_path
+from beacon.csaf import normalize_csaf
+from beacon.cvrf import CVRF_URL_PREFIX, normalize_cvrf
 
 revision = "0029_advisory_dates"
 down_revision = "0028_fortinet_history_health"

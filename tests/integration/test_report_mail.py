@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, text
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, tenant_context  # noqa:F401
 
-from fortiwatch import report_mail
-from fortiwatch.db import AuthSession
-from fortiwatch.external_contacts import add_contact
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, authorize, create_asset, create_site
-from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings
+from beacon import report_mail
+from beacon.db import AuthSession
+from beacon.external_contacts import add_contact
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, authorize, create_asset, create_site
+from beacon.smtp_delivery import SMTPDeliveryError, SMTPSettings
 from tests.test_smtp_delivery import _relay, _settings, tls_config  # noqa:F401
 
 pytestmark = pytest.mark.integration

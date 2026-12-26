@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from fortiwatch.cisco_checker_control import enabled, install_routes, status
+from beacon.cisco_checker_control import enabled, install_routes, status
 from tools import compose_checker
 
 

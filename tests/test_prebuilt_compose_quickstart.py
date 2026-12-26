@@ -195,7 +195,7 @@ def test_production_firewall_contract(directory, port):
 
 @pytest.mark.parametrize("blank", [None, "", "   "])
 def test_generated_is_private_and_stable(initializer, monkeypatch, tmp_path, capsys, blank):
-    from fortiwatch.local_auth import verify_password
+    from beacon.local_auth import verify_password
     from tools.initial_password import derive_password
 
     master, _, run = initializer

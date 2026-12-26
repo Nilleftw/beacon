@@ -10,10 +10,10 @@ from collections.abc import Sequence
 from sqlalchemy import Engine, select
 from sqlalchemy.dialects.postgresql import insert
 
-from fortiwatch.advisory_revisions import advisory_revision_order
-from fortiwatch.db import AdvisoryProductScope, AdvisoryRevision
-from fortiwatch.importer import engine_from_env
-from fortiwatch.product_scope import derive_fortinet_scope
+from beacon.advisory_revisions import advisory_revision_order
+from beacon.db import AdvisoryProductScope, AdvisoryRevision
+from beacon.importer import engine_from_env
+from beacon.product_scope import derive_fortinet_scope
 
 
 def repair_fortinet_scope(

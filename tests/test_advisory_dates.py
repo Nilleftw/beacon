@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.advisory_dates import advisory_dates, csaf_dates
-from fortiwatch.cvrf import normalize_cvrf
+from beacon.advisory_dates import advisory_dates, csaf_dates
+from beacon.cvrf import normalize_cvrf
 
 ROOT = Path(__file__).resolve().parents[1]
 

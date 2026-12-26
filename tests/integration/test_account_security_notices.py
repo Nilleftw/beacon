@@ -6,9 +6,9 @@ from sqlalchemy.exc import ProgrammingError
 from test_local_recovery_boundary import ADDRESS, NEW, OLD, ORIGIN, _enroll, accounts  # noqa: F401
 from test_local_recovery_mail import worker  # noqa: F401
 
-from fortiwatch.local_recovery import redeem_reset, request_reset, start_enrollment, verify_enrollment
-from fortiwatch.local_recovery_mail import deliver_account_security_notice_one
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon.local_recovery import redeem_reset, request_reset, start_enrollment, verify_enrollment
+from beacon.local_recovery_mail import deliver_account_security_notice_one
+from beacon.smtp_delivery import SMTPSettings
 
 pytestmark = pytest.mark.integration
 SECOND = "second@example.test"

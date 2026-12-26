@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from fortiwatch.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
+from beacon.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
 from tools.audit_cisco_sources import (
     REFERENCE_PATHS,
     audit,

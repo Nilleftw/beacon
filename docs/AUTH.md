@@ -354,7 +354,7 @@ For manual OIDC deployments, not the **Single sign-on** screen or overlay:
 
 Apply the current database migrations and use a non-owner application role
 that passes the production database guard. Build the web frontend and serve
-`fortiwatch.web_app:create_app` under trusted HTTPS. Set these server-side
+`beacon.web_app:create_app` under trusted HTTPS. Set these server-side
 environment variables through the deployment configuration:
 
 | Setting | Value |
@@ -712,7 +712,7 @@ records. Overview can retrieve the same advisory-list/aggregate data it shows.
 No role can prevent a person from copying data they may legitimately read;
 export policy governs Beacon's export/report functions, not copying visible text.
 New restricted role endpoints deny by default until the resource/action policy
-in `fortiwatch/feature_permissions.py` explicitly lists them. Existing preset
+in `beacon/feature_permissions.py` explicitly lists them. Existing preset
 permissions and all tenant/object checks remain in force. Multi-customer import
 requires both device and customer write; mixed device batch actions, privileged
 administration and linked model corrections remain delegated only to the existing

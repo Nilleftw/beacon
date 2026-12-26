@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from fortiwatch.product_releases import refresh
+from beacon.product_releases import refresh
 
 if __name__ == "__main__":
     refresh(sys.argv[1], Path(sys.argv[2]))

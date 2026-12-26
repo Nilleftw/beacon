@@ -10,11 +10,11 @@ from uuid import UUID
 import httpx
 from sqlalchemy import create_engine
 
-from fortiwatch.email_delivery import EmailDestination, deliver_email
-from fortiwatch.inventory import TrustedPrincipal
-from fortiwatch.notifications import NotificationEnvelope, process_notification_one
-from fortiwatch.production_guard import verify_production_database
-from fortiwatch.webhook import WebhookDestination, deliver_webhook
+from beacon.email_delivery import EmailDestination, deliver_email
+from beacon.inventory import TrustedPrincipal
+from beacon.notifications import NotificationEnvelope, process_notification_one
+from beacon.production_guard import verify_production_database
+from beacon.webhook import WebhookDestination, deliver_webhook
 
 
 @dataclass(frozen=True)

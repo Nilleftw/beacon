@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.maintenance_status import maintenance_status, pending_request, request_lock, write_request
+from beacon.maintenance_status import maintenance_status, pending_request, request_lock, write_request
 from tools.backup_installation import BackupError, exact_image_id, required_volume_keys, validate_volume_tar
 
 

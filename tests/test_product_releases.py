@@ -3,8 +3,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from fortiwatch.fortios_releases import Document
-from fortiwatch.product_releases import PRODUCTS, build_from_note, model_groups, read_catalog, refresh
+from beacon.fortios_releases import Document
+from beacon.product_releases import PRODUCTS, build_from_note, model_groups, read_catalog, refresh
 
 
 @pytest.mark.parametrize(("key", "text", "build"), [
@@ -73,7 +73,7 @@ def test_failed_catalog_refresh_keeps_verified_build_and_rejects_untrusted_redir
 
 
 def test_authenticator_requires_specific_supported_hardware_list() -> None:
-    from fortiwatch.product_releases import ProductDocument, authenticator_models
+    from beacon.product_releases import ProductDocument, authenticator_models
 
     page = ProductDocument(
         "<p>FortiAuthenticator 6.6.12 supports:</p><ul><li>FortiAuthenticator 300F</li>"
@@ -86,7 +86,7 @@ def test_authenticator_requires_specific_supported_hardware_list() -> None:
 
 
 def test_exact_lan_catalog_and_special_models_are_separate() -> None:
-    from fortiwatch.product_releases import lan_groups
+    from beacon.product_releases import lan_groups
 
     html = '''<p>This document provides release information for FortiAP version 7.4.99, build 0007.</p>
     <h2>Supported models</h2><p>FortiAP version 7.4.99, build 0007 supports the following models:</p>
@@ -104,7 +104,7 @@ def test_exact_lan_catalog_and_special_models_are_separate() -> None:
 
 
 def test_switch_catalog_requires_explicit_sku_table() -> None:
-    from fortiwatch.product_releases import lan_groups
+    from beacon.product_releases import lan_groups
 
     html = '''<h2>Supported models</h2><p>FortiSwitchOS 7.4.99 supports the following models:</p>
     <table><tr><td>FortiSwitch 1xx</td><td>FS-199F, FS-199F-POE</td></tr>
@@ -118,7 +118,7 @@ def test_switch_catalog_requires_explicit_sku_table() -> None:
 
 
 def test_ise_history_requires_exact_ga_date_and_never_models() -> None:
-    from fortiwatch.cisco_ise_releases import parse_history
+    from beacon.cisco_ise_releases import parse_history
 
     html = '''<table><tr><th>Date</th><th>Description</th></tr>
     <tr><td>2025-01-02</td><td>General availability of Cisco ISE release 3.4 cumulative patch 7.</td></tr>

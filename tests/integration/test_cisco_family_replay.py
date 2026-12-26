@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, select
 
-from fortiwatch.cisco_db import import_cisco
-from fortiwatch.cisco_discovery import IOS_XE_FAMILY, ISE_FAMILY
-from fortiwatch.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL, archive_cisco
-from fortiwatch.db import AdvisoryRevision
+from beacon.cisco_db import import_cisco
+from beacon.cisco_discovery import IOS_XE_FAMILY, ISE_FAMILY
+from beacon.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL, archive_cisco
+from beacon.db import AdvisoryRevision
 from tools.run_cisco_source_worker import sync_cycle
 
 pytestmark = pytest.mark.integration

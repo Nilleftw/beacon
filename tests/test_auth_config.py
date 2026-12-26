@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.auth_config import OidcSettings
+from beacon.auth_config import OidcSettings
 
 
 @pytest.fixture

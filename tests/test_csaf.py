@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.advisory_metadata import fortinet_affected_versions
-from fortiwatch.csaf import csaf_advisory_id, discover_csaf, normalize_csaf, parse_product_id
-from fortiwatch.fortinet import Version
+from beacon.advisory_metadata import fortinet_affected_versions
+from beacon.csaf import csaf_advisory_id, discover_csaf, normalize_csaf, parse_product_id
+from beacon.fortinet import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/live-source"
@@ -227,9 +227,9 @@ def _synthetic_csaf_21():
 
 
 def test_csaf_21_preserves_raw_status_rules_and_metric_provenance():
-    from fortiwatch.advisory_metadata import advisory_cvss_base_score, advisory_severity
-    from fortiwatch.fortinet import PRODUCTS
-    from fortiwatch.severity import matched_cvss_scores
+    from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity
+    from beacon.fortinet import PRODUCTS
+    from beacon.severity import matched_cvss_scores
 
     source, url = _synthetic_csaf_21()
     raw = json.dumps(source).encode()

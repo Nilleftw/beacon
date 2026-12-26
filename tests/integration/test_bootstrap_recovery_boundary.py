@@ -10,16 +10,16 @@ from sqlalchemy import insert, select, text
 from sqlalchemy.exc import ProgrammingError
 from test_bootstrap_credential import NEW, OLD, _client, _login, cutover  # noqa: F401
 
-from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover, bootstrap_password_hash
-from fortiwatch.bootstrap_recovery import (
+from beacon.bootstrap_credential import activate_cutover, begin_cutover, bootstrap_password_hash
+from beacon.bootstrap_recovery import (
     bootstrap_recovery_eligible,
     redeem_bootstrap_recovery,
     verify_bootstrap_recovery_email,
 )
-from fortiwatch.db import AuthSession
-from fortiwatch.local_recovery import _digest
-from fortiwatch.sessions import _digest as session_digest
-from fortiwatch.sessions import complete_local_login
+from beacon.db import AuthSession
+from beacon.local_recovery import _digest
+from beacon.sessions import _digest as session_digest
+from beacon.sessions import complete_local_login
 
 pytestmark = pytest.mark.integration
 EMAIL = "synthetic-bootstrap-recovery@example.test"

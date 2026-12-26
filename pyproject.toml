@@ -25,7 +25,7 @@ select = ["E", "F", "I", "UP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["fortiwatch"]
+files = ["beacon"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

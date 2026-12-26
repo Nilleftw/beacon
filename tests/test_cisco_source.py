@@ -7,7 +7,7 @@ from io import BytesIO
 
 import pytest
 
-from fortiwatch.cisco_source import (
+from beacon.cisco_source import (
     BASE_URL,
     CHANGES_URL,
     INDEX_URL,
@@ -126,7 +126,7 @@ def test_large_cisco_advisory_passes_download_and_verification(monkeypatch):
             assert timeout == 5
             return Response(body)
 
-    monkeypatch.setattr("fortiwatch.cisco_source.urllib.request.build_opener", lambda *_: Opener())
+    monkeypatch.setattr("beacon.cisco_source.urllib.request.build_opener", lambda *_: Opener())
     raw = fetch_cisco(BASE_URL + PATH)
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {PATH.split('/')[1]}".encode()
     assert len(raw) == 2_631_633

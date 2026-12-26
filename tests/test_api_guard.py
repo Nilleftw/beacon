@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.api import ApiSettings, create_app
+from beacon.api import ApiSettings, create_app
 
 
 @pytest.mark.parametrize(

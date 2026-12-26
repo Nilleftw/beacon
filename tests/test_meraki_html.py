@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.meraki_html import SOURCE_URL, extract_meraki_table, sync_meraki_html
+from beacon.meraki_html import SOURCE_URL, extract_meraki_table, sync_meraki_html
 
 HTML = b"""<html><body><p>cisco-sa-meraki-mx-vpn-dos-sM5GCfm7</p>
 <p>This vulnerability affects the following Cisco Meraki products if they are running

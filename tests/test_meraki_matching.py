@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from fortiwatch.cisco_matching import cisco_finding_metadata, cisco_matched_cvss, evaluate_cisco
-from fortiwatch.matching import AssetSoftware
-from fortiwatch.meraki_matching import REVIEWED_MX_REVISIONS, meraki_release
-from fortiwatch.meraki_mr import REVIEWED_CVES
+from beacon.cisco_matching import cisco_finding_metadata, cisco_matched_cvss, evaluate_cisco
+from beacon.matching import AssetSoftware
+from beacon.meraki_matching import REVIEWED_MX_REVISIONS, meraki_release
+from beacon.meraki_mr import REVIEWED_CVES
 
 RULES = tuple(REVIEWED_MX_REVISIONS.values())
 ADVISORY_ID = "cisco-sa-synthetic-meraki"
@@ -39,7 +39,7 @@ def payload(cve):
 
 def reviewed(document, monkeypatch, rule):
     raw = json.dumps(document).encode()
-    monkeypatch.setattr("fortiwatch.meraki_matching.REVIEWED_MX_REVISIONS",
+    monkeypatch.setattr("beacon.meraki_matching.REVIEWED_MX_REVISIONS",
                         {(ADVISORY_ID, hashlib.sha256(raw).hexdigest()): rule})
     return raw
 
@@ -236,7 +236,7 @@ def hardening_mx_payload():
 
 def reviewed_mx_hardening(doc, monkeypatch):
     raw = json.dumps(doc).encode()
-    monkeypatch.setattr("fortiwatch.meraki_matching.MX_HARDENING_REVISION",
+    monkeypatch.setattr("beacon.meraki_matching.MX_HARDENING_REVISION",
                         (ADVISORY_ID, hashlib.sha256(raw).hexdigest()))
     return raw
 

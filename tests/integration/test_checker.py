@@ -10,10 +10,10 @@ import pytest
 from fastapi.testclient import TestClient
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ApiSettings, create_app
-from fortiwatch.cisco_db import import_cisco
-from fortiwatch.findings import evaluate_asset, list_findings
-from fortiwatch.inventory import AssetInput, create_asset, create_site
+from beacon.api import ApiSettings, create_app
+from beacon.cisco_db import import_cisco
+from beacon.findings import evaluate_asset, list_findings
+from beacon.inventory import AssetInput, create_asset, create_site
 from tools import run_cisco_checker
 
 pytestmark = pytest.mark.integration
@@ -107,9 +107,9 @@ def test_branch_first_fixed_avoids_unnecessary_exact_lookups(
     import time
     from types import SimpleNamespace
 
-    from fortiwatch import cisco_first_fixed as remediation
-    from fortiwatch.cisco_checker import Checker
-    from fortiwatch.cisco_source import cisco_tracking
+    from beacon import cisco_first_fixed as remediation
+    from beacon.cisco_checker import Checker
+    from beacon.cisco_source import cisco_tracking
 
     owner, app, a, b, user, (other, viewer) = tenant_context
     template = (Path(__file__).parents[1] / "fixtures/cisco/synthetic-cisco-first-fixed.json").read_text()
@@ -234,9 +234,9 @@ def test_branch_first_fixed_avoids_unnecessary_exact_lookups(
 def test_reassess_asa_5500x_against_referenced_first_fixed(tenant_context, tmp_path, monkeypatch):  # noqa: F811
     from copy import deepcopy
 
-    from fortiwatch import cisco_matching
-    from fortiwatch.cisco_firewall import ASA_5500X_SERIES
-    from fortiwatch.cisco_first_fixed import cache_dir
+    from beacon import cisco_matching
+    from beacon.cisco_firewall import ASA_5500X_SERIES
+    from beacon.cisco_first_fixed import cache_dir
 
     owner, app, a, b, principal, (other, viewer) = tenant_context
     template = (Path(__file__).parents[1] / "fixtures/cisco/synthetic-cisco-first-fixed.json").read_text()
@@ -280,7 +280,7 @@ def test_reassess_asa_5500x_against_referenced_first_fixed(tenant_context, tmp_p
 
     with monkeypatch.context() as legacy:
         legacy.setattr(cisco_matching, "firewall_hardware", lambda *_: None)
-        legacy.setattr("fortiwatch.findings.asa_5500x_final_train", lambda *_: None)
+        legacy.setattr("beacon.findings.asa_5500x_final_train", lambda *_: None)
         assert all(evaluate_asset(app, principal, a, asset, "cisco", aid)["match_state"] == "UNKNOWN"
                    for asset in ids)
 
@@ -311,11 +311,11 @@ def test_confirmed_catalogue_correction_reassesses_exact_members(tenant_context,
 
     from sqlalchemy import insert, select
 
-    from fortiwatch.cisco_firewall import ASA_5500X_SERIES
-    from fortiwatch.db import Asset, EvaluationJob, MspGrant
-    from fortiwatch.inventory import TrustedPrincipal, get_asset_detail
-    from fortiwatch.jobs import process_one
-    from fortiwatch.workflow import WorkflowChange, change_workflow, list_workflow_events
+    from beacon.cisco_firewall import ASA_5500X_SERIES
+    from beacon.db import Asset, EvaluationJob, MspGrant
+    from beacon.inventory import TrustedPrincipal, get_asset_detail
+    from beacon.jobs import process_one
+    from beacon.workflow import WorkflowChange, change_workflow, list_workflow_events
 
     owner, app, a, b, operator, (other, viewer) = tenant_context
     technician = TrustedPrincipal(uuid4())

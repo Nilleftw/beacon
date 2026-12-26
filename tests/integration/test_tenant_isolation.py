@@ -15,17 +15,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, func, insert, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from fortiwatch import cmdb_import, csv_import, jobs
-from fortiwatch.api import ApiSettings, ProductionApiSettings, create_app
-from fortiwatch.audit import list_audit
-from fortiwatch.auth_api import AuthApiSettings, create_auth_app
-from fortiwatch.auth_claims import EntraIdentity
-from fortiwatch.auth_config import OidcSettings
-from fortiwatch.cisco_db import BACKFILL_FAMILIES, import_cisco, scan_cisco_paths, sync_recent_ios_xe
-from fortiwatch.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
-from fortiwatch.cmdb_import import CSVStateConflict, commit_cmdb_csv, preview_cmdb_csv
-from fortiwatch.csv_import import CSVImportError, commit_asset_csv, preview_asset_csv
-from fortiwatch.db import (
+from beacon import cmdb_import, csv_import, jobs
+from beacon.api import ApiSettings, ProductionApiSettings, create_app
+from beacon.audit import list_audit
+from beacon.auth_api import AuthApiSettings, create_auth_app
+from beacon.auth_claims import EntraIdentity
+from beacon.auth_config import OidcSettings
+from beacon.cisco_db import BACKFILL_FAMILIES, import_cisco, scan_cisco_paths, sync_recent_ios_xe
+from beacon.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
+from beacon.cmdb_import import CSVStateConflict, commit_cmdb_csv, preview_cmdb_csv
+from beacon.csv_import import CSVImportError, commit_asset_csv, preview_asset_csv
+from beacon.db import (
     AdvisoryRevision,
     Asset,
     AssetObservation,
@@ -46,14 +46,14 @@ from fortiwatch.db import (
     Tenant,
     WorkflowEvent,
 )
-from fortiwatch.epss import epss_url
-from fortiwatch.epss_db import import_epss
-from fortiwatch.export import export_findings
-from fortiwatch.findings import evaluate_asset, finding_overview, list_findings
-from fortiwatch.fortinet_history import backfill_historical
-from fortiwatch.fortinet_history_checkpoint import sync_historical_catalog
-from fortiwatch.importer import import_advisory_description, import_csaf
-from fortiwatch.inventory import (
+from beacon.epss import epss_url
+from beacon.epss_db import import_epss
+from beacon.export import export_findings
+from beacon.findings import evaluate_asset, finding_overview, list_findings
+from beacon.fortinet_history import backfill_historical
+from beacon.fortinet_history_checkpoint import sync_historical_catalog
+from beacon.importer import import_advisory_description, import_csaf
+from beacon.inventory import (
     AssetConflict,
     AssetInput,
     TrustedPrincipal,
@@ -65,15 +65,15 @@ from fortiwatch.inventory import (
     list_sites,
     update_asset_version,
 )
-from fortiwatch.jobs import process_one, reconcile_tenant, reconcile_tenant_page
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_auth import LocalAuthSettings, LocalObserver, LocalOperator, hash_password
-from fortiwatch.matching import NO_FORTIOS_STATUS_REASON, Applicability
-from fortiwatch.notifications import list_notifications, process_notification_one
-from fortiwatch.production import create_production_app
-from fortiwatch.production_guard import EXPECTED_MIGRATION, verify_production_database
-from fortiwatch.sessions import (
+from beacon.jobs import process_one, reconcile_tenant, reconcile_tenant_page
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_auth import LocalAuthSettings, LocalObserver, LocalOperator, hash_password
+from beacon.matching import NO_FORTIOS_STATUS_REASON, Applicability
+from beacon.notifications import list_notifications, process_notification_one
+from beacon.production import create_production_app
+from beacon.production_guard import EXPECTED_MIGRATION, verify_production_database
+from beacon.sessions import (
     COOKIE_NAME,
     begin_oauth,
     cleanup_expired_sessions,
@@ -84,8 +84,8 @@ from fortiwatch.sessions import (
     session_identity,
     verify_csrf,
 )
-from fortiwatch.webhook import WebhookDestination, deliver_webhook
-from fortiwatch.workflow import WorkflowChange, WorkflowConflict, change_workflow, list_workflow_events
+from beacon.webhook import WebhookDestination, deliver_webhook
+from beacon.workflow import WorkflowChange, WorkflowConflict, change_workflow, list_workflow_events
 from tools.run_prod_worker import process_cycle
 
 pytestmark = pytest.mark.integration
@@ -422,7 +422,7 @@ def csv_named_rows(site_name, *hostnames):
 
 
 def test_cmdb_inventory_names_allow_underscores_and_round_trip(tenant_context):
-    from fortiwatch.inventory import edit_asset_identity
+    from beacon.inventory import edit_asset_identity
 
     _owner, app, tenant, _other, principal, _others = tenant_context
     site = create_site(app, principal, tenant, "Synthetic CMDB lab")
@@ -489,7 +489,7 @@ def test_cmdb_reconcile_accepts_site_names(tenant_context):
 def test_synthetic_fortinet_matrix_import_rechecks_only_verified_switch_builds(
     tenant_context, monkeypatch,
 ):
-    from fortiwatch.matching import FORTISWITCH_VERIFIED_BUILDS, VERIFIED_INSTALLED_RELEASES
+    from beacon.matching import FORTISWITCH_VERIFIED_BUILDS, VERIFIED_INSTALLED_RELEASES
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer) = tenant_context
     site = create_site(app, principal_a, tenant_a, "Synthetic Fortinet Validation")
@@ -938,7 +938,7 @@ def test_cmdb_fortios_ga_build_is_preserved_and_matched(tenant_context):
 
 
 def test_product_index_routes_jobs_and_records_source_review_once(tenant_context):
-    from fortiwatch.product_scope import current_scope_review
+    from beacon.product_scope import current_scope_review
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer) = tenant_context
     source = json.loads(CSAF_RAW)
@@ -993,7 +993,7 @@ def test_product_index_routes_jobs_and_records_source_review_once(tenant_context
 
 
 def test_unrelated_product_is_not_counted_or_exported_but_reappears_for_a_new_revision(tenant_context):
-    from fortiwatch.matching import OUTSIDE_PRODUCT_SCOPE_PREFIX
+    from beacon.matching import OUTSIDE_PRODUCT_SCOPE_PREFIX
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer) = tenant_context
     source = json.loads(CSAF_RAW)
@@ -1247,7 +1247,7 @@ def test_kev_badge_requires_exact_affected_cve(tenant_context):
 
 
 def assert_status_parity(app, principal, tenant, team=None):
-    from fortiwatch.advisory_status import CatalogIndices, advisory_status
+    from beacon.advisory_status import CatalogIndices, advisory_status
 
     legacy = finding_overview(app, principal, tenant, include_unresolved=True, team_scope=team)
     expected = {(r["vendor"], r["advisory_id"]): r for r in legacy["items"]}
@@ -1265,7 +1265,7 @@ def test_compact_advisory_scope(tenant_context, size):
 
     from sqlalchemy import event
 
-    from fortiwatch.advisory_status import CatalogIndices, advisory_status
+    from beacon.advisory_status import CatalogIndices, advisory_status
 
     owner, app, a, b, local, (foreign, viewer) = tenant_context
     operator, technician = TrustedPrincipal(uuid4()), TrustedPrincipal(uuid4())
@@ -1482,12 +1482,12 @@ def test_csv_import_to_durable_job_to_finding(tenant_context):
 def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context, tmp_path, monkeypatch):
     from datetime import date
 
-    from fortiwatch.source_health import record_fortinet_history
+    from beacon.source_health import record_fortinet_history
 
     owner, app, tenant, _other, principal, _others = tenant_context
     monkeypatch.setenv("FW_FORTINET_HISTORY_ENABLED", "1")
     monkeypatch.setenv("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
     site = create_site(app, principal, tenant, "Synthetic site")
     asset = create_asset(app, principal, tenant, AssetInput(
         site, "first-assessment.example", "fortinet", "fortimanager", "7.4.9",
@@ -1539,8 +1539,8 @@ def test_first_assessment_runs_while_cisco_history_is_pending(tenant_context, tm
     legacy_raw = (ROOT / "tests/fixtures/cisco/synthetic-cisco-firewall.json").read_bytes()
     legacy_id = Path(legacy).stem
     digest = hashlib.sha256(legacy_raw).hexdigest()
-    monkeypatch.setattr("fortiwatch.cisco_matching.REVIEWED_FIREWALL_REVISIONS", {(legacy_id, digest)})
-    monkeypatch.setattr("fortiwatch.cisco_product_scope.REVIEWED_FIREWALL_REVISIONS", {(legacy_id, digest)})
+    monkeypatch.setattr("beacon.cisco_matching.REVIEWED_FIREWALL_REVISIONS", {(legacy_id, digest)})
+    monkeypatch.setattr("beacon.cisco_product_scope.REVIEWED_FIREWALL_REVISIONS", {(legacy_id, digest)})
     newest_raw = json.dumps({
         "document": {"csaf_version": "2.0", "tracking": {"id": Path(newest).stem, "status": "final"}},
         "product_tree": {"branches": [{"category": "vendor", "name": "Cisco",
@@ -1656,7 +1656,7 @@ def test_evaluation_job_retries_and_stops_after_three_failures(tenant_context, m
     def fail(*_args, **_kwargs):
         raise RuntimeError("synthetic worker failure")
 
-    monkeypatch.setattr("fortiwatch.findings.evaluate_asset", fail)
+    monkeypatch.setattr("beacon.findings.evaluate_asset", fail)
     for attempt in (1, 2, 3):
         result = process_one(app, principal_a, tenant_a)
         assert result is not None and result["attempts"] == attempt
@@ -1711,8 +1711,8 @@ def test_reviewed_cvrf_fallback_evaluates_and_preserves_primary_history(
     cvrf_url = f"https://fortiguard.fortinet.com/psirt/cvrf/{advisory_id}"
     xml = (ROOT / "tests/fixtures/fortinet-cvrf/synthetic-fg-ir-21-165.xml").read_bytes()
     digest = hashlib.sha256(xml).hexdigest()
-    monkeypatch.setattr("fortiwatch.matching.REVIEWED_CVRF_REVISIONS", {(advisory_id, digest)})
-    monkeypatch.setattr("fortiwatch.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("beacon.matching.REVIEWED_CVRF_REVISIONS", {(advisory_id, digest)})
+    monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
     primary = json.loads(CSAF_RAW)
     primary["document"]["tracking"]["id"] = advisory_id
     affected_entries = primary.pop("vulnerabilities")
@@ -1813,7 +1813,7 @@ def test_fortinet_parser_revision_requeues_same_source_bytes(tenant_context, mon
         site, "parser.example", "fortinet", "fortimanager", "7.4.9",
     ))
     with monkeypatch.context() as patcher:
-        patcher.setattr("fortiwatch.findings.FORTINET_PARSER_REVISION", "previous-parser")
+        patcher.setattr("beacon.findings.FORTINET_PARSER_REVISION", "previous-parser")
         assert process_one(app, principal_a, tenant_a)["status"] == "DONE"
         assert reconcile_tenant(app, principal_a, tenant_a) == 0
     assert list_findings(app, principal_a, tenant_a)[0]["evaluation_stale"] is True
@@ -1827,7 +1827,7 @@ def test_fortinet_parser_revision_requeues_same_source_bytes(tenant_context, mon
 
 
 def test_verified_build_requeues_only_matching_fortianalyzer_inventory(tenant_context, monkeypatch):
-    from fortiwatch.matching import FORTIANALYZER_VERIFIED_BUILDS, VERIFIED_INSTALLED_RELEASES
+    from beacon.matching import FORTIANALYZER_VERIFIED_BUILDS, VERIFIED_INSTALLED_RELEASES
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer_a) = tenant_context
     import_csaf(owner, CSAF_RAW, CSAF_URL)
@@ -1867,8 +1867,8 @@ def test_parser_revision_new_positive_notifies_once(tenant_context, monkeypatch)
         site, "cloud-unknown.example", "fortinet", "fortimanager_cloud", "7.4.9",
     ))
     with monkeypatch.context() as patcher:
-        patcher.setattr("fortiwatch.findings.FORTINET_PARSER_REVISION", "previous-parser")
-        patcher.setattr("fortiwatch.findings.evaluate_csaf", lambda raw, _url, _asset: Applicability(
+        patcher.setattr("beacon.findings.FORTINET_PARSER_REVISION", "previous-parser")
+        patcher.setattr("beacon.findings.evaluate_csaf", lambda raw, _url, _asset: Applicability(
             "UNKNOWN", "UNKNOWN", "FG-IR-26-247", hashlib.sha256(raw).hexdigest(), (),
             "previous parser could not map Cloud product",
         ))
@@ -2176,7 +2176,7 @@ def test_oidc_callback_uses_server_bound_customer_and_csrf(
     def client_factory():
         return httpx.Client(transport=httpx.MockTransport(provider))
 
-    monkeypatch.setattr("fortiwatch.auth_api.exchange_code", lambda *_: EntraIdentity(
+    monkeypatch.setattr("beacon.auth_api.exchange_code", lambda *_: EntraIdentity(
         entra_tenant, principal_a.id, "operator@example.test",
         account_label="S. de la Cruz‑Sjöberg" if use_default_workspace else None,
     ))
@@ -2221,7 +2221,7 @@ def test_oidc_callback_uses_server_bound_customer_and_csrf(
 
 @pytest.fixture
 def emergency_accounts(tenant_context):
-    from fortiwatch.db import ManagedLocalAccount
+    from beacon.db import ManagedLocalAccount
 
     owner, _, _, _, operator, _ = tenant_context
     password = "disposable-operator-password"
@@ -2242,7 +2242,7 @@ def emergency_accounts(tenant_context):
 
 
 def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatch, emergency_accounts):
-    from fortiwatch.sessions import complete_local_login
+    from beacon.sessions import complete_local_login
 
     owner, app, workspace, _, operator, (_, viewer) = tenant_context
     origin = "https://fortiwatch.example"
@@ -2266,7 +2266,7 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
         return httpx.Response(200, json={"keys": [{"kty": "RSA"}]})
 
     identity = EntraIdentity(oidc.tenant_id, viewer.id, "viewer@example.test")
-    monkeypatch.setattr("fortiwatch.auth_api.exchange_code", lambda *_: identity)
+    monkeypatch.setattr("beacon.auth_api.exchange_code", lambda *_: identity)
     settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], oidc, True)
     api = create_production_app(settings, lambda: httpx.Client(transport=httpx.MockTransport(provider)))
     with TestClient(api, base_url=origin, follow_redirects=False) as client:
@@ -2422,7 +2422,7 @@ def test_production_startup_requires_local_login_throttle_privileges(tenant_cont
 
 
 def test_local_activity_only_renews_a_live_current_session(tenant_context):
-    from fortiwatch.sessions import CSRF_COOKIE_NAME
+    from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant, _, operator, _ = tenant_context
     origin = "https://fortiwatch.example"
@@ -2721,7 +2721,7 @@ def test_combined_production_app_authenticates_before_customer_data(tenant_conte
             return httpx.Response(200, json={"keys": [{"kty": "RSA"}]})
         raise AssertionError("unexpected provider request")
 
-    monkeypatch.setattr("fortiwatch.auth_api.exchange_code", lambda *_: EntraIdentity(
+    monkeypatch.setattr("beacon.auth_api.exchange_code", lambda *_: EntraIdentity(
         entra_tenant, principal_a.id,
     ))
     settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
@@ -2802,10 +2802,10 @@ def test_cisco_firewall_import_shows_site_impact_and_exact_severity(
         train = ".".join(ftd_version.split(".")[:2]).encode()
         raw = raw.replace(b'"name": "7.4"', b'"name": "' + train + b'"')
     advisory_id = "cisco-sa-synthetic-firewall"
-    monkeypatch.setattr("fortiwatch.cisco_matching.REVIEWED_FIREWALL_REVISIONS",
+    monkeypatch.setattr("beacon.cisco_matching.REVIEWED_FIREWALL_REVISIONS",
                         {(advisory_id, hashlib.sha256(raw).hexdigest())})
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {advisory_id}.json".encode()
-    monkeypatch.setattr("fortiwatch.cisco_product_scope.REVIEWED_FIREWALL_REVISIONS",
+    monkeypatch.setattr("beacon.cisco_product_scope.REVIEWED_FIREWALL_REVISIONS",
                         {(advisory_id, hashlib.sha256(raw).hexdigest())})
     import_cisco(owner, raw, checksum, f"2026/{advisory_id}.json")
     with app.connect() as connection:
@@ -2884,7 +2884,7 @@ def test_cisco_exact_version_import_and_tenant_evaluation(
         BASE_URL + path + ".sha512": checksum,
     }
     if product == "ios":
-        monkeypatch.setattr("fortiwatch.cisco_matching.REVIEWED_IOS_REVISIONS",
+        monkeypatch.setattr("beacon.cisco_matching.REVIEWED_IOS_REVISIONS",
                             {("cisco-sa-synthetic", hashlib.sha256(raw).hexdigest())})
         imported_rows, skipped, failures = scan_cisco_paths(
             owner, tmp_path, [path], source.__getitem__, families=BACKFILL_FAMILIES,
@@ -3613,7 +3613,7 @@ def test_findings_multiselect_preserves_pairs_and_scopes_before_pagination(tenan
     cisco_id = "cisco-sa-synthetic-firewall"
     cisco = (ROOT / "tests/fixtures/cisco/synthetic-cisco-firewall.json").read_bytes()
     digest = hashlib.sha256(cisco).hexdigest()
-    monkeypatch.setattr("fortiwatch.cisco_matching.REVIEWED_FIREWALL_REVISIONS", {(cisco_id, digest)})
+    monkeypatch.setattr("beacon.cisco_matching.REVIEWED_FIREWALL_REVISIONS", {(cisco_id, digest)})
     checksum = f"{hashlib.sha512(cisco).hexdigest()}  {cisco_id}.json".encode()
     import_cisco(owner, cisco, checksum, f"2026/{cisco_id}.json")
 
@@ -3732,7 +3732,7 @@ def test_unified_catalog_preserves_unassessed_and_tenant_scope(tenant_context):
 
 
 def test_meraki_reviewed_firmware_import_and_tenant_scope(tenant_context, monkeypatch, tmp_path):
-    from fortiwatch.meraki_matching import REVIEWED_MX_REVISIONS
+    from beacon.meraki_matching import REVIEWED_MX_REVISIONS
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer_a) = tenant_context
     rule = next(iter(REVIEWED_MX_REVISIONS.values()))
@@ -3760,8 +3760,8 @@ def test_meraki_reviewed_firmware_import_and_tenant_scope(tenant_context, monkey
         }],
     }).encode()
     digest = hashlib.sha256(raw).hexdigest()
-    monkeypatch.setattr("fortiwatch.meraki_matching.REVIEWED_MX_REVISIONS", {(advisory_id, digest): rule})
-    monkeypatch.setattr("fortiwatch.cisco_product_scope.REVIEWED_MX_REVISIONS", {(advisory_id, digest): rule})
+    monkeypatch.setattr("beacon.meraki_matching.REVIEWED_MX_REVISIONS", {(advisory_id, digest): rule})
+    monkeypatch.setattr("beacon.cisco_product_scope.REVIEWED_MX_REVISIONS", {(advisory_id, digest): rule})
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {advisory_id}.json".encode()
     fetch = {BASE_URL + path: raw, BASE_URL + path + ".sha512": checksum}.__getitem__
     imported, skipped, failures = scan_cisco_paths(
@@ -3832,7 +3832,7 @@ def test_meraki_mr_specific_cve_and_tenant_scope(tenant_context, monkeypatch, tm
             "CVE-2026-76469", "CVE-2026-76470", "CVE-2026-76472",
         ))],
     }).encode()
-    monkeypatch.setattr("fortiwatch.meraki_mr.REVIEWED_MR_REVISIONS",
+    monkeypatch.setattr("beacon.meraki_mr.REVIEWED_MR_REVISIONS",
                         {(advisory_id, hashlib.sha256(raw).hexdigest())})
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {advisory_id}.json".encode()
     fetch = {BASE_URL + path: raw, BASE_URL + path + ".sha512": checksum}.__getitem__
@@ -3876,7 +3876,7 @@ def test_meraki_ms_prose_evidence_and_tenant_scope(
     advisory_id = f"cisco-sa-synthetic-ms-{scope}"
     path = f"2026/{advisory_id}.json"
     raw = (ROOT / f"tests/fixtures/cisco/synthetic-meraki-ms-{scope}.json").read_bytes()
-    monkeypatch.setattr("fortiwatch.meraki_ms.REVIEWED_MS_REVISIONS",
+    monkeypatch.setattr("beacon.meraki_ms.REVIEWED_MS_REVISIONS",
                         {(advisory_id, hashlib.sha256(raw).hexdigest()): scope})
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {advisory_id}.json".encode()
     fetch = {BASE_URL + path: raw, BASE_URL + path + ".sha512": checksum}.__getitem__
@@ -4032,7 +4032,7 @@ def test_delivery_filters_before_pagination_and_device_export_scope(tenant_conte
         assert foreign.status_code == 200 and b"old.example" not in foreign.content
 
 def test_responsible_team_is_scoped_audited_and_does_not_invalidate_matching(tenant_context):
-    from fortiwatch.inventory import AssetConflict, get_asset_detail, update_asset_team
+    from beacon.inventory import AssetConflict, get_asset_detail, update_asset_team
 
     owner, app, tenant_a, tenant_b, analyst, (other, viewer) = tenant_context
     import_csaf(owner, CSAF_RAW, CSAF_URL)
@@ -4093,7 +4093,7 @@ def test_sites_search_is_literal_and_reaches_beyond_the_first_hundred(tenant_con
 
 
 def test_team_workqueue_filters_before_pagination_and_customer_does_not_change_site_or_access(tenant_context):
-    from fortiwatch.inventory import edit_asset_identity, update_asset_team
+    from beacon.inventory import edit_asset_identity, update_asset_team
 
     owner, app, a, b, principal, (other, viewer) = tenant_context
     shared = create_site(app, principal, a, "Synthetic shared datacenter")
@@ -4155,7 +4155,7 @@ def test_team_workqueue_filters_before_pagination_and_customer_does_not_change_s
 
 
 def test_customer_team_options_are_authorized_without_reassigning_devices(tenant_context):
-    from fortiwatch.directory_admin import rename_customer
+    from beacon.directory_admin import rename_customer
 
     owner, app, a, b, principal, (other, viewer) = tenant_context
     site = create_site(app, principal, a, "Synthetic owner team test site")
@@ -4200,7 +4200,7 @@ def test_customer_team_options_are_authorized_without_reassigning_devices(tenant
 
 
 def test_asset_save_is_atomic_with_version_recheck_and_separate_labels(tenant_context):
-    from fortiwatch.inventory import AssetConflict, edit_asset_identity, get_asset_detail
+    from beacon.inventory import AssetConflict, edit_asset_identity, get_asset_detail
 
     owner, app, tenant, other_tenant, principal, (_other, viewer) = tenant_context
     site = create_site(app, principal, tenant, "Synthetic user datacenter")
@@ -4264,7 +4264,7 @@ def test_edit_device_saves_unlisted_version_and_reassesses(tenant_context):
 
 
 def test_open_actions_group_same_device_and_exact_fix_before_pagination(tenant_context):
-    from fortiwatch.inventory import update_asset_team
+    from beacon.inventory import update_asset_team
 
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, _viewer_a) = tenant_context
     site = create_site(app, principal_a, tenant_a, "Shared lab")
@@ -4361,7 +4361,7 @@ def test_single_device_model_edit_preserves_firmware_and_rejects_stale_value(ten
 def test_device_model_catalogue_reuses_concurrent_variants_and_audits_rename(tenant_context):
     from concurrent.futures import ThreadPoolExecutor
 
-    from fortiwatch.db import DeviceModel, DeviceModelName
+    from beacon.db import DeviceModel, DeviceModelName
 
     owner, app, tenant_id, _, operator, (_, viewer) = tenant_context
     technician = TrustedPrincipal(uuid4())
@@ -4428,7 +4428,7 @@ def test_device_model_catalogue_reuses_concurrent_variants_and_audits_rename(ten
 
 
 def test_external_asset_id_is_optional_exact_unique_and_tenant_scoped(tenant_context):
-    from fortiwatch.inventory import edit_asset_identity
+    from beacon.inventory import edit_asset_identity
 
     _, app, tenant_a, tenant_b, principal_a, (principal_b, viewer_a) = tenant_context
     site_a = create_site(app, principal_a, tenant_a, "Site with IDs")
@@ -4513,7 +4513,7 @@ def test_cmdb_links_id_then_resolves_changed_hostname_and_rejects_conflicts(tena
 
 
 def test_technician_queues_keep_verified_fix_distinct_from_analyst_decision(tenant_context):
-    from fortiwatch.technician_work import technician_work_items
+    from beacon.technician_work import technician_work_items
 
     owner, app, tenant, other_tenant, principal, _ = tenant_context
     site = create_site(app, principal, tenant, "Synthetic lab")
@@ -4563,8 +4563,8 @@ def test_technician_queues_keep_verified_fix_distinct_from_analyst_decision(tena
 
 
 def test_action_notices_group_priority_and_reopen_expired_risk(tenant_context):
-    from fortiwatch.action_notices import action_notices
-    from fortiwatch.inventory import edit_asset_identity
+    from beacon.action_notices import action_notices
+    from beacon.inventory import edit_asset_identity
 
     owner, app, tenant, foreign, principal, (_, viewer) = tenant_context
     site = create_site(app, principal, tenant, "Synthetic lab")
@@ -4601,7 +4601,7 @@ def test_action_notices_group_priority_and_reopen_expired_risk(tenant_context):
 
 
 def test_pdf_queue_groups_same_action_across_sites_with_observed_progress(tenant_context):
-    from fortiwatch.inventory import edit_asset_identity
+    from beacon.inventory import edit_asset_identity
 
     owner, app, tenant, foreign, principal, _ = tenant_context
     alpha = create_site(app, principal, tenant, "Synthetic Alpha")
@@ -4687,7 +4687,7 @@ def test_workflow_batch_is_atomic_exact_scoped_and_audited(tenant_context, final
     not_selected = add(tenant_a, analyst, site, "not-selected.example")
     uncertain = add(tenant_a, analyst, site, "uncertain.example", "7.4.9 build6002")
     retired = add(tenant_a, analyst, site, "retired.example")
-    from fortiwatch.inventory import change_asset_retirement
+    from beacon.inventory import change_asset_retirement
 
     change_asset_retirement(app, analyst, tenant_a, UUID(retired["asset_id"]), "retire")
     other_tenant = add(tenant_b, other_analyst, other_site, "different-tenant.example")
@@ -4785,7 +4785,7 @@ def test_workflow_batch_is_atomic_exact_scoped_and_audited(tenant_context, final
 def test_asset_assignment_options_search_bounded_workspace_inventory(tenant_context):
     from fastapi.testclient import TestClient
 
-    from fortiwatch.api import ApiSettings, create_app
+    from beacon.api import ApiSettings, create_app
 
     owner, app, tenant, other_tenant, principal, (other, viewer) = tenant_context
     site = create_site(app, principal, tenant, "Synthetic Site A")
@@ -4830,7 +4830,7 @@ def test_asset_assignment_options_search_bounded_workspace_inventory(tenant_cont
 
 
 def test_carbon_directory_retains_default_site_subset_and_enforces_mutation_scope(tenant_context):
-    from fortiwatch.inventory import change_site
+    from beacon.inventory import change_site
 
     owner, app, tenant, other_tenant, principal, (other, viewer) = tenant_context
     active = create_site(app, principal, tenant, "Active office")
@@ -5094,7 +5094,7 @@ def test_directory_csv_routes_customers_and_only_creates_approved_records(tenant
 
 
 def test_directory_csv_matches_long_site_ids_inside_the_selected_customer(tenant_context):
-    from fortiwatch.directory_csv import commit_directory_csv, preview_directory_csv
+    from beacon.directory_csv import commit_directory_csv, preview_directory_csv
 
     owner, app, tenant, other_tenant, principal, (other, _) = tenant_context
     code = "LABSTOCKHOLM11"
@@ -5125,7 +5125,7 @@ def test_directory_csv_matches_long_site_ids_inside_the_selected_customer(tenant
 
 
 def test_directory_csv_imports_missing_firmware_without_inventing_a_version(tenant_context):
-    from fortiwatch.directory_csv import commit_directory_csv, preview_directory_csv
+    from beacon.directory_csv import commit_directory_csv, preview_directory_csv
 
     owner, app, tenant, _other, principal, _others = tenant_context
     import_csaf(owner, CSAF_RAW, CSAF_URL)
@@ -5170,9 +5170,9 @@ def test_directory_csv_imports_missing_firmware_without_inventing_a_version(tena
 def test_pilot_directory_import_only_exposes_existing_scope_and_new_customer(tenant_context):
     from sqlalchemy.engine import make_url
 
-    from fortiwatch.directory_admin import can_create_customer
-    from fortiwatch.directory_csv import commit_directory_csv, preview_directory_csv
-    from fortiwatch.msp_overview import msp_overview
+    from beacon.directory_admin import can_create_customer
+    from beacon.directory_csv import commit_directory_csv, preview_directory_csv
+    from beacon.msp_overview import msp_overview
 
     owner, app, own, other, principal, (other_principal, _) = tenant_context
     app_role = make_url(os.environ["FORTIWATCH_APP_DATABASE_URL"]).username
@@ -5209,7 +5209,7 @@ def test_pilot_directory_import_only_exposes_existing_scope_and_new_customer(ten
         assert not new["can_manage"]
         assert not can_create_customer(app, principal)
         with app.begin() as conn:
-            from fortiwatch.inventory import authorize
+            from beacon.inventory import authorize
 
             assert authorize(conn, principal, new["workspace_id"], write=True).role == "analyst"
             with pytest.raises(PermissionError):
@@ -5226,9 +5226,9 @@ def test_pilot_directory_import_only_exposes_existing_scope_and_new_customer(ten
 def test_customer_directory_lifecycle_has_no_cascade(tenant_context):
     from sqlalchemy.engine import make_url
 
-    from fortiwatch.directory_admin import DirectoryConflict, change_customer_lifecycle, rename_customer
-    from fortiwatch.inventory import change_site
-    from fortiwatch.msp_overview import msp_overview
+    from beacon.directory_admin import DirectoryConflict, change_customer_lifecycle, rename_customer
+    from beacon.inventory import change_site
+    from beacon.msp_overview import msp_overview
 
     owner, app, own, other, principal, (other_principal, _) = tenant_context
     with owner.begin() as conn:
@@ -5279,7 +5279,7 @@ def test_customer_directory_lifecycle_has_no_cascade(tenant_context):
 
 def test_pilot_workspace_directory_respects_grants(tenant_context):
     owner, app, tenant_a, tenant_b, principal_a, (_principal_b, viewer_a) = tenant_context
-    from fortiwatch.msp_overview import msp_workspaces
+    from beacon.msp_overview import msp_workspaces
 
     assert msp_workspaces(app, principal_a, 100, 0)["items"] == [{
         "id": tenant_a, "name": "Synthetic Customer A", "customer_code": None,
@@ -5304,7 +5304,7 @@ def test_pilot_workspace_directory_respects_grants(tenant_context):
 
 def test_asset_group_actions_are_atomic_and_customer_scoped(tenant_context):
     owner, app, tenant_a, tenant_b, principal_a, (principal_b, viewer_a) = tenant_context
-    from fortiwatch.inventory import AssetBatchTarget, change_asset_batch
+    from beacon.inventory import AssetBatchTarget, change_asset_batch
 
     site_a = create_site(app, principal_a, tenant_a, "Synthetic origin")
     target_site = create_site(app, principal_a, tenant_a, "Synthetic destination")
@@ -5344,7 +5344,7 @@ def test_asset_group_actions_are_atomic_and_customer_scoped(tenant_context):
 
 def test_change_customer_teams_rolls_back_if_one_customer_is_not_authorized(tenant_context):
     owner, app, tenant_a, tenant_b, principal_a, _ = tenant_context
-    from fortiwatch.directory_admin import DirectoryConflict, change_customer_teams
+    from beacon.directory_admin import DirectoryConflict, change_customer_teams
 
     selected = [(tenant_a, None), (tenant_b, None)]
     with pytest.raises(PermissionError):
@@ -5363,8 +5363,8 @@ def test_change_customer_teams_rolls_back_if_one_customer_is_not_authorized(tena
 
 
 def test_global_technician_can_assign_multiple_customer_teams_without_local_grants(tenant_context):
-    from fortiwatch.directory_admin import change_customer_teams
-    from fortiwatch.msp_overview import msp_overview
+    from beacon.directory_admin import change_customer_teams
+    from beacon.msp_overview import msp_overview
 
     owner, app, tenant_a, tenant_b, _, (_, viewer) = tenant_context
     technician = TrustedPrincipal(uuid4())
@@ -5413,7 +5413,7 @@ def test_repair_fortinet_scope_restores_legacy_findings_filter(tenant_context):
 
 
 def test_reviewed_exposure_rechecks_same_input_and_preserves_history(tenant_context, monkeypatch):
-    from fortiwatch import matching
+    from beacon import matching
 
     owner, app, tenant_id, _, principal, _ = tenant_context
     key = "FG-IR-26-247"
@@ -5445,7 +5445,7 @@ def test_reviewed_exposure_rechecks_same_input_and_preserves_history(tenant_cont
 
 
 def test_site_ids_are_optional_normalized_and_unique_per_customer(tenant_context):
-    from fortiwatch.inventory import TrustedPrincipal
+    from beacon.inventory import TrustedPrincipal
 
     owner, app, tenant, foreign, principal, (other, viewer) = tenant_context
     legacy = create_site(app, principal, tenant, "Legacy office")
@@ -5492,7 +5492,7 @@ def test_site_ids_are_optional_normalized_and_unique_per_customer(tenant_context
 
 
 def test_fortinet_catalog_restores_ratings_using_revision_bound_psirt_evidence(tenant_context):
-    from fortiwatch.importer import import_cvrf
+    from beacon.importer import import_cvrf
     from tools.backfill_fortinet_ratings import backfill_rating_evidence
 
     owner, _, tenant_a, _, principal_a, _ = tenant_context
@@ -5551,15 +5551,15 @@ def test_fortinet_catalog_restores_ratings_using_revision_bound_psirt_evidence(t
 def test_technician_can_edit_and_decommission_inventory_without_delete(tenant_context):
     from sqlalchemy.engine import make_url
 
-    from fortiwatch.directory_admin import DirectoryConflict, change_customer_lifecycle, rename_customer
-    from fortiwatch.inventory import (
+    from beacon.directory_admin import DirectoryConflict, change_customer_lifecycle, rename_customer
+    from beacon.inventory import (
         AssetConflict,
         change_asset_retirement,
         change_site,
         edit_asset_identity,
         remove_retired_inventory,
     )
-    from fortiwatch.msp_overview import msp_overview
+    from beacon.msp_overview import msp_overview
 
     owner, app, own, other, admin, (_, viewer) = tenant_context
     tech = TrustedPrincipal(uuid4())
@@ -5622,8 +5622,8 @@ def test_technician_can_edit_and_decommission_inventory_without_delete(tenant_co
 
 
 def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context):
-    from fortiwatch.db import ManagedLocalAccount
-    from fortiwatch.sessions import CSRF_COOKIE_NAME
+    from beacon.db import ManagedLocalAccount
+    from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant_a, tenant_b, operator, _ = tenant_context
     origin = "https://fortiwatch.example"
@@ -5827,8 +5827,8 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
     from alembic import command
     from alembic.config import Config
 
-    from fortiwatch.db import ManagedLocalAccount
-    from fortiwatch.sessions import CSRF_COOKIE_NAME
+    from beacon.db import ManagedLocalAccount
+    from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant, _, bootstrap, _ = tenant_context
     origin = "https://fortiwatch.example"
@@ -5882,7 +5882,7 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
 
 
 def test_device_model_choices_include_authorized_inventory_without_publication(tenant_context):
-    from fortiwatch.device_models import list_models
+    from beacon.device_models import list_models
 
     owner, app, tenant_a, tenant_b, operator_a, (operator_b, viewer_a) = tenant_context
     site_a = create_site(app, operator_a, tenant_a, "Synthetic Site A")
@@ -5914,8 +5914,8 @@ def test_device_model_choices_include_authorized_inventory_without_publication(t
 
 
 def test_device_model_casing_is_canonical_on_create_rename_and_read(tenant_context):
-    from fortiwatch.db import DeviceModel, DeviceModelName
-    from fortiwatch.device_models import list_models, save_model
+    from beacon.db import DeviceModel, DeviceModelName
+    from beacon.device_models import list_models, save_model
 
     owner, app, tenant_id, _, operator, _ = tenant_context
     scope = ("fortinet", "FortiGate")
@@ -5949,7 +5949,7 @@ def test_device_model_casing_is_canonical_on_create_rename_and_read(tenant_conte
 
 
 def test_inventory_model_is_catalogued_without_leaking_customer_labels(tenant_context):
-    from fortiwatch.device_models import list_models
+    from beacon.device_models import list_models
 
     _, app, tenant_a, tenant_b, operator_a, (operator_b, viewer_a) = tenant_context
     site = create_site(app, operator_a, tenant_a, "Synthetic Site A")
@@ -5966,12 +5966,12 @@ def test_inventory_model_is_catalogued_without_leaking_customer_labels(tenant_co
 
 
 def test_operator_model_replacement_is_atomic_and_keeps_firmware(tenant_context):
-    from fortiwatch.device_model_admin import (
+    from beacon.device_model_admin import (
         catalog_for_operator,
         catalogue_device_page,
         remove_catalog_model,
     )
-    from fortiwatch.device_models import list_models, recorded_model, save_model
+    from beacon.device_models import list_models, recorded_model, save_model
 
     owner, app, tenant_a, tenant_b, operator_a, (operator_b, viewer_a) = tenant_context
     technician = TrustedPrincipal(uuid4())
@@ -6053,7 +6053,7 @@ def test_operator_model_replacement_is_atomic_and_keeps_firmware(tenant_context)
 
 
 def test_overview_separates_verified_fixes_from_never_affected(tenant_context):
-    from fortiwatch.inventory import update_asset_version
+    from beacon.inventory import update_asset_version
 
     owner, app, tenant_a, _tenant_b, principal_a, _others = tenant_context
     document = json.loads(CSAF_RAW)
@@ -6108,7 +6108,7 @@ def test_overview_separates_verified_fixes_from_never_affected(tenant_context):
 
 def _clear_test_catalogue_entries(connection, vendor, family, *keys):
     """Clear only non-seed models shared by these cases in the disposable test database."""
-    from fortiwatch.db import DeviceModel, DeviceModelName
+    from beacon.db import DeviceModel, DeviceModelName
 
     model_scope = (DeviceModel.vendor == vendor, DeviceModel.family == family)
     alias_scope = (DeviceModelName.vendor == vendor, DeviceModelName.family == family)
@@ -6123,8 +6123,8 @@ def _clear_test_catalogue_entries(connection, vendor, family, *keys):
 
 
 def test_inventory_model_display_tracks_catalogue_without_rewriting_observations(tenant_context):
-    from fortiwatch.device_model_admin import catalogue_device_page
-    from fortiwatch.device_models import list_models, save_model
+    from beacon.device_model_admin import catalogue_device_page
+    from beacon.device_models import list_models, save_model
 
     owner, app, tenant, _, operator, (_, viewer) = tenant_context
     with owner.begin() as conn:
@@ -6218,7 +6218,7 @@ def test_cisco_catalog_cvss_requires_one_cve_and_complete_agreement(tenant_conte
 
 
 def test_reviewed_cisco_routing_only_hides_legacy_wrong_family(tenant_context, monkeypatch):
-    from fortiwatch import cisco_product_scope
+    from beacon import cisco_product_scope
 
     owner, app, tenant, _other, principal, _others = tenant_context
     source = (ROOT / "tests/fixtures/cisco/synthetic-cisco-firewall.json").read_bytes()
@@ -6261,9 +6261,9 @@ def test_reviewed_cisco_routing_only_hides_legacy_wrong_family(tenant_context, m
 
 
 def test_directory_import_keeps_unrecognized_model_and_allows_later_mapping(tenant_context):
-    from fortiwatch.db import DeviceModel
-    from fortiwatch.directory_csv import commit_directory_csv, preview_directory_csv
-    from fortiwatch.inventory import edit_asset_identity
+    from beacon.db import DeviceModel
+    from beacon.directory_csv import commit_directory_csv, preview_directory_csv
+    from beacon.inventory import edit_asset_identity
 
     owner, app, own, _, principal, _ = tenant_context
     with owner.begin() as conn:
@@ -6314,7 +6314,7 @@ def test_directory_import_keeps_unrecognized_model_and_allows_later_mapping(tena
 
 
 def test_native_cmdb_cisco_csv_can_partially_import_without_manual_vendor_edit(tenant_context):
-    from fortiwatch.directory_csv import commit_directory_csv, preview_directory_csv
+    from beacon.directory_csv import commit_directory_csv, preview_directory_csv
 
     owner, app, own, _, principal, _ = tenant_context
     with owner.begin() as conn:
@@ -6349,7 +6349,7 @@ def test_native_cmdb_cisco_csv_can_partially_import_without_manual_vendor_edit(t
 
 
 def test_pilot_worker_discovers_authorized_customers_and_services_one_job_each(tenant_context):
-    from fortiwatch.db import EvaluationJob, PrincipalGrant
+    from beacon.db import EvaluationJob, PrincipalGrant
     from tools.run_prod_worker import authorized_customer_ids, run_customer_round
 
     owner, app, own, other, principal, _ = tenant_context
@@ -6432,7 +6432,7 @@ def test_evaluation_queue_snapshot_uses_real_states_and_tenant_scope(tenant_cont
         assert history["totals"] == {"FAILED": 1, "DONE": 1}
         assert {item["hostname"] for item in history["items"]} == {"queue-4.example", "queue-5.example"}
 
-    from fortiwatch.db import MspGrant
+    from beacon.db import MspGrant
 
     with owner.begin() as connection:
         connection.execute(insert(Tenant), [
@@ -6455,8 +6455,8 @@ def test_evaluation_queue_snapshot_uses_real_states_and_tenant_scope(tenant_cont
 
 
 def test_cisco_linked_asa_floor_updates_assessment_and_findings_api(tenant_context, monkeypatch):
-    from fortiwatch.cisco_matching import cisco_finding_metadata
-    from fortiwatch.fix_versions import VERIFIED_RELEASE_FIX
+    from beacon.cisco_matching import cisco_finding_metadata
+    from beacon.fix_versions import VERIFIED_RELEASE_FIX
 
     owner, app, a, _b, principal, _others = tenant_context
     fixture = json.loads(
@@ -6501,7 +6501,7 @@ def test_cisco_linked_asa_floor_updates_assessment_and_findings_api(tenant_conte
         model = "ASA 5505" if hostname == "legacy.example" else "FPR1140"
         create_asset(app, principal, a, AssetInput(site, hostname, "cisco", "asa", installed, model=model))
     with owner.begin() as connection:
-        from fortiwatch.db import DeviceModel
+        from beacon.db import DeviceModel
 
         connection.execute(update(DeviceModel).where(DeviceModel.name == "ASA 5505").values(
             lifecycle_lookup_after=datetime.now(UTC) - timedelta(minutes=1),
@@ -6526,7 +6526,7 @@ def test_cisco_linked_asa_floor_updates_assessment_and_findings_api(tenant_conte
 
 
 def test_cisco_lifecycle_delay_and_catalogue_metadata(tenant_context):
-    from fortiwatch.db import DeviceModel, MspGrant
+    from beacon.db import DeviceModel, MspGrant
 
     owner, app, a, _b, principal, _others = tenant_context
     with owner.begin() as connection:
@@ -6777,8 +6777,8 @@ def test_light_table_projections_keep_inventory_and_directory_scope(tenant_conte
 def test_standalone_team_registry_keeps_operator_and_inventory_scope(tenant_context):
     from concurrent.futures import ThreadPoolExecutor
 
-    from fortiwatch.db import ManagedLocalAccount
-    from fortiwatch.sessions import COOKIE_NAME, complete_local_login
+    from beacon.db import ManagedLocalAccount
+    from beacon.sessions import COOKIE_NAME, complete_local_login
 
     owner, app, first, second, operator, (scoped, viewer) = tenant_context
     origin = "https://teams.example.test"
@@ -6985,7 +6985,7 @@ def test_standalone_team_registry_keeps_operator_and_inventory_scope(tenant_cont
 
 
 def test_directory_csv_distinguishes_new_site_codes_from_names(tenant_context):
-    from fortiwatch.db import Site
+    from beacon.db import Site
 
     owner, _, tenant, _, _, _ = tenant_context
     admin = uuid4()
@@ -7024,7 +7024,7 @@ def test_directory_csv_distinguishes_new_site_codes_from_names(tenant_context):
 def test_directory_csv_explicitly_updates_matched_devices_in_place(tenant_context):
     from concurrent.futures import ThreadPoolExecutor
 
-    from fortiwatch.db import AssetObservation, EvaluationJob
+    from beacon.db import AssetObservation, EvaluationJob
 
     owner, app, tenant, other_tenant, principal, (other, viewer) = tenant_context
     admin = uuid4()
@@ -7164,9 +7164,9 @@ def test_directory_csv_explicitly_updates_matched_devices_in_place(tenant_contex
 
 
 def test_device_team_inheritance_applies_to_work_without_changing_cve_evidence(tenant_context):
-    from fortiwatch.db import EvaluationJob, TeamRegistration
-    from fortiwatch.directory_admin import change_customer_teams
-    from fortiwatch.inventory import edit_asset_identity, update_asset_team
+    from beacon.db import EvaluationJob, TeamRegistration
+    from beacon.directory_admin import change_customer_teams
+    from beacon.inventory import edit_asset_identity, update_asset_team
 
     owner, app, first, foreign, operator, (other, viewer) = tenant_context
     advisory = "FG-IR-26-247"
@@ -7282,7 +7282,7 @@ def test_device_team_inheritance_applies_to_work_without_changing_cve_evidence(t
 
 
 def test_finding_assignment_access_and_work_queue(tenant_context):
-    from fortiwatch.db import FindingAssignmentEvent, ManagedLocalAccount
+    from beacon.db import FindingAssignmentEvent, ManagedLocalAccount
 
     owner, app, tenant, other_tenant, operator, (outside, viewer) = tenant_context
     technician, blocked, removed = uuid4(), uuid4(), uuid4()
@@ -7405,7 +7405,7 @@ def test_finding_assignment_access_and_work_queue(tenant_context):
 
 
 def test_batch_assignment_atomic_and_authorized(tenant_context):
-    from fortiwatch.finding_assignments import AssignmentTarget, assignment_details, change_assignment_batch
+    from beacon.finding_assignments import AssignmentTarget, assignment_details, change_assignment_batch
 
     owner, app, tenant, other_tenant, operator, (colleague, viewer) = tenant_context
     with owner.begin() as conn:
@@ -7494,8 +7494,8 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
 
 
 def test_managed_entra_batch_assignment_self_uses_current_verified_session(tenant_context):
-    from fortiwatch.finding_assignments import AssignmentTarget, assignment_details, change_assignment_batch
-    from fortiwatch.sessions import _digest
+    from beacon.finding_assignments import AssignmentTarget, assignment_details, change_assignment_batch
+    from beacon.sessions import _digest
 
     owner, app, tenant, _, operator, _ = tenant_context
     directory, identity_id = uuid4(), uuid4()
@@ -7537,7 +7537,7 @@ def test_managed_entra_batch_assignment_self_uses_current_verified_session(tenan
     change_assignment_batch(app, None, operator, tenant, vendor, advisory, identity_id,
                             [AssignmentTarget(asset, operator.id, 2)], directory=directory,
                             registration=registration)
-    from fortiwatch.assignment_notifications import inbox
+    from beacon.assignment_notifications import inbox
     recipient = {"person": identity_id, "directory": directory, "registration": registration}
     with app.begin() as conn:
         notice = inbox(conn, caller, recipient)
@@ -7558,7 +7558,7 @@ def test_managed_entra_batch_assignment_self_uses_current_verified_session(tenan
 def test_two_finding_claims_require_the_same_starting_revision(tenant_context):
     from concurrent.futures import ThreadPoolExecutor
 
-    from fortiwatch.finding_assignments import AssignmentConflict, assignment_details, change_assignment
+    from beacon.finding_assignments import AssignmentConflict, assignment_details, change_assignment
 
     owner, app, tenant, _, first, (second, _) = tenant_context
     with owner.begin() as conn:
@@ -7586,8 +7586,8 @@ def test_two_finding_claims_require_the_same_starting_revision(tenant_context):
 
 
 def test_assignment_to_offline_verified_entra_colleagues(tenant_context):
-    from fortiwatch.db import EntraAssignmentProfile
-    from fortiwatch.finding_assignments import assignment_details, change_assignment
+    from beacon.db import EntraAssignmentProfile
+    from beacon.finding_assignments import assignment_details, change_assignment
 
     owner, app, tenant, other_tenant, operator, (outside, _) = tenant_context
     first, second, known_by_handle = uuid4(), uuid4(), uuid4()
@@ -7646,7 +7646,7 @@ def test_assignment_to_offline_verified_entra_colleagues(tenant_context):
 
 
 def test_local_login_saturation_is_shared_but_does_not_lock_the_account(tenant_context, monkeypatch):
-    from fortiwatch import local_auth_api, local_login_admission
+    from beacon import local_auth_api, local_login_admission
 
     owner, _, workspace, _, principal, _ = tenant_context
     origin = "https://fortiwatch.example"
@@ -7699,7 +7699,7 @@ def test_local_login_saturation_is_shared_but_does_not_lock_the_account(tenant_c
 
 
 def test_local_login_global_and_change_budgets_are_independent(tenant_context, monkeypatch):
-    from fortiwatch import local_login_admission as admission
+    from beacon import local_login_admission as admission
 
     _, app, _, _, _, _ = tenant_context
     key = "synthetic-login-throttle-key-32-characters"
@@ -7724,11 +7724,11 @@ def test_local_login_global_and_change_budgets_are_independent(tenant_context, m
 def test_user_teams_are_metadata_and_preserve_membership_on_rename(tenant_context, monkeypatch):
     from dataclasses import replace
 
-    from fortiwatch.db import ManagedLocalAccount, UserTeamMembership
-    from fortiwatch.entra_assignment_profiles import record_verified_profile
-    from fortiwatch.entra_settings import EntraStore
-    from fortiwatch.sessions import COOKIE_NAME, complete_local_login
-    from fortiwatch.user_teams import list_user_teams, set_user_team
+    from beacon.db import ManagedLocalAccount, UserTeamMembership
+    from beacon.entra_assignment_profiles import record_verified_profile
+    from beacon.entra_settings import EntraStore
+    from beacon.sessions import COOKIE_NAME, complete_local_login
+    from beacon.user_teams import list_user_teams, set_user_team
 
     owner, app, first, second, operator, (_, viewer) = tenant_context
     origin = "https://teams-membership.example.test"
@@ -7863,10 +7863,10 @@ def test_user_teams_are_metadata_and_preserve_membership_on_rename(tenant_contex
 def test_microsoft_account_comment_and_last_verified_role(tenant_context, monkeypatch):
     from dataclasses import replace
 
-    from fortiwatch.entra_assignment_profiles import record_verified_profile
-    from fortiwatch.entra_settings import EntraStore
-    from fortiwatch.sessions import COOKIE_NAME, complete_local_login
-    from fortiwatch.user_teams import list_user_teams
+    from beacon.entra_assignment_profiles import record_verified_profile
+    from beacon.entra_settings import EntraStore
+    from beacon.sessions import COOKIE_NAME, complete_local_login
+    from beacon.user_teams import list_user_teams
 
     owner, app, tenant, _, operator, (_, viewer) = tenant_context
     origin = "https://entra-metadata.example.test"
@@ -7950,9 +7950,9 @@ def test_microsoft_account_comment_and_last_verified_role(tenant_context, monkey
 def test_managed_entra_csv_import_capabilities_and_writes(
     tenant_context, monkeypatch, app_role, role, allowed
 ):
-    from fortiwatch.entra_settings import EntraRegistration, EntraState, EntraStore
-    from fortiwatch.entra_setup_http import ACTIVATION_COOKIE
-    from fortiwatch.sessions import _digest, complete_local_login
+    from beacon.entra_settings import EntraRegistration, EntraState, EntraStore
+    from beacon.entra_setup_http import ACTIVATION_COOKIE
+    from beacon.sessions import _digest, complete_local_login
 
     owner, app, tenant, _, operator, (_, viewer) = tenant_context
     origin = "https://csv-entra.example.test"
@@ -8030,7 +8030,7 @@ def test_managed_entra_csv_import_capabilities_and_writes(
 
 
 def test_advisory_report_fortinet_minimum_and_exact_installed_versions(tenant_context):
-    from fortiwatch.internal_advisory_report import internal_advisory_report
+    from beacon.internal_advisory_report import internal_advisory_report
 
     owner, app, tenant, _, operator, _ = tenant_context
     import_csaf(owner, CSAF_RAW, CSAF_URL)

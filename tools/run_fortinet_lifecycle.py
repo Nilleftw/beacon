@@ -13,7 +13,7 @@ def main() -> None:
         started = time.monotonic()
         try:
             subprocess.run(
-                [sys.executable, "-m", "fortiwatch.refresh_lifecycle"],
+                [sys.executable, "-m", "beacon.refresh_lifecycle"],
                 check=True,
                 timeout=REFRESH_TIMEOUT,
             )

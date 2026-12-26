@@ -7,8 +7,8 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.importer import engine_from_env
-from fortiwatch.source_health import last_complete_fortinet_sync
+from beacon.importer import engine_from_env
+from beacon.source_health import last_complete_fortinet_sync
 
 
 def main() -> int:

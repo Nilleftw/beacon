@@ -11,17 +11,17 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.account_invitations import deliver_invitation_one
-from fortiwatch.local_recovery import _validate_origin
-from fortiwatch.local_recovery_mail import (
+from beacon.account_invitations import deliver_invitation_one
+from beacon.local_recovery import _validate_origin
+from beacon.local_recovery_mail import (
     deliver_account_security_notice_one,
     deliver_bootstrap_enrollment_one,
     deliver_bootstrap_reset_one,
     deliver_managed_enrollment_one,
     deliver_managed_reset_one,
 )
-from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError, SMTPSettings
-from fortiwatch.smtp_settings import load_gui_smtp_settings
+from beacon.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError, SMTPSettings
+from beacon.smtp_settings import load_gui_smtp_settings
 from tools.compose_service import RECOVERY_CLEANUP, RECOVERY_MAIL, db_url, secret
 from tools.smtp_delivery import _deadline
 

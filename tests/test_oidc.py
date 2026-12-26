@@ -6,9 +6,9 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from fortiwatch.auth_config import OidcSettings
-from fortiwatch.oidc import OidcSourceError, authorization_url, exchange_code, load_provider
-from fortiwatch.sessions import new_oauth_request
+from beacon.auth_config import OidcSettings
+from beacon.oidc import OidcSourceError, authorization_url, exchange_code, load_provider
+from beacon.sessions import new_oauth_request
 
 
 @pytest.fixture

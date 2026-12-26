@@ -3,8 +3,8 @@
 from copy import deepcopy
 from pathlib import Path
 
-from fortiwatch.csaf import normalize_csaf
-from fortiwatch.remediation import matched_vendor_guidance_changed, vendor_remediations
+from beacon.csaf import normalize_csaf
+from beacon.remediation import matched_vendor_guidance_changed, vendor_remediations
 
 RAW = (Path(__file__).resolve().parent / "fixtures/live-csaf/fg-ir-26-247.csaf.json").read_bytes()
 URL = ("https://filestore.fortinet.com/fortiguard/psirt/"
@@ -65,8 +65,8 @@ def test_guidance_change_ignores_formatting_and_incomplete_evidence():
 
 
 def test_action_minimum_requires_exact_branch_and_current_evidence():
-    from fortiwatch.matching import AssetSoftware, evaluate_csaf
-    from fortiwatch.remediation_actions import vendor_minimum
+    from beacon.matching import AssetSoftware, evaluate_csaf
+    from beacon.remediation_actions import vendor_minimum
 
     def minimum(version: str) -> str | None:
         source = normalize_csaf(RAW, URL)
@@ -81,8 +81,8 @@ def test_action_minimum_requires_exact_branch_and_current_evidence():
 
 
 def test_action_minimum_rejects_mixed_branch_guidance_and_unknown_pointers():
-    from fortiwatch.matching import AssetSoftware, evaluate_csaf
-    from fortiwatch.remediation_actions import vendor_minimum
+    from beacon.matching import AssetSoftware, evaluate_csaf
+    from beacon.remediation_actions import vendor_minimum
 
     source = normalize_csaf(RAW, URL)
     evaluation = evaluate_csaf(RAW, URL, AssetSoftware("fortimanager", "7.4.9"))

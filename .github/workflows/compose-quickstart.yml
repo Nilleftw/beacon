@@ -110,6 +110,6 @@ jobs:
           after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
           test "$before" = "$after"
           revision=$(git rev-parse HEAD)
-          docker compose exec -T web python -c 'from fortiwatch.build_info import running_revision; import sys; assert running_revision() == sys.argv[1]' "$revision"
+          docker compose exec -T web python -c 'from beacon.build_info import running_revision; import sys; assert running_revision() == sys.argv[1]' "$revision"
           docker compose exec -T recovery-cleanup python -m tools.local_recovery_service cleanup-status
           echo "Prior volume layout upgraded to the exact checked-out image and preserved Operator access."

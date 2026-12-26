@@ -4,8 +4,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import cast
 
-from fortiwatch.csaf import normalize_csaf
-from fortiwatch.severity import matched_cvss_scores, matched_severity_increased
+from beacon.csaf import normalize_csaf
+from beacon.severity import matched_cvss_scores, matched_severity_increased
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = (ROOT / "tests/fixtures/live-csaf/fg-ir-26-247.csaf.json").read_bytes()

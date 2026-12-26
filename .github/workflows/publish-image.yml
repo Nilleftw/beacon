@@ -92,8 +92,11 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             -t "ghcr.io/$PACKAGE:$TAG" .
           actual=$(docker run --rm --network none "ghcr.io/$PACKAGE:$TAG" \
-            python -c 'from fortiwatch.build_info import running_revision; print(running_revision())')
+            python -c 'from beacon.build_info import running_revision; print(running_revision())')
           test "$actual" = "$SOURCE_REV"
+          # Earlier released Compose files import the local password helper by its old name.
+          docker run --rm --network none "ghcr.io/$PACKAGE:$TAG" \
+            python -c 'from beacon.local_auth import verify_password; from fortiwatch.local_auth import hash_password; assert verify_password("synthetic-release-probe-password", hash_password("synthetic-release-probe-password"))'
           python3 - <<'PY'
           from pathlib import Path
           p = Path("deploy/start.sh")
@@ -146,7 +149,7 @@ jobs:
           docker pull "$stable"
           actual=$(docker inspect --format '{{index .RepoDigests 0}}' "$stable")
           test "$actual" = "$expected"
-          test "$(docker run --rm --network none "$stable" python -c 'from fortiwatch.build_info import running_revision; print(running_revision())')" = "$SOURCE_REV"
+          test "$(docker run --rm --network none "$stable" python -c 'from beacon.build_info import running_revision; print(running_revision())')" = "$SOURCE_REV"
           token=$(curl -fsS --get --data-urlencode "scope=repository:$PACKAGE:pull" https://ghcr.io/token | jq -r .token || true)
           status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/manifests/stable")
           case "$PUBLISH_VISIBILITY:$status" in

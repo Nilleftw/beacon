@@ -30,7 +30,7 @@ catalog choices; use the individual form for unlisted firmware.
 
 ## Operation
 
-Run `.venv/bin/python -m fortiwatch.fortios_releases` once from the deployed
+Run `.venv/bin/python -m beacon.fortios_releases` once from the deployed
 checkout as the service user. The example user units in `systemd/` expect
 `%h/beacon`. Adjust the working directory and interpreter together
 for a different installation. Install both units in the user's systemd unit

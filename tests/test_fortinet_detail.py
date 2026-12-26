@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.fortinet_detail import parse_component, parse_summary
+from beacon.fortinet_detail import parse_component, parse_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 DETAIL = "https://fortiguard.fortinet.com/psirt/FG-IR-26-247"
@@ -50,8 +50,8 @@ def test_html_markup_is_not_rendered_and_mismatched_identity_is_rejected():
 
 
 def test_published_severity_and_base_score_are_independent():
-    from fortiwatch.descriptions import complete_vendor_ratings
-    from fortiwatch.fortinet_detail import parse_vendor_ratings
+    from beacon.descriptions import complete_vendor_ratings
+    from beacon.fortinet_detail import parse_vendor_ratings
 
     url = "https://fortiguard.fortinet.com/psirt/FG-IR-23-165"
     html = (

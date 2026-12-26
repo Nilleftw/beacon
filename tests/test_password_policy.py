@@ -5,9 +5,9 @@ import sys
 
 import pytest
 
-from fortiwatch import password_policy
-from fortiwatch.local_auth import hash_password, verify_password
-from fortiwatch.password_policy import PasswordPolicyError, blocklist, origin_context, validate_new_password
+from beacon import password_policy
+from beacon.local_auth import hash_password, verify_password
+from beacon.password_policy import PasswordPolicyError, blocklist, origin_context, validate_new_password
 
 
 def test_ranked_list_has_policy_length_coverage_and_exact_membership():

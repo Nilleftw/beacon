@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.smtp_settings import install_routes, load_gui_smtp_settings, load_smtp_settings
+from beacon.smtp_settings import install_routes, load_gui_smtp_settings, load_smtp_settings
 
 
 def test_smtp_api_redacts_secrets_and_requires_authorized_writes(tmp_path, monkeypatch):
@@ -89,7 +89,7 @@ def test_smtp_heartbeat_requires_a_recent_worker_before_enqueue(tmp_path, monkey
 
 
 def test_smtp_atomic_write_failures_and_audit_order(tmp_path, monkeypatch):
-    from fortiwatch import smtp_settings
+    from beacon import smtp_settings
 
     monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
     app = FastAPI()

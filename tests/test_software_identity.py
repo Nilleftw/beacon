@@ -2,9 +2,9 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.csv_import import assessment_warnings
-from fortiwatch.inventory import AssetInput
-from fortiwatch.software_identity import inventory_product
+from beacon.csv_import import assessment_warnings
+from beacon.inventory import AssetInput
+from beacon.software_identity import inventory_product
 
 
 @pytest.mark.parametrize(("vendor", "label", "expected"), [

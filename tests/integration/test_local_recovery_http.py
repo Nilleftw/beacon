@@ -11,11 +11,11 @@ from test_local_recovery_boundary import ADDRESS, NEW, OLD, ORIGIN
 from test_local_recovery_boundary import accounts as recovery_accounts  # noqa: F401
 from test_local_recovery_mail import _message_token, _settings, relay_module, worker  # noqa: F401
 
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.local_auth_api import LocalAuthApiSettings, create_local_auth_app
-from fortiwatch.local_recovery_http import _limit
-from fortiwatch.local_recovery_mail import deliver_managed_enrollment_one, deliver_managed_reset_one
-from fortiwatch.sessions import COOKIE_NAME, complete_local_login
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.local_auth_api import LocalAuthApiSettings, create_local_auth_app
+from beacon.local_recovery_http import _limit
+from beacon.local_recovery_mail import deliver_managed_enrollment_one, deliver_managed_reset_one
+from beacon.sessions import COOKIE_NAME, complete_local_login
 
 pytestmark = pytest.mark.integration
 PATH = "/auth/local/recovery"
@@ -116,7 +116,7 @@ def test_async_intake_uniform_and_peer_limits_cannot_be_spoofed(http_setup, work
 
 def test_http_enroll_verify_and_reset_with_tls(http_setup, worker, relay_module, monkeypatch, tmp_path):  # noqa: F811
     owner, app_engine, app, auth, tenant, principal, _, username = http_setup
-    from fortiwatch.smtp_settings import _write, load_gui_smtp_settings
+    from beacon.smtp_settings import _write, load_gui_smtp_settings
 
     monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "auto")
     monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
@@ -272,8 +272,8 @@ def test_limits_shared_across_connections_and_cap_account_network_global(http_se
 
 def test_operator_recovery_fallback_and_verified_link_only(http_setup, worker, relay_module):  # noqa: F811
     owner, _, app, auth, tenant, principal, blocked, username = http_setup
-    from fortiwatch.local_auth import verify_password
-    from fortiwatch.local_recovery import start_enrollment, verify_enrollment
+    from beacon.local_auth import verify_password
+    from beacon.local_recovery import start_enrollment, verify_enrollment
     with owner.begin() as conn:
         conn.execute(text("INSERT INTO msp_grants (principal_id, role) VALUES (:id, 'admin')"),
                      {"id": auth.principal_id})
@@ -347,9 +347,9 @@ def test_operator_recovery_fallback_and_verified_link_only(http_setup, worker, r
 
 def test_managed_password_change_rotates_only_own_local_sessions(http_setup, worker):  # noqa: F811
     owner, _, app, auth, tenant, principal, blocked, username = http_setup
-    from fortiwatch.local_auth import verify_password
-    from fortiwatch.local_recovery import request_reset, start_enrollment, verify_enrollment
-    from fortiwatch.sessions import CSRF_COOKIE_NAME
+    from beacon.local_auth import verify_password
+    from beacon.local_recovery import request_reset, start_enrollment, verify_enrollment
+    from beacon.sessions import CSRF_COOKIE_NAME
 
     with owner.begin() as conn:
         proof = start_enrollment(conn, principal=principal, current_password=OLD, email=ADDRESS,

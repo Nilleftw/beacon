@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from fortiwatch.cisco_ftd_releases import COMPATIBILITY, SOURCE, discover, parse_ftd_catalog, sku
+from beacon.cisco_ftd_releases import COMPATIBILITY, SOURCE, discover, parse_ftd_catalog, sku
 
 RELEASES = """
 <table><caption>Table 2. Version 7.6 dates and builds</caption>

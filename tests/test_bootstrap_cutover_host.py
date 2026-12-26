@@ -9,8 +9,8 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.bootstrap_credential import CutoverPlan
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
+from beacon.bootstrap_credential import CutoverPlan
+from beacon.local_auth import LocalAuthSettings, hash_password
 from tools import bootstrap_cutover_host as host
 
 

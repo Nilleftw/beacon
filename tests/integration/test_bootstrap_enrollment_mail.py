@@ -13,11 +13,11 @@ from test_bootstrap_credential import NEW, OLD, cutover  # noqa: F401
 from test_local_recovery_boundary import ORIGIN
 from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
-from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover
-from fortiwatch.bootstrap_recovery import enqueue_bootstrap_enrollment, verify_bootstrap_recovery_email
-from fortiwatch.local_recovery_mail import deliver_bootstrap_enrollment_one
-from fortiwatch.sessions import _digest as session_digest
-from fortiwatch.sessions import complete_local_login
+from beacon.bootstrap_credential import activate_cutover, begin_cutover
+from beacon.bootstrap_recovery import enqueue_bootstrap_enrollment, verify_bootstrap_recovery_email
+from beacon.local_recovery_mail import deliver_bootstrap_enrollment_one
+from beacon.sessions import _digest as session_digest
+from beacon.sessions import complete_local_login
 
 pytestmark = pytest.mark.integration
 EMAIL = "protected-bootstrap@example.test"

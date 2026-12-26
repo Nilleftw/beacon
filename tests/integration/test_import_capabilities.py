@@ -9,12 +9,12 @@ from sqlalchemy import insert, select, update
 from test_tenant_isolation import csv_rows
 from test_tenant_isolation import tenant_context as directory_fixture
 
-from fortiwatch.api import ApiSettings, ProductionApiSettings, create_app
-from fortiwatch.db import Asset, ManagedLocalAccount, MspGrant, Tenant
-from fortiwatch.inventory import create_site
-from fortiwatch.local_auth import LocalAuthSettings, LocalObserver, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon.api import ApiSettings, ProductionApiSettings, create_app
+from beacon.db import Asset, ManagedLocalAccount, MspGrant, Tenant
+from beacon.inventory import create_site
+from beacon.local_auth import LocalAuthSettings, LocalObserver, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 tenant_context = directory_fixture
 
@@ -135,7 +135,7 @@ def test_technician42_creates_customers_and_imports_only_approved_destinations(t
     from sqlalchemy import func, text
     from sqlalchemy.engine import make_url
 
-    from fortiwatch.db import ManagedLocalRole, Site
+    from beacon.db import ManagedLocalRole, Site
 
     owner, app, own, other, operator, _ = tenant_context
     tech, custom = uuid4(), uuid4()

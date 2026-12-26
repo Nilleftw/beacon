@@ -1,6 +1,6 @@
 """Global external mail keeps verified context and true per-advisory counts."""
 
-from fortiwatch.global_advisory_recipients import global_digest_mail
+from beacon.global_advisory_recipients import global_digest_mail
 
 
 def test_compact_grouped_digest():

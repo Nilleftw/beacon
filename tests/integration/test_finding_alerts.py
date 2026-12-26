@@ -7,16 +7,16 @@ import pytest
 from sqlalchemy import insert, text
 from test_tenant_isolation import CSAF_RAW, CSAF_URL, ROOT, tenant_context  # noqa: F401
 
-from fortiwatch.db import ManagedLocalAccount
-from fortiwatch.finding_alerts import configure_alerts, deliver_finding_alert_one, stage_digest
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_csaf
-from fortiwatch.inventory import AssetInput, authorize, create_asset, create_site
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_auth import hash_password
-from fortiwatch.local_recovery import LocalRecoveryAddress
-from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings
+from beacon.db import ManagedLocalAccount
+from beacon.finding_alerts import configure_alerts, deliver_finding_alert_one, stage_digest
+from beacon.findings import evaluate_asset
+from beacon.importer import import_csaf
+from beacon.inventory import AssetInput, authorize, create_asset, create_site
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_auth import hash_password
+from beacon.local_recovery import LocalRecoveryAddress
+from beacon.smtp_delivery import SMTPDeliveryError, SMTPSettings
 
 pytestmark = pytest.mark.integration
 
@@ -172,8 +172,8 @@ def test_operator_http_and_worker_grants(tenant_context):  # noqa: F811
     from sqlalchemy import create_engine, event
     from sqlalchemy.exc import DBAPIError
 
-    from fortiwatch.api import ApiSettings, create_app
-    from fortiwatch.db import MspGrant
+    from beacon.api import ApiSettings, create_app
+    from beacon.db import MspGrant
 
     owner, app, tenant, foreign, principal, (other, viewer) = tenant_context
     recipient = uuid4()
@@ -251,7 +251,7 @@ def test_operator_http_and_worker_grants(tenant_context):  # noqa: F811
 
 
 def test_critical_only_unknown_becomes_affected(tenant_context):  # noqa: F811
-    from fortiwatch.inventory import update_asset_version
+    from beacon.inventory import update_asset_version
 
     owner, app, tenant, _, principal, _ = tenant_context
     recipient = uuid4()

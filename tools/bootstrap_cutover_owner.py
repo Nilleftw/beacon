@@ -10,8 +10,8 @@ from uuid import UUID
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover
-from fortiwatch.local_auth import LocalAuthSettings
+from beacon.bootstrap_credential import activate_cutover, begin_cutover
+from beacon.local_auth import LocalAuthSettings
 from tools.compose_service import OWNER, db_url
 
 

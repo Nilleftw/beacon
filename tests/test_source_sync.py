@@ -9,8 +9,8 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from fortiwatch.csaf import discover_csaf
-from fortiwatch.source_sync import RSS_URL, fetch_official, store_raw, sync_current
+from beacon.csaf import discover_csaf
+from beacon.source_sync import RSS_URL, fetch_official, store_raw, sync_current
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = (ROOT / "tests/fixtures/live-source/ir.xml").read_bytes()
@@ -216,7 +216,7 @@ def test_truncated_transport_is_retried_and_never_archived(tmp_path, monkeypatch
             return response
 
     opener = MemoryOpener()
-    monkeypatch.setattr("fortiwatch.source_sync.urllib.request.build_opener", lambda *_: opener)
+    monkeypatch.setattr("beacon.source_sync.urllib.request.build_opener", lambda *_: opener)
 
     def fixture_fetch(url, kind):
         return FEED if kind == "rss" else fetch_official(url, kind)

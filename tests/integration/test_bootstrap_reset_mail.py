@@ -12,12 +12,12 @@ from test_bootstrap_credential import NEW, OLD, cutover  # noqa: F401
 from test_local_recovery_boundary import ORIGIN
 from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
-from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover, bootstrap_password_hash
-from fortiwatch.bootstrap_recovery import redeem_bootstrap_recovery
-from fortiwatch.local_auth import verify_password
-from fortiwatch.local_recovery_http import _submit_reset_intake
-from fortiwatch.local_recovery_mail import deliver_bootstrap_reset_one
-from fortiwatch.smtp_delivery import SMTPDeliveryError
+from beacon.bootstrap_credential import activate_cutover, begin_cutover, bootstrap_password_hash
+from beacon.bootstrap_recovery import redeem_bootstrap_recovery
+from beacon.local_auth import verify_password
+from beacon.local_recovery_http import _submit_reset_intake
+from beacon.local_recovery_mail import deliver_bootstrap_reset_one
+from beacon.smtp_delivery import SMTPDeliveryError
 
 pytestmark = pytest.mark.integration
 EMAIL = "reset-protected@example.test"

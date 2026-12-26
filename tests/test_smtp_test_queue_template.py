@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch import smtp_test_queue as queue
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon import smtp_test_queue as queue
+from beacon.smtp_delivery import SMTPSettings
 
 
 @pytest.mark.parametrize("kind", ["notification", "smtp"])
@@ -51,7 +51,7 @@ def test_diagnostic_claim_submits_once_with_stable_identity(monkeypatch, kind):
 
 
 def test_synthetic_mode_cannot_emit_a_subscription_footer():
-    from fortiwatch.mail_templates import external_alert_html
+    from beacon.mail_templates import external_alert_html
 
     with pytest.raises(ValueError):
         external_alert_html("Example", [], "https://example.test/unsubscribe", synthetic=True)

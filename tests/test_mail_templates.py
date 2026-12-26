@@ -1,7 +1,7 @@
 """One shared brand/theme for the account and notification mail renderers."""
 import pytest
 
-from fortiwatch.mail_templates import account_html, render_email
+from beacon.mail_templates import account_html, render_email
 
 _ORIGIN = "https://beacon.example.test"
 
@@ -57,7 +57,7 @@ def test_notification_template_preserves_bold_cve_links_and_unsubscribe():
 
 
 def test_notification_footer_links_are_small_visible_and_safe():
-    from fortiwatch.mail_templates import notification_footer
+    from beacon.mail_templates import notification_footer
 
     html = notification_footer(("Unsubscribe", f"{_ORIGIN}/unsubscribe"), "from vulnerability notifications.")
     assert "font-size:12px;line-height:16px" in html and "text-decoration:underline" in html

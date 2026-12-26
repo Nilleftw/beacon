@@ -2,7 +2,7 @@
 
 import pytest
 
-from fortiwatch.export import safe_cell
+from beacon.export import safe_cell
 
 
 @pytest.mark.parametrize("value", ["=1+1", "+cmd", "-1", "@SUM(A1)", "  =1", "\t=1", "\ufeff=1"])

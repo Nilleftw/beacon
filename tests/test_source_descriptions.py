@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from fortiwatch.csaf import normalize_csaf
-from fortiwatch.source_descriptions import (
+from beacon.csaf import normalize_csaf
+from beacon.source_descriptions import (
     csaf_note_summary,
     matched_firmware_scopes,
     matched_impacts,
@@ -57,7 +57,7 @@ def test_csaf_summary_notes_are_bounded_and_not_confused_with_guidance():
 def test_matched_firmware_scopes_never_quote_unmatched_or_unparsed_rules():
     from dataclasses import asdict
 
-    from fortiwatch.csaf import parse_product_id
+    from beacon.csaf import parse_product_id
 
     rules = [
         ("FortiOS >=7.6.0|<=7.6.7", "known_affected", "/match"),

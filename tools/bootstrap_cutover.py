@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import IO, Any
 from uuid import UUID, uuid4
 
-from fortiwatch.bootstrap_credential import BootMode, CutoverPlan
-from fortiwatch.local_auth import LocalAuthSettings, _valid_hash
-from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
+from beacon.bootstrap_credential import BootMode, CutoverPlan
+from beacon.local_auth import LocalAuthSettings, _valid_hash
+from beacon.password_policy import PasswordPolicyError, validate_new_password
 from tools.bootstrap_cutover_host import (
     IDENTITY_KEYS,
     HostCutoverUnavailable,

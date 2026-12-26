@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from fortiwatch.report_mail_template import render_report_mail
+from beacon.report_mail_template import render_report_mail
 
 
 @pytest.fixture

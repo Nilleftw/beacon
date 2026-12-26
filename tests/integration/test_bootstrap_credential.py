@@ -16,20 +16,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, insert, select, text
 from sqlalchemy.exc import ProgrammingError
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.auth_api import AuthApiSettings, create_auth_app
-from fortiwatch.auth_config import OidcSettings
-from fortiwatch.bootstrap_credential import (
+from beacon.api import ProductionApiSettings
+from beacon.auth_api import AuthApiSettings, create_auth_app
+from beacon.auth_config import OidcSettings
+from beacon.bootstrap_credential import (
     BootstrapCredentialUnavailable,
     activate_cutover,
     begin_cutover,
     bootstrap_password_hash,
 )
-from fortiwatch.db import AuthSession, MspGrant, PrincipalGrant, Tenant
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.local_auth_api import LocalAuthApiSettings, create_local_auth_app
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import COOKIE_NAME, _digest
+from beacon.db import AuthSession, MspGrant, PrincipalGrant, Tenant
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.local_auth_api import LocalAuthApiSettings, create_local_auth_app
+from beacon.production import create_production_app
+from beacon.sessions import COOKIE_NAME, _digest
 
 pytestmark = pytest.mark.integration
 OLD = "disposable-retired-bootstrap-password"
@@ -108,7 +108,7 @@ def test_cutover_fails_closed_in_terminals_and_preserves_entra(cutover, mode):
             begin_cutover(
                 conn, old, mode=mode, verified_backup_id=backup, current_password=NEW, new_password=OLD
             )
-        from fortiwatch.password_policy import PasswordPolicyError
+        from beacon.password_policy import PasswordPolicyError
         with pytest.raises(PasswordPolicyError) as rejected:
             begin_cutover(conn, old, mode=mode, verified_backup_id=backup, current_password=OLD,
                           new_password="1234567890123456")
@@ -242,7 +242,7 @@ def test_downgrade_refuses_after_pending_and_active_binding(cutover):
 
 @pytest.mark.parametrize("mode", ["local", "hybrid"])
 def test_operator_change_requires_setup_then_current_session_and_password(cutover, mode):
-    from fortiwatch.sessions import CSRF_COOKIE_NAME, complete_local_login
+    from beacon.sessions import CSRF_COOKIE_NAME, complete_local_login
 
     owner, app, url, old, entra, _ = cutover
     auth = replace(old, password_hash=hash_password(secrets.token_urlsafe(32)),
@@ -377,7 +377,7 @@ def test_host_can_renew_only_pending_generated_password(cutover, monkeypatch):
 def test_mature_login_rejects_stale_credential_and_serializes_with_rotation(cutover):
     from sqlalchemy.exc import OperationalError
 
-    from fortiwatch.bootstrap_credential import bind_mature_login
+    from beacon.bootstrap_credential import bind_mature_login
 
     owner, app, _, old, _, backup = cutover
     with owner.begin() as writer:

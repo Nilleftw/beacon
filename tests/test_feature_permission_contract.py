@@ -1,4 +1,4 @@
-from fortiwatch.feature_permissions import FeatureAccess, allowed_read, normalized_permissions, required_write
+from beacon.feature_permissions import FeatureAccess, allowed_read, normalized_permissions, required_write
 
 
 def access(*permissions):

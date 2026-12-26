@@ -23,12 +23,12 @@ from cryptography.x509.oid import NameOID
 from psycopg import sql
 from sqlalchemy import create_engine
 
-from fortiwatch.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
-from fortiwatch.global_advisory_recipients import SMTP_GRANTS as GLOBAL_SMTP_GRANTS
-from fortiwatch.local_auth import hash_password
-from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
-from fortiwatch.personal_advisories import SCOPE_GRANTS
-from fortiwatch.production_guard import verify_production_database
+from beacon.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
+from beacon.global_advisory_recipients import SMTP_GRANTS as GLOBAL_SMTP_GRANTS
+from beacon.local_auth import hash_password
+from beacon.password_policy import PasswordPolicyError, validate_new_password
+from beacon.personal_advisories import SCOPE_GRANTS
+from beacon.production_guard import verify_production_database
 
 TLS = Path("/run/fortiwatch/tls")
 SOURCE_DIR = "/var/lib/fortiwatch/sources"
@@ -528,7 +528,7 @@ def web() -> None:
     redact_access = (auth["FORTIWATCH_AUTH_MODE"] == "oidc" or recovery
                      or os.environ.get("FW_ENTRA_SETTINGS_DIR"))
     logging = ("--no-access-log",) if redact_access else ()
-    exec_python("uvicorn", "fortiwatch.web_app:create_app", "--factory", "--host", "0.0.0.0",
+    exec_python("uvicorn", "beacon.web_app:create_app", "--factory", "--host", "0.0.0.0",
                 "--port", "8443", "--ssl-keyfile", str(TLS / "server.key"),
                 "--ssl-certfile", str(TLS / "server.crt"), "--no-proxy-headers", *logging, env={
                     "FORTIWATCH_ENV": "production",

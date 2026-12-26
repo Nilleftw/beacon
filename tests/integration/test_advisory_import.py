@@ -12,18 +12,18 @@ import pytest
 from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.exc import DBAPIError
 
-from fortiwatch.cisco_db import sync_recent_ios_xe
-from fortiwatch.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
-from fortiwatch.db import Advisory, AdvisoryDescription, AdvisoryRevision, IngestionRun
-from fortiwatch.fortinet_history import backfill_historical
-from fortiwatch.importer import import_csaf, import_cvrf, sync_current_to_db
-from fortiwatch.source_health import (
+from beacon.cisco_db import sync_recent_ios_xe
+from beacon.cisco_source import BASE_URL, CHANGES_URL, INDEX_URL, PROVIDER_URL
+from beacon.db import Advisory, AdvisoryDescription, AdvisoryRevision, IngestionRun
+from beacon.fortinet_history import backfill_historical
+from beacon.importer import import_csaf, import_cvrf, sync_current_to_db
+from beacon.source_health import (
     fortinet_history_coverage,
     last_complete_cisco_sync,
     latest_source_run,
     record_fortinet_history,
 )
-from fortiwatch.source_sync import RSS_URL
+from beacon.source_sync import RSS_URL
 from tools.check_cisco_source_health import main as check_cisco_health
 from tools.check_fortinet_source_freshness import main as check_freshness
 from tools.run_cisco_source_worker import sync_cycle
@@ -939,9 +939,9 @@ def test_cisco_health_monitor_uses_generic_unavailable_status(monkeypatch, capsy
 
 
 def test_reimport_meraki_hardening_indexes_previous_unscoped_revision(engine, monkeypatch):
-    from fortiwatch.cisco_db import import_cisco
-    from fortiwatch.cisco_product_scope import derive_cisco_scope
-    from fortiwatch.product_scope import is_indexed_candidate
+    from beacon.cisco_db import import_cisco
+    from beacon.cisco_product_scope import derive_cisco_scope
+    from beacon.product_scope import is_indexed_candidate
 
     source = ROOT / "tests/fixtures/cisco/synthetic-meraki-ms-hardening.json"
     document = json.loads(source.read_bytes())
@@ -952,11 +952,11 @@ def test_reimport_meraki_hardening_indexes_previous_unscoped_revision(engine, mo
     digest = hashlib.sha256(raw).hexdigest()
     checksum = f"{hashlib.sha512(raw).hexdigest()}  {name}".encode()
     with monkeypatch.context() as legacy:
-        legacy.setattr("fortiwatch.cisco_db.derive_cisco_scope", lambda *_: None)
+        legacy.setattr("beacon.cisco_db.derive_cisco_scope", lambda *_: None)
         assert import_cisco(engine, raw, checksum, path)["new_revision"] is True
     with engine.connect() as connection:
         assert is_indexed_candidate(connection, "cisco", advisory_id, digest, "asa")
-    monkeypatch.setattr("fortiwatch.meraki_ms.REVIEWED_MS_REVISIONS", {(advisory_id, digest): "hardening"})
+    monkeypatch.setattr("beacon.meraki_ms.REVIEWED_MS_REVISIONS", {(advisory_id, digest): "hardening"})
     assert derive_cisco_scope(advisory_id, raw)
     assert import_cisco(engine, raw, checksum, path)["new_revision"] is False
     with engine.connect() as connection:

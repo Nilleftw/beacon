@@ -19,12 +19,12 @@ from joserfc.jwk import RSAKey
 from sqlalchemy import insert, select, text, update
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import AuthSession, MspGrant
-from fortiwatch.entra_settings import EntraStore
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import COOKIE_NAME, CSRF_COOKIE_NAME, _digest
+from beacon.api import ProductionApiSettings
+from beacon.db import AuthSession, MspGrant
+from beacon.entra_settings import EntraStore
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import COOKIE_NAME, CSRF_COOKIE_NAME, _digest
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://beacon-entra-refresh.example.test"

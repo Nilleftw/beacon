@@ -7,8 +7,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from fortiwatch.notifications import NotificationEnvelope
-from fortiwatch.webhook import WebhookDestination
+from beacon.notifications import NotificationEnvelope
+from beacon.webhook import WebhookDestination
 from tools.run_notification_worker import NotificationWorkerSettings, deliver_event
 
 

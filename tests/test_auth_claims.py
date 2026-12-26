@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from joserfc import jwt
 from joserfc.jwk import OctKey, RSAKey
 
-from fortiwatch.auth_claims import InvalidIdentity, beacon_app_role, verify_id_token
+from beacon.auth_claims import InvalidIdentity, beacon_app_role, verify_id_token
 
 
 def _b64(value: int) -> str:

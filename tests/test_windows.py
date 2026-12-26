@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from fortiwatch.windows import AssetSoftware, evaluate_windows, parse_month
+from beacon.windows import AssetSoftware, evaluate_windows, parse_month
 
 XML = b"""<cvrfdoc><DocumentTracking><Identification><ID>2025-Mar</ID></Identification>
 <Status>Final</Status></DocumentTracking>
@@ -45,7 +45,7 @@ def test_review(kwargs):
 
 
 def test_catalog_fingerprint_targets_only_evidence_rows():
-    from fortiwatch.windows import WindowsEvidence
+    from beacon.windows import WindowsEvidence
 
     reason = "Covered by monthly security update KB9999999 (fixed build 20348.200)"
     initial = WindowsEvidence.from_catalog(ROWS)
@@ -75,7 +75,7 @@ def test_catalog_fingerprint_targets_only_evidence_rows():
 def test_staleness_does_not_depend_on_evaluation_time():
     from datetime import UTC, datetime, timedelta
 
-    from fortiwatch.windows import EVIDENCE_MAX_AGE, WindowsEvidence
+    from beacon.windows import EVIDENCE_MAX_AGE, WindowsEvidence
 
     now = datetime.now(UTC)
     context = WindowsEvidence.from_catalog(ROWS, fresh=frozenset({"CVE-2025-99999"}), now=now)
@@ -91,7 +91,7 @@ def test_msrc_index_and_bounded_month_selection():
     from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
-    from fortiwatch.msrc import next_month, parse_index
+    from beacon.msrc import next_month, parse_index
 
     data = {"value": [
         {"ID": "2025-Mar", "CurrentReleaseDate": "2025-03-11T08:00:00Z"},
@@ -119,7 +119,7 @@ def test_msrc_index_and_bounded_month_selection():
 
 
 def test_msrc_product_rating_and_vulnerability_revision_are_explicit():
-    from fortiwatch.windows import advisory_facts, advisory_rating
+    from beacon.windows import advisory_facts, advisory_rating
 
     sample = XML.replace(b"</DocumentTracking>",
         b"<CurrentReleaseDate>2026-03-11T00:00:00Z</CurrentReleaseDate>"
@@ -158,7 +158,7 @@ def optional_result(build="20348.300", *, tag="Role: DNS Server", extra=None, ro
 
 
 def test_os_coverage_is_distinct_from_role_and_exposure():
-    from fortiwatch.windows import WindowsEvidence, verified_update
+    from beacon.windows import WindowsEvidence, verified_update
 
     for build in ("20348.100", "20348.200", "10.0.20348.300"):
         result = optional_result(build)
@@ -212,7 +212,7 @@ def test_optional_conflict_or_missing_evidence_has_no_update_claim(kwargs):
 
 
 def test_catalog_accepts_conventional_oob_but_not_preview_or_hotpatch():
-    from fortiwatch.windows import BRANCHES, catalog
+    from beacon.windows import BRANCHES, catalog
 
     def row(branch, rev, kind, day, kb):
         return "<tr>" + "".join(
@@ -237,7 +237,7 @@ def test_catalog_accepts_conventional_oob_but_not_preview_or_hotpatch():
 
 @pytest.mark.parametrize("kb,fixed", [("5042322", "20348.2201"), ("5046399", "20348.2751")])
 def test_reviewed_winre_fix_is_separate_even_with_newer_os_build(kb, fixed):
-    from fortiwatch.windows import verified_update, verified_winre_update
+    from beacon.windows import verified_update, verified_winre_update
 
     xml = XML.replace(b"9999999", kb.encode()).replace(b"20348.200", fixed.encode())
     record = parse_month(xml, "2025-Mar")["CVE-2025-99999"]

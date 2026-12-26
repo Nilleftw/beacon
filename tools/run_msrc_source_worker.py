@@ -7,8 +7,8 @@ from uuid import uuid4
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.importer import engine_from_env
-from fortiwatch.msrc import automatic_cycle, sync
+from beacon.importer import engine_from_env
+from beacon.msrc import automatic_cycle, sync
 
 
 def consume(engine: Engine) -> bool:

@@ -12,9 +12,9 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.fortinet_history_checkpoint import MAX_BATCH, sync_historical_catalog
-from fortiwatch.importer import engine_from_env
-from fortiwatch.source_health import record_fortinet_history
+from beacon.fortinet_history_checkpoint import MAX_BATCH, sync_historical_catalog
+from beacon.importer import engine_from_env
+from beacon.source_health import record_fortinet_history
 
 
 def main() -> int:

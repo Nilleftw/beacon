@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from fortiwatch.inventory import TrustedPrincipal
+from beacon.inventory import TrustedPrincipal
 from tools import run_prod_worker as worker
 
 

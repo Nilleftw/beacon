@@ -11,14 +11,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import ManagedLocalAccount, MspGrant
-from fortiwatch.fortios_sync import edit
-from fortiwatch.kev import KEV_URL
-from fortiwatch.kev_db import import_kev
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon.api import ProductionApiSettings
+from beacon.db import ManagedLocalAccount, MspGrant
+from beacon.fortios_sync import edit
+from beacon.kev import KEV_URL
+from beacon.kev_db import import_kev
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://kev-settings.example.test"

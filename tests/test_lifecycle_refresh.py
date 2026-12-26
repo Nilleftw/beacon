@@ -7,9 +7,9 @@ from xml.etree.ElementTree import ParseError
 import httpx
 import pytest
 
-from fortiwatch import fortios_lifecycle as models
-from fortiwatch.fortinet_feed import HARDWARE_SOURCE, LIMIT, PRODUCTS, SOFTWARE_SOURCE, reference
-from fortiwatch.refresh_lifecycle import refresh
+from beacon import fortios_lifecycle as models
+from beacon.fortinet_feed import HARDWARE_SOURCE, LIMIT, PRODUCTS, SOFTWARE_SOURCE, reference
+from beacon.refresh_lifecycle import refresh
 
 
 def item(title, category="", end="2031-02-03"):

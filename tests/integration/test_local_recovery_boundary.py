@@ -7,9 +7,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, insert, select, update
 
-from fortiwatch.db import AuditEvent, AuthSession, ManagedLocalAccount, Tenant
-from fortiwatch.local_auth import hash_password, verify_password
-from fortiwatch.local_recovery import (
+from beacon.db import AuditEvent, AuthSession, ManagedLocalAccount, Tenant
+from beacon.local_auth import hash_password, verify_password
+from beacon.local_recovery import (
     LOCAL,
     LocalRecoveryChallenge,
     redeem_reset,

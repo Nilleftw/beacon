@@ -67,7 +67,7 @@ def test_setup_cannot_provision_mail_without_cleanup(monkeypatch):
 def test_auto_worker_waits_for_gui_then_stops_when_disabled(monkeypatch, tmp_path):
     from unittest.mock import MagicMock
 
-    from fortiwatch.smtp_settings import _write
+    from beacon.smtp_settings import _write
 
     monkeypatch.setattr("sys.argv", ["local_recovery_service", "worker"])
     monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "auto")

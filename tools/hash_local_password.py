@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import getpass
 
-from fortiwatch.local_auth import hash_password
-from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
+from beacon.local_auth import hash_password
+from beacon.password_policy import PasswordPolicyError, validate_new_password
 
 
 def main() -> None:

@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from fortiwatch.importer import engine_from_env, sync_current_to_db
+from beacon.importer import engine_from_env, sync_current_to_db
 
 
 def _interval(value: str) -> int:

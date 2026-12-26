@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.cisco_source import BASE_URL
+from beacon.cisco_source import BASE_URL
 from tools.work_demo import load_reviewed_cisco
 
 

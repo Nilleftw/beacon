@@ -15,16 +15,16 @@ from pathlib import Path
 import httpx
 from sqlalchemy import Engine, create_engine
 
-from fortiwatch.cisco_checker import Checker
-from fortiwatch.cisco_checker_control import (
+from beacon.cisco_checker import Checker
+from beacon.cisco_checker_control import (
     configured_directory,
     credential_file,
     enabled,
     legacy_enabled,
     read_small,
 )
-from fortiwatch.cisco_first_fixed import Scope, cache_dir
-from fortiwatch.production_guard import verify_production_database
+from beacon.cisco_first_fixed import Scope, cache_dir
+from beacon.production_guard import verify_production_database
 from tools.run_cisco_checker import authorized_pending, consume, save
 from tools.run_prod_worker import WorkerSettings
 

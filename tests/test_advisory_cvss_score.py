@@ -1,6 +1,6 @@
 import pytest
 
-from fortiwatch.advisory_metadata import advisory_cvss_base_score
+from beacon.advisory_metadata import advisory_cvss_base_score
 
 
 def entry(cve="CVE-2026-12345", *scores):

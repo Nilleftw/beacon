@@ -9,12 +9,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, text
 from test_tenant_isolation import tenant_context  # noqa:F401
 
-from fortiwatch import global_advisory_recipients as recipients
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import MspGrant
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon import global_advisory_recipients as recipients
+from beacon.api import ProductionApiSettings
+from beacon.db import MspGrant
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 from tests.test_smtp_delivery import _settings
 
 pytestmark = pytest.mark.integration

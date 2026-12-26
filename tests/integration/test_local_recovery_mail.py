@@ -17,14 +17,14 @@ from sqlalchemy.exc import ProgrammingError
 from test_local_recovery_boundary import ADDRESS, NEW, OLD, ORIGIN, _enroll
 from test_local_recovery_boundary import accounts as recovery_accounts  # noqa: F401
 
-from fortiwatch.local_enrollment_mail import confirm_queued_enrollment, enqueue_managed_enrollment
-from fortiwatch.local_recovery import redeem_reset
-from fortiwatch.local_recovery_mail import (
+from beacon.local_enrollment_mail import confirm_queued_enrollment, enqueue_managed_enrollment
+from beacon.local_recovery import redeem_reset
+from beacon.local_recovery_mail import (
     deliver_managed_enrollment_one,
     deliver_managed_reset_one,
     enqueue_managed_reset,
 )
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon.smtp_delivery import SMTPSettings
 
 pytestmark = pytest.mark.integration
 RELAY = "127.0.0.1"

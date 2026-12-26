@@ -7,16 +7,16 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch import cisco_ise
-from fortiwatch.cisco_db import BACKFILL_FAMILIES
-from fortiwatch.cisco_discovery import lists_cisco_families
-from fortiwatch.cisco_matching import cisco_finding_metadata, cisco_matched_cve_indices, evaluate_cisco
-from fortiwatch.cisco_product_scope import derive_cisco_scope
-from fortiwatch.cisco_source import verify_document
-from fortiwatch.csv_import import HEADER, _parse_rows, assessment_warnings
-from fortiwatch.findings import _fingerprint
-from fortiwatch.matching import AssetSoftware
-from fortiwatch.workflow_status import current_workflow_state, decision_bucket
+from beacon import cisco_ise
+from beacon.cisco_db import BACKFILL_FAMILIES
+from beacon.cisco_discovery import lists_cisco_families
+from beacon.cisco_matching import cisco_finding_metadata, cisco_matched_cve_indices, evaluate_cisco
+from beacon.cisco_product_scope import derive_cisco_scope
+from beacon.cisco_source import verify_document
+from beacon.csv_import import HEADER, _parse_rows, assessment_warnings
+from beacon.findings import _fingerprint
+from beacon.matching import AssetSoftware
+from beacon.workflow_status import current_workflow_state, decision_bucket
 
 ID = "cisco-sa-ise-test"
 FAMILY = "Cisco Identity Services Engine Software"

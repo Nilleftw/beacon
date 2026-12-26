@@ -6,8 +6,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import insert
 
-from fortiwatch.cisco_product_scope import derive_cisco_scope
-from fortiwatch.db import AdvisoryProductScope
+from beacon.cisco_product_scope import derive_cisco_scope
+from beacon.db import AdvisoryProductScope
 
 revision = "0085_cisco_family_scope"
 down_revision = "0083_windows"

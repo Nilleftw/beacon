@@ -11,7 +11,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from fortiwatch.production_guard import EXPECTED_MIGRATION
+from beacon.production_guard import EXPECTED_MIGRATION
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration

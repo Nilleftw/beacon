@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch.fortios_sync import COOLDOWN, configure, edit, read, request_refresh, status
+from beacon.fortios_sync import COOLDOWN, configure, edit, read, request_refresh, status
 from tools.run_fortios_catalog import poll
 
 

@@ -13,12 +13,12 @@ from sqlalchemy import insert, text
 from test_bootstrap_credential import HEADERS, NEW, OLD, ORIGIN, _login, cutover  # noqa: F401
 from test_local_recovery_mail import _recovery_plain, _settings, relay_module, worker  # noqa: F401
 
-from fortiwatch.auth_api import AuthApiSettings, create_auth_app
-from fortiwatch.bootstrap_credential import activate_cutover, begin_cutover
-from fortiwatch.db import AuthSession
-from fortiwatch.local_auth_api import LocalAuthApiSettings, create_local_auth_app
-from fortiwatch.local_recovery_mail import deliver_bootstrap_enrollment_one, deliver_bootstrap_reset_one
-from fortiwatch.sessions import COOKIE_NAME, _digest, complete_local_login
+from beacon.auth_api import AuthApiSettings, create_auth_app
+from beacon.bootstrap_credential import activate_cutover, begin_cutover
+from beacon.db import AuthSession
+from beacon.local_auth_api import LocalAuthApiSettings, create_local_auth_app
+from beacon.local_recovery_mail import deliver_bootstrap_enrollment_one, deliver_bootstrap_reset_one
+from beacon.sessions import COOKIE_NAME, _digest, complete_local_login
 
 pytestmark = pytest.mark.integration
 PATH = "/auth/local/recovery"

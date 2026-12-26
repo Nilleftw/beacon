@@ -5,10 +5,10 @@ from uuid import UUID
 
 from sqlalchemy import Engine
 
-from fortiwatch.cisco_db import import_cisco
-from fortiwatch.cisco_firewall import REVIEWED_FIREWALL_REVISIONS
-from fortiwatch.cisco_matching import REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS
-from fortiwatch.cisco_source import (
+from beacon.cisco_db import import_cisco
+from beacon.cisco_firewall import REVIEWED_FIREWALL_REVISIONS
+from beacon.cisco_matching import REVIEWED_IOS_XE_MODEL_INDEPENDENT_REVISIONS
+from beacon.cisco_source import (
     MAX_DOCUMENT_BYTES,
     Fetcher,
     archive_cisco,
@@ -16,9 +16,9 @@ from fortiwatch.cisco_source import (
     valid_path,
     verify_document,
 )
-from fortiwatch.findings import evaluate_asset
-from fortiwatch.importer import import_advisory_description, import_csaf
-from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
+from beacon.findings import evaluate_asset
+from beacon.importer import import_advisory_description, import_csaf
+from beacon.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
 
 SITE_NAME = "Demo Lab"
 ROOT = Path(__file__).resolve().parents[1]

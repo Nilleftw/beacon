@@ -1,4 +1,4 @@
-from fortiwatch.source_descriptions import advisory_facts
+from beacon.source_descriptions import advisory_facts
 
 
 def test_advisory_facts_use_only_structured_data_and_distinguish_planned_fix():

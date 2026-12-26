@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from fortiwatch.fortinet import normalize
+from beacon.fortinet import normalize
 
 
 def main() -> None:

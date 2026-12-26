@@ -13,7 +13,7 @@ verify a UI or source change, or give a coding tool just the context it needs.
 ## Development
 
 - The application UI is in [web](web/README.md). Python API, ingestion and
-  matching live in `fortiwatch/`; schema changes go in `migrations/`.
+  matching live in `beacon/`; schema changes go in `migrations/`.
 - Use `make bootstrap`, `make build` and `make demo-web` for local work with
   synthetic data. `make start` serves an already configured instance.
 - Run `make test` and `make web-check`. For database or privilege changes,

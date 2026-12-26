@@ -5,10 +5,10 @@ from uuid import UUID
 import httpx
 import pytest
 
-from fortiwatch import fortios_releases as catalog
-from fortiwatch.csv_import import assessment_warnings
-from fortiwatch.inventory import AssetInput
-from fortiwatch.matching import parse_installed_version
+from beacon import fortios_releases as catalog
+from beacon.csv_import import assessment_warnings
+from beacon.inventory import AssetInput
+from beacon.matching import parse_installed_version
 
 NOTE = """<p>This guide provides release information for <span>FortiOS</span> 7.4.13 build 2933.</p>
 <h2>Supported models</h2><p>FortiOS 7.4.13 supports the following models.</p>

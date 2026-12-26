@@ -11,16 +11,16 @@ bootstrap:
 	tools/pnpm.sh --dir frontend install --frozen-lockfile
 	tools/pnpm.sh --dir web install --frozen-lockfile
 dev:
-	$(PYTHON) -m fortiwatch normalize tests/fixtures/official/fg-ir-24-535.json
+	$(PYTHON) -m beacon normalize tests/fixtures/official/fg-ir-24-535.json
 dev-csaf:
-	$(PYTHON) -m fortiwatch csaf tests/fixtures/live-source/fg-ir-24-535.csaf.json --source-url https://filestore.fortinet.com/fortiguard/psirt/csaf_authentication-bypass-in-node-js-websocket-module_fg-ir-24-535.json
+	$(PYTHON) -m beacon csaf tests/fixtures/live-source/fg-ir-24-535.csaf.json --source-url https://filestore.fortinet.com/fortiguard/psirt/csaf_authentication-bypass-in-node-js-websocket-module_fg-ir-24-535.json
 test:
 	$(UV) run --no-sync python -m pytest -q
 test-pytest: test
 e2e:
 	tools/pnpm.sh --dir frontend e2e
 lint:
-	$(UV) run --no-sync ruff check fortiwatch tests tools migrations
+	$(UV) run --no-sync ruff check beacon tests tools migrations
 	tools/pnpm.sh --dir frontend lint
 	$(MAKE) ui-review-check
 ui-review-check:
@@ -29,7 +29,7 @@ typecheck:
 	$(UV) run --no-sync mypy
 	tools/pnpm.sh --dir frontend typecheck
 build: web-build
-	$(PYTHON) -m compileall -q fortiwatch tools tests
+	$(PYTHON) -m compileall -q beacon tools tests
 web-build:
 	tools/pnpm.sh --dir web build
 legacy-build:
@@ -37,7 +37,7 @@ legacy-build:
 web-check: web-build
 	tools/pnpm.sh --dir web test:browser
 start:
-	BEACON_WEB_VARIANT=web .venv/bin/python -m uvicorn fortiwatch.web_app:create_app --factory --no-proxy-headers --host 127.0.0.1 --port $(WEB_PORT)
+	BEACON_WEB_VARIANT=web .venv/bin/python -m uvicorn beacon.web_app:create_app --factory --no-proxy-headers --host 127.0.0.1 --port $(WEB_PORT)
 demo-web:
 	$(UV) run --no-sync python -m tools.run_local_demo --loopback
 integration:

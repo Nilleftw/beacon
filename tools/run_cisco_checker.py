@@ -16,15 +16,15 @@ from uuid import UUID
 import httpx
 from sqlalchemy import Engine, create_engine, select
 
-from fortiwatch.cisco_checker import Checker, Deferred, instant
-from fortiwatch.cisco_first_fixed import Scope, cache_dir, cached, scope_for, source_fix
-from fortiwatch.cisco_fix_reference import load_first_fixed_reference
-from fortiwatch.cisco_matching import cisco_finding_metadata
-from fortiwatch.cisco_source import cisco_tracking
-from fortiwatch.db import AdvisoryRevision
-from fortiwatch.findings import list_findings
-from fortiwatch.inventory import TrustedPrincipal
-from fortiwatch.production_guard import verify_production_database
+from beacon.cisco_checker import Checker, Deferred, instant
+from beacon.cisco_first_fixed import Scope, cache_dir, cached, scope_for, source_fix
+from beacon.cisco_fix_reference import load_first_fixed_reference
+from beacon.cisco_matching import cisco_finding_metadata
+from beacon.cisco_source import cisco_tracking
+from beacon.db import AdvisoryRevision
+from beacon.findings import list_findings
+from beacon.inventory import TrustedPrincipal
+from beacon.production_guard import verify_production_database
 from tools.run_prod_worker import WorkerSettings, authorized_customer_ids
 
 

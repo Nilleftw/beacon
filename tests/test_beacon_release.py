@@ -109,7 +109,7 @@ assert os.environ['FW_SMTP_HOST'] == os.environ['FORTIWATCH_SMTP_HOST'] == 'rela
 assert os.environ['BEACON_UNRELATED'] == 'untouched'
 os.environ['FORTIWATCH_DATABASE_URL'] = 'child'
 subprocess.run([sys.executable, '-c',
-    "import os, fortiwatch; assert os.environ['FORTIWATCH_DATABASE_URL'] == 'child'"], check=True)
+    "import os, beacon; assert os.environ['FORTIWATCH_DATABASE_URL'] == 'child'"], check=True)
 """], env=env, check=True)
 
 

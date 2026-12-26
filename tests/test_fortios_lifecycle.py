@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from fortiwatch.fortios_lifecycle import fortios_lifecycle
+from beacon.fortios_lifecycle import fortios_lifecycle
 
 
 def test_fortigate_verified_compatibility_is_not_a_ceiling_and_does_not_infer_hardware_support():
@@ -45,7 +45,7 @@ def test_settle_delay_and_firmware_branch_are_distinct_from_hardware_dates():
 def test_parser_never_uses_order_date_nr_manufactured_support():
     import pytest
 
-    from fortiwatch.fortios_lifecycle import parse_lifecycle
+    from beacon.fortios_lifecycle import parse_lifecycle
     feed = (
         b"<rss><channel>"
         b"<item><title>FortiGate-30D</title><description>Category: FortiGate, "
@@ -80,7 +80,7 @@ def test_remaining_inventory_families_require_model_or_sku_not_a_guess():
 
 
 def test_lan_installed_branch_evidence_is_separate_from_model_scope(monkeypatch):
-    monkeypatch.setattr("fortiwatch.fortios_lifecycle.reference", lambda: {
+    monkeypatch.setattr("beacon.fortios_lifecycle.reference", lambda: {
         "hardware": {}, "software": {"FortiSwitchOS": {"7.4": "2029-01-01"},
                                       "FortiAP": {"7.4": "2028-01-01"}},
     })

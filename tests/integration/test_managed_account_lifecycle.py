@@ -11,12 +11,12 @@ from sqlalchemy import insert, select, text
 from sqlalchemy.exc import IntegrityError
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ProductionApiSettings
-from fortiwatch.db import AuthSession, ManagedLocalAccount, MspGrant
-from fortiwatch.local_auth import LocalAuthSettings, hash_password
-from fortiwatch.local_recovery import redeem_reset, request_reset, start_enrollment, verify_enrollment
-from fortiwatch.production import create_production_app
-from fortiwatch.sessions import CSRF_COOKIE_NAME
+from beacon.api import ProductionApiSettings
+from beacon.db import AuthSession, ManagedLocalAccount, MspGrant
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.local_recovery import redeem_reset, request_reset, start_enrollment, verify_enrollment
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
 
 pytestmark = pytest.mark.integration
 ORIGIN = "https://managed-lifecycle.example.test"

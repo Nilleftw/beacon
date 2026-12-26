@@ -11,7 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    from fortiwatch.device_models import recorded_model
+    from beacon.device_models import recorded_model
 
     for table in ("device_models", "device_model_names"):
         op.add_column(table, sa.Column(

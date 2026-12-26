@@ -5,10 +5,10 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch.external_contacts import deliver_external_alert_one
-from fortiwatch.finding_alerts import _external_alert_context, deliver_finding_alert_one
-from fortiwatch.mail_templates import external_alert_html, render_email
-from fortiwatch.smtp_delivery import SMTPSettings
+from beacon.external_contacts import deliver_external_alert_one
+from beacon.finding_alerts import _external_alert_context, deliver_finding_alert_one
+from beacon.mail_templates import external_alert_html, render_email
+from beacon.smtp_delivery import SMTPSettings
 
 
 @pytest.mark.parametrize("external", [False, True], ids=["internal", "external"])
@@ -144,7 +144,7 @@ def test_external_numeric_score_and_product_counts_only_when_evidence_agrees():
 
 
 def test_personal_exact_matched_rating_omits_conflicting_and_missing_numeric_scores():
-    from fortiwatch.personal_advisories import _matched_mail_rating
+    from beacon.personal_advisories import _matched_mail_rating
 
     cve, second = "CVE-2099-11111", "CVE-2099-11112"
     item = {"cve": cve, "severity": "CRITICAL", "score": 9.8}

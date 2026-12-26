@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from fortiwatch import matching
-from fortiwatch.cvrf import normalize_cvrf
-from fortiwatch.fortinet import Version
-from fortiwatch.source_sync import fetch_official, store_raw
+from beacon import matching
+from beacon.cvrf import normalize_cvrf
+from beacon.fortinet import Version
+from beacon.source_sync import fetch_official, store_raw
 
 ADVISORY = "FG-IR-21-165"
 URL = f"https://fortiguard.fortinet.com/psirt/cvrf/{ADVISORY}"

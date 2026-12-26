@@ -1,0 +1,108 @@
+"""Health information for independent advisory sources."""
+
+from datetime import datetime
+from typing import cast
+from uuid import uuid4
+
+from sqlalchemy import Connection, Engine, insert, select
+
+from beacon.db import IngestionRun
+
+FORTINET_HISTORY = "FORTINET_HISTORY"
+
+
+def record_fortinet_history(engine: Engine, report: dict[str, object], limit: int) -> None:
+    """Publish cumulative coverage without rewriting or duplicating the last sample."""
+    outcomes = cast(dict[str, int], report["outcomes"])
+    discovered = cast(int, report["discovered_ids"])
+    pending = outcomes.get("PENDING", 0) if report["catalog_discovered"] else None
+    confirmed = outcomes.get("IMPORTED", 0) + outcomes.get("ALREADY_PRESENT", 0)
+    errors = len(cast(list[object], report["failures"])) + int(bool(report["catalog_error"]))
+    checked = discovered - (pending or 0) if pending is not None else 0
+    outside = outcomes.get("OUTSIDE_HISTORY_WINDOW", 0)
+    gaps = checked - confirmed - outcomes.get("FAILED", 0) - outside
+    finished = bool(report["complete"])
+    status = ("COMPLETE" if finished and not (gaps or errors) else
+              "PARTIAL" if errors or finished else "PENDING")
+    if errors and not checked:
+        status = "FAILED"
+    details = {
+        "catalog_total": report["catalog_total"],
+        "discovered_ids": discovered,
+        "pending": pending,
+        "products": report["products"],
+        "checked": checked,
+        "confirmed": confirmed,
+        "gaps": gaps,
+        "failed": errors,
+        "finished": finished,
+        **({"history_cutoff": report["history_cutoff"], "outside_history_window": outside}
+           if "history_cutoff" in report else {}),
+    }
+    with engine.begin() as connection:
+        previous = connection.execute(select(IngestionRun.status, IngestionRun.coverage_details).where(
+            IngestionRun.source == FORTINET_HISTORY,
+        ).order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc()).limit(1)).one_or_none()
+        if previous is not None and previous.status == status and previous.coverage_details == details:
+            return
+        connection.execute(insert(IngestionRun).values(
+            id=uuid4(), source=FORTINET_HISTORY, status=status, discovered=discovered,
+            attempted=checked, imported=outcomes.get("IMPORTED", 0), failure_count=errors,
+            pending_count=pending, limit_requested=limit, coverage_details=details,
+        ))
+
+
+def fortinet_history_coverage(connection: Connection) -> dict[str, object] | None:
+    query = select(IngestionRun.status, IngestionRun.coverage_details, IngestionRun.completed_at).where(
+        IngestionRun.source == FORTINET_HISTORY,
+    ).order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc()).limit(1)
+    latest = connection.execute(query).one_or_none()
+    if latest is None or latest.coverage_details is None:
+        return None
+    finished = connection.execute(query.where(
+        IngestionRun.coverage_details["finished"].as_boolean().is_(True),
+    )).one_or_none()
+    return {
+        "latest": {**latest.coverage_details, "status": latest.status, "recorded_at": latest.completed_at},
+        "last_finished": None if finished is None else {
+            **finished.coverage_details, "status": finished.status, "recorded_at": finished.completed_at,
+        },
+    }
+
+
+def latest_source_run(connection: Connection, source: str) -> dict[str, object] | None:
+    statement = select(
+        IngestionRun.status, IngestionRun.discovered, IngestionRun.attempted,
+        IngestionRun.imported, IngestionRun.failure_count, IngestionRun.limit_requested,
+        IngestionRun.pending_count, IngestionRun.completed_at,
+    ).where(IngestionRun.source == source)
+    if source == "CISCO_IOS_XE":
+        # The operator-facing feed status reports incremental runs, not backfill.
+        statement = statement.where(IngestionRun.coverage_details["coverage"].as_string().is_(None))
+    row = connection.execute(statement.order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc())
+        .limit(1)).mappings().one_or_none()
+    return dict(row) if row is not None else None
+
+
+def last_complete_fortinet_sync(connection: Connection) -> datetime | None:
+    return connection.scalar(select(IngestionRun.completed_at)
+        .where(IngestionRun.source == "FORTINET_CURRENT_RSS",
+               IngestionRun.status == "COMPLETE",
+               IngestionRun.discovered > 0,
+               IngestionRun.imported == IngestionRun.attempted,
+               IngestionRun.attempted == IngestionRun.discovered,
+               IngestionRun.failure_count == 0)
+        .order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc())
+        .limit(1))
+
+
+def last_complete_cisco_sync(connection: Connection) -> datetime | None:
+    return connection.scalar(select(IngestionRun.completed_at)
+        .where(IngestionRun.source == "CISCO_IOS_XE",
+               IngestionRun.coverage_details["coverage"].as_string().is_(None),
+               IngestionRun.status == "COMPLETE",
+               IngestionRun.discovered > 0,
+               IngestionRun.pending_count == 0,
+               IngestionRun.failure_count == 0)
+        .order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc())
+        .limit(1))

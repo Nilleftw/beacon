@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from fortiwatch import directory_csv
+from beacon import directory_csv
 
 
 @pytest.mark.parametrize("separator", [",", "\t"])
@@ -69,7 +69,7 @@ def test_asa_filename_does_not_change_other_product_families():
 
 
 def test_single_customer_import_ignores_empty_rows_and_keeps_source_numbers():
-    from fortiwatch.csv_import import HEADER, _parse_rows
+    from beacon.csv_import import HEADER, _parse_rows
 
     source = (f"{','.join(HEADER)}\n\n,,,,,,,\n"
               f"{uuid4()},lab.example.test,cisco,asa,9.12(4)67,,,\n"

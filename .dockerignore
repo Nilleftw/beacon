@@ -5,11 +5,11 @@
 !pyproject.toml
 !uv.lock
 !alembic.ini
-!fortiwatch/
-!fortiwatch/**/*.py
-!fortiwatch/**/*.json
-!fortiwatch/assets/
-!fortiwatch/assets/beacon-wordmark.png
+!beacon/
+!beacon/**/*.py
+!beacon/**/*.json
+!beacon/assets/
+!beacon/assets/beacon-wordmark.png
 !migrations/
 !migrations/**/*.py
 !tools/

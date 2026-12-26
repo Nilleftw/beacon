@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_tenant_isolation import tenant_context  # noqa: F401
 
-from fortiwatch.api import ApiSettings, create_app
-from fortiwatch.cisco_db import import_cisco
-from fortiwatch.cisco_ise_releases import parse_history
-from fortiwatch.device_models import list_models, model_scope
-from fortiwatch.inventory import AssetInput, create_asset, create_site
-from fortiwatch.jobs import process_one
-from fortiwatch.product_releases import publish
+from beacon.api import ApiSettings, create_app
+from beacon.cisco_db import import_cisco
+from beacon.cisco_ise_releases import parse_history
+from beacon.device_models import list_models, model_scope
+from beacon.inventory import AssetInput, create_asset, create_site
+from beacon.jobs import process_one
+from beacon.product_releases import publish
 
 pytestmark = pytest.mark.integration
 
@@ -42,7 +42,7 @@ def test_ise_patch_reassessment_and_lan_catalogue_api(tenant_context, monkeypatc
     }
     raw = json.dumps(source).encode()
     revision = (advisory, hashlib.sha256(raw).hexdigest())
-    monkeypatch.setattr("fortiwatch.cisco_ise.REVIEWED_UPLOAD", revision)
+    monkeypatch.setattr("beacon.cisco_ise.REVIEWED_UPLOAD", revision)
     import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {advisory}.json".encode(),
                  f"2025/{advisory}.json")
 

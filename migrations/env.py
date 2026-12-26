@@ -7,7 +7,7 @@ import os
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from fortiwatch.db import Base
+from beacon.db import Base
 
 config = context.config
 target_metadata = Base.metadata

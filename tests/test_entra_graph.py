@@ -3,7 +3,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from fortiwatch.entra_graph import GraphCredential, verify_direct_role
+from beacon.entra_graph import GraphCredential, verify_direct_role
 
 
 @pytest.mark.parametrize("mode,expected", [
