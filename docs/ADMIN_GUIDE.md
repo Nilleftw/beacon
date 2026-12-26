@@ -64,8 +64,19 @@ For spreadsheet or CMDB imports (configuration management database):
    A successful import queues evaluation; a pending assessment is not
    evidence that a device is unaffected.
 
-A CSV export is useful for inventory review, but is not a full database
-backup.
+To transfer recorded active device inventory, use **Inventory → Import & export →
+Export devices**. This produces the import CSV with raw software fields and
+customer/site references, independent of visible columns. The file contains a
+source customer ID for customers without a code or CMDB ID; that identifier
+is used to group their rows, not as a new CMDB ID. Approve new destinations or
+explicitly link them to existing customers. Use filters to export at most 500
+devices per file. **Export visible columns** is a human-readable report and
+cannot be imported directly. Previously exported report CSVs must be completed
+using the current import template; missing product and customer references
+cannot safely be reconstructed automatically.
+
+Neither CSV is a full database backup or preserves workflow history, accounts,
+team assignments, or decommissioned status.
 
 ## 3. Configure Microsoft Entra ID single sign-on (SSO)
 

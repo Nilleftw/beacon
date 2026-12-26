@@ -648,7 +648,7 @@ test('Inventory combines Customer and Site without losing sort, filter or export
  await expect(cells.first()).toContainText('SITE1');
  await button(panel,'Close filters').press('Enter');
  await button(page,'Import & export').press('Enter');
- await page.getByRole('menuitem',{name:'Export devices',exact:true}).press('Enter');
+ await page.getByRole('menuitem',{name:'Export visible columns',exact:true}).press('Enter');
  const download=page.waitForEvent('download');
  await button(page,'Download CSV').click();
  const stream=await (await download).createReadStream();

@@ -8,7 +8,9 @@ import {releaseProduct} from './parity.jsx';
 const destinations={CUSTOMER_REFERENCE_REQUIRED:'Add a Customer ID or customer CMDB ID in the file.',
  CUSTOMER_NAME_REQUIRED:'Add the customer name in the source file, or link this reference to an existing customer.',
  CUSTOMER_REFERENCES_CONFLICT:'The customer references disagree. Correct the source file.',
- CUSTOMER_REFERENCE_NEEDS_REVIEW:'Only one reference matched. Link it explicitly to confirm.',
+ CUSTOMER_REFERENCE_NEEDS_REVIEW:'Link this customer reference explicitly before importing.',
+ INVALID_SOURCE_CUSTOMER_ID:'The source customer ID in the export is invalid.',
+ INVALID_OBSERVATION_TIME:'Correct the observation timestamp in the file; include a time zone.',
  INVALID_SITE_NAME:'Check the site name in the source file.',SITE_DECOMMISSIONED:'This site is decommissioned.',
  INVALID_COLUMN_COUNT:'Match the number of columns to the CSV header.',
  INVALID_CUSTOMER_CODE:'Correct the Customer ID in the file.',INVALID_CMDB_ID:'Correct the customer CMDB ID in the file.',
@@ -62,7 +64,7 @@ function valueFor(row,key){
  if(key==='product'&&row.vendor?.toLowerCase()==='microsoft'&&value&&releaseProduct(value)!==value)return releaseProduct(value)+' ('+value+')';
  if(key==='version'&&isFortios(row.vendor,row.product))return firmwareLabel(row.vendor,row.product,value,row.model);
  if(value?.trim())return value;
- if(required.includes(key)||key==='site_name'||(key==='customer_code'&&!row.customer_cmdb_id)||
+ if(required.includes(key)||key==='site_name'||(key==='customer_code'&&!row.customer_cmdb_id&&!row.source_customer_id)||
     (key==='customer_name'&&row.issue==='CUSTOMER_NAME_REQUIRED'))return 'Required';
  return '—';
 }
@@ -240,7 +242,7 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
    {problems>0&&canImport>0&&' You can import the approved rows now. Rows with errors will be skipped.'}
    {skipped>0&&(' '+quantity(skipped,'existing device')+' will be skipped.')}
    {selectedUpdates.length>0&&(' '+quantity(selectedUpdates.length,'existing device')+' selected for update.')}</p>
-  <p>Use a Customer ID or customer CMDB ID. Customer name is required only for new customers. Blank versions import as Unknown.</p>
+  <p>Use a Customer ID or customer CMDB ID, or a source customer ID from a Beacon export. Customer name is required only for new customers. Blank versions import as Unknown.</p>
   {existingRows.length>0&&<FormGroup legendText="Existing devices">
    <Stack gap={3}>
     <p>Existing devices are skipped unless selected. An update can change the installed version or model. It keeps the device identity, history and assignments.</p>

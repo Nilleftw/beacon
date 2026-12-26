@@ -9,6 +9,7 @@ import {DeviceSelectionButton,OpenRecordLink,TableView,useCompactLayout,useDevic
 import {ColumnChooser,useTableColumns} from './column-chooser.jsx';
 import {visibleFilters} from './column-layout.mjs';
 import {TableExport} from './table-export.jsx';
+import {inventoryImportExport} from './inventory-import-export.mjs';
 import {DeviceLifecycle} from './directory-actions.jsx';
 import {DeviceFirmwarePicker,FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker,ModelNameDialog} from './device-model-picker.jsx';
@@ -165,10 +166,11 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
     <ColumnChooser headers={headers} layout={preferences.layout} required={required} pinned={['action','open']} suppressed={suppressed}
      reset={preferences.reset} onApply={value=>{const next=preferences.apply(value);setColumnFilters(previous=>visibleFilters(previous,allowedFilters(next)));}}/>
     <TableExport rows={matched} columns={visible.filter(([key])=>!['action','open'].includes(key)).flatMap(col=>col[0]==='customer'?[['customerName','Customer'],['siteCode','Site ID']]:[col])}
-     subject="device inventory" filename="Inventory" renderLauncher={inventoryActions?({ref,disabled,open})=>
+     subject="device inventory" filename="Inventory" importExport={()=>inventoryImportExport(matched,byId,scopedCustomers)} renderLauncher={inventoryActions?({ref,disabled,open,openImport})=>
       <MenuButton ref={ref} kind="ghost" size="md" label="Import & export">
        <MenuItem label="Import devices" onClick={()=>{location.hash='#/assets/import';}}/>
-       <MenuItem label="Export devices" disabled={disabled} onClick={open}/>
+       <MenuItem label="Export devices" disabled={disabled} onClick={openImport}/>
+       <MenuItem label="Export visible columns" disabled={disabled} onClick={open}/>
       </MenuButton>:undefined}/></div>:undefined}
    filterDefinitions={filters.filter(f=>allowedFilters(visible).some(([key])=>key===f.key))}
    filterSelection={columnFilters} onFilterSelection={setColumnFilters}

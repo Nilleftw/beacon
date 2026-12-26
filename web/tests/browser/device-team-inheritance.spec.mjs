@@ -81,7 +81,7 @@ for(const width of [1512,390,320])test('effective assignment and optimistic over
   await expect(row).toBeVisible();
   await page.keyboard.press('Escape');
   await button(page,'Import & export').click();
-  await page.getByRole('menuitem',{name:'Export devices',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Export visible columns',exact:true}).click();
   const download=page.waitForEvent('download');
   await button(page,'Download CSV').click();
   const output=await readFile(await (await download).path(),'utf-8');

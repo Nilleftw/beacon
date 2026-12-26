@@ -111,7 +111,8 @@ def msp_workspaces(
         if principal.entra_session_hash is not None:
             role = msp_role
         rows = conn.execute(select(
-            Tenant.id, Tenant.name, Tenant.customer_code, (role == "admin").label("can_manage"),
+            Tenant.id, Tenant.name, Tenant.customer_code, Tenant.cmdb_id,
+            (role == "admin").label("can_manage"),
             role.in_(("admin", "analyst")).label("can_record"),
         ).where(Tenant.deleted_at.is_(None), Tenant.retired_at.is_(None), role.is_not(None))
             .order_by(Tenant.name, Tenant.id).limit(limit + 1).offset(offset)).mappings().all()

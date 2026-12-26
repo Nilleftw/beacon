@@ -1461,9 +1461,11 @@ function Advisory({a,sites,directory,fromSeverity,team,workspaces,focusAsset}){
 const csvHeaders={'Content-Type':'text/csv'};
 const problemLabels={UNKNOWN_SITE:'Site not found in this workspace.',SITE_DECOMMISSIONED:'This site is decommissioned.',INVALID_SITE_NAME:'Invalid site name.',DUPLICATE_IN_FILE:'Duplicate row in this file.',
  DUPLICATE_EXISTING:'This device already exists. No duplicate was created.',INVALID_ASSET_FIELD:'Invalid device field.',INVALID_COLUMN_COUNT:'Column count differs from the template.'};
-const directoryFile=csv=>csv.split(/\r?\n/,1)[0].split(/[,\t]/)
- .some(field=>/^(customer_code|customer_cmdb_id|kund id)$/i.test(field.trim().replace(/^"|"$/g,'')));
-const importErrors={INVALID_DIRECTORY_HEADER:'Use the CSV template with customer references or the tab-separated CMDB export.',
+const csvHeader=csv=>csv.split(/\r?\n/,1)[0].split(/[,\t]/).map(field=>field.trim().replace(/^"|"$/g,'').toLowerCase());
+const directoryFile=csv=>csvHeader(csv).some(field=>/^(customer_code|customer_cmdb_id|kund id)$/.test(field));
+const oldInventoryReport=csv=>{const fields=csvHeader(csv);return fields.includes('device')&&fields.includes('installed firmware');};
+const importErrors={INVALID_CSV:'This file does not match the import template. Export devices for import or use a matching CSV template.',
+ INVALID_DIRECTORY_HEADER:'Use the CSV template with customer references or the tab-separated CMDB export.',
  CUSTOMER_DIRECTORY_LIMIT:'The directory has too many customers for one import.',
  CSV_TOO_MANY_ROWS:'Choose a file with no more than 500 devices.',
  NO_READY_ROWS:'No rows are ready to import.',
@@ -1499,6 +1501,7 @@ function ImportPage({onImported,fromCustomers=false}){
   setPending(true);try{
    const bytes=new Uint8Array(await file.arrayBuffer());
    const csv=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   if(oldInventoryReport(csv)){setNotice({message:'This is a visible-column inventory report, not an import CSV. Use Export devices or complete the current CSV template.'});return;}
    if(directoryFile(csv)){
     if(!directoryAllowed){setNotice({message:'This account can import only into its default customer. Choose a file based on the single-customer template.'});return;}
     await runDirectory(csv);return;
@@ -1507,7 +1510,7 @@ function ImportPage({onImported,fromCustomers=false}){
 
    const result=await api('/api/assets/import/preview',{method:'POST',body:bytes,headers:csvHeaders});
    setPreview({bytes,result});
-  }catch(e){setNotice({message:e instanceof TypeError?'Save the file as UTF-8 before importing.':errorText(e)});}
+  }catch(e){setNotice({message:e instanceof TypeError?'Save the file as UTF-8 before importing.':importErrors[e.code]??errorText(e)});}
   finally{setPending(false);}
  }
  async function commit(approved_customers=[],approved_sites=[]){

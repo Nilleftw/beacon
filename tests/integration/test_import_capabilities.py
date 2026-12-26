@@ -1,6 +1,7 @@
 """Private, disposable PostgreSQL only. No pilot credentials are accessed."""
 
 import os
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -287,3 +288,82 @@ def test_technician42_creates_customers_and_imports_only_approved_destinations(t
             )
             == 2
         )
+
+
+def test_portable_inventory_csv_preserves_refs_and_raw_device_fields(tenant_context):
+    from sqlalchemy import func
+
+    from beacon.db import Site
+
+    owner, app, own, other, operator, (_, viewer) = tenant_context
+    source_id = uuid4()
+    with owner.begin() as conn:
+        conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+    csv = (
+        "customer_code,customer_cmdb_id,source_customer_id,customer_name,site_name,hostname,"
+        "vendor,product,version,platform,edition,model,external_id,site_code,observed_at\n"
+        f',,{source_id},"Synthetic Å, Lab","CODE - literal site",lab-fw1.example.test,'
+        "fortinet,fortios,v7.4.13-build2933,,,FG-60F,FW01,LAB01,2025-01-02T03:04:05+00:00\n"
+        f',,{source_id},"Synthetic Å, Lab",Other site,lab-fw2.example.test,'
+        "fortinet,fortios,UNKNOWN,,,,FW02,LAB02,\n"
+        'LAB3,CMDB3,,"Another synthetic customer",Lab three,lab-fw3.example.test,'
+        "cisco,asa,9.16(4)84,,,ASA 5506-X,FW03,LAB03,\n"
+    )
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], own, operator.id)
+    with TestClient(create_app(config)) as client:
+        invalid = client.post(single, content='"Device","Customer","Site ID"\nfoo,Lab,S1\n')
+        assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "INVALID_CSV"
+        response = client.post(directory, json={"csv": csv})
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert [row["issue"] for row in result["rows"]] == [None] * 3
+        assert len(result["customer_proposals"]) == 2
+        assert len(result["site_proposals"]) == 3
+        with owner.begin() as conn:
+            assert conn.scalar(select(func.count()).select_from(Asset)) == 0
+        committed = client.post(commit, json={
+            "csv": csv, "sha256": result["sha256"],
+            "approved_customers": [row["key"] for row in result["customer_proposals"]],
+            "approved_sites": [row["key"] for row in result["site_proposals"]],
+        })
+        assert committed.status_code == 200, committed.text
+        assert committed.json() == {"imported_count": 3, "customers_created": 2, "sites_created": 3}
+        with owner.begin() as conn:
+            stored = conn.execute(select(
+                Asset.hostname, Tenant.id, Tenant.name, Tenant.customer_code, Tenant.cmdb_id,
+                Site.name.label("site"), Site.site_code, Asset.vendor, Asset.product,
+                Asset.version, Asset.model, Asset.external_id, Asset.last_verified_at,
+            ).join(Tenant, Asset.tenant_id == Tenant.id).join(
+                Site, Asset.site_id == Site.id,
+            ).order_by(Asset.hostname)).mappings().all()
+        first, second, third = stored
+        assert first["id"] == second["id"] != source_id
+        assert first["name"] == second["name"] == "Synthetic Å, Lab"
+        assert first["customer_code"] is None and first["cmdb_id"] is None
+        assert first["site"] == "CODE - literal site" and first["site_code"] == "LAB01"
+        fields = ("vendor", "product", "version", "model", "external_id")
+        assert tuple(first[field] for field in fields) == (
+            "fortinet", "fortios", "v7.4.13-build2933", "FG-60F", "FW01",
+        )
+        assert first["last_verified_at"] == datetime.fromisoformat("2025-01-02T03:04:05+00:00")
+        assert second["version"] == "UNKNOWN" and second["model"] is None
+        assert (third["customer_code"], third["cmdb_id"], third["version"]) == ("LAB3", "CMDB3", "9.16(4)84")
+        # Foreign source IDs with a same-name customer need explicit mapping, not duplicate creation.
+        repeat = client.post(directory, json={"csv": csv}).json()
+        assert repeat["customer_proposals"] == []
+        assert repeat["rows"][0]["issue"] == "CUSTOMER_REFERENCE_NEEDS_REVIEW"
+        key = repeat["rows"][0]["destination_reference"]
+        mapped = client.post(directory, json={"csv": csv, "customer_links": {key: str(first["id"])}}).json()
+        assert [row["issue"] for row in mapped["rows"]] == ["DEVICE_ALREADY_EXISTS"] * 3
+        malformed = csv.replace(str(source_id), "not-a-uuid")
+        rejected = client.post(directory, json={"csv": malformed}).json()
+        assert rejected["rows"][0]["issue"] == "INVALID_SOURCE_CUSTOMER_ID"
+        invalid_time = csv.replace("2025-01-02T03:04:05+00:00", "2025-01-02T03:04:05")
+        # New destination: timestamp validation must not mark ambiguous local time verified.
+        invalid_time = invalid_time.replace(str(source_id), str(uuid4()))
+        invalid_time = invalid_time.replace("Synthetic Å, Lab", "New lab")
+        rejected_time = client.post(directory, json={"csv": invalid_time}).json()
+        assert rejected_time["rows"][0]["issue"] == "INVALID_OBSERVATION_TIME"
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], own, viewer.id)
+    with TestClient(create_app(denied)) as client:
+        assert client.post(directory, json={"csv": csv}).status_code == 403

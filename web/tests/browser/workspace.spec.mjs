@@ -646,7 +646,7 @@ test('both device tables customize columns independently and export in table ord
  const csv=async subject=>{
   if(subject==='device inventory'){
    await page.getByRole('button',{name:'Import & export',exact:true}).click();
-   await page.getByRole('menuitem',{name:'Export devices',exact:true}).click();
+   await page.getByRole('menuitem',{name:'Export visible columns',exact:true}).click();
   }else {
    await page.getByRole('button',{name:'Reports & export',exact:true}).click();
    await page.getByRole('menuitem',{name:'Export devices',exact:true}).click();

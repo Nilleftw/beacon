@@ -45,6 +45,7 @@ FIELDS = (
     "customer_code", "customer_cmdb_id", "customer_name", "site_name", "hostname",
     "vendor", "product", "version", "platform", "edition", "model", "external_id", "site_code", "observed_at",
 )
+SOURCE_CUSTOMER_FIELD = "source_customer_id"
 CMDB_COLUMNS = {
     "kund id": "customer_code", "kund": "customer_name", "kundsite": "site_name",
     "fqdn": "hostname", "os": "product", "os-utgåva": "version", "modell": "model",
@@ -180,7 +181,7 @@ def _parse(csv_text: str, edits: dict[int, dict[str, str]]) -> list[tuple[int, d
             native = True
             names = [CMDB_COLUMNS.get(name, "") for name in labels]
         else:
-            if not set(labels) <= set(FIELDS):
+            if not set(labels) <= {*FIELDS, SOURCE_CUSTOMER_FIELD}:
                 raise ValueError("INVALID_DIRECTORY_HEADER")
             names = labels
         if not {"site_name", "hostname", "product"} <= set(names) or not (
@@ -288,10 +289,24 @@ def _resolve(
     code_pairs: dict[str, set[str]] = {}
     id_pairs: dict[str, set[str]] = {}
     ref_names: dict[tuple[str | None, str | None], set[str]] = {}
+    source_ids: dict[int, UUID] = {}
+    source_names: dict[UUID, set[str]] = {}
     for number, row in raw:
         try:
             code = customer_code_value(row.get("customer_code"))
             cmdb = cmdb_id_value(row.get("customer_cmdb_id"))
+            if source_token := row.get(SOURCE_CUSTOMER_FIELD):
+                if code or cmdb:
+                    raise ValueError("CUSTOMER_REFERENCES_CONFLICT")
+                try:
+                    parsed_source_id = UUID(source_token)
+                except ValueError as exc:
+                    raise ValueError("INVALID_SOURCE_CUSTOMER_ID") from exc
+                if parsed_source_id == NIL or str(parsed_source_id) != source_token:
+                    raise ValueError("INVALID_SOURCE_CUSTOMER_ID")
+                source_ids[number] = parsed_source_id
+                if name := row.get("customer_name"):
+                    source_names.setdefault(parsed_source_id, set()).add(name)
         except ValueError as exc:
             normalized.append((number, row, None, None, str(exc)))
             continue
@@ -336,20 +351,26 @@ def _resolve(
         site_name, site_code = raw_site, None
         if not issue:
             try:
-                site_name, site_code = split_site_identity(raw_site, row.get("site_code"))
+                if SOURCE_CUSTOMER_FIELD in row:
+                    # Portable exports carry the recorded name and code separately.
+                    site_name, site_code = raw_site, _site_code(row.get("site_code"))
+                else:
+                    site_name, site_code = split_site_identity(raw_site, row.get("site_code"))
             except ValueError as exc:
                 issue = ("SITE_REFERENCE_CONFLICT" if str(exc) == "SITE_REFERENCE_CONFLICT"
                          else "INVALID_SITE_CODE")
-        reference = key_for(code, cmdb)
+        source_id = source_ids.get(number)
+        reference = key_for("beacon-source-customer", str(source_id)) if source_id else key_for(code, cmdb)
+        names = source_names.get(source_id, set()) if source_id else ref_names.get((code, cmdb), set())
         cid = by_code.get(code)
         iid = by_cmdb.get(cmdb)
-        found = cid or iid
+        found = cid or iid or (by_id.get(source_id) if source_id else None)
         key = site_key = None
         site_id = None
         tenant = None
         existing_for_update = None
         observed = None
-        if not issue and not (code or cmdb):
+        if not issue and not (code or cmdb or source_id):
             issue = "CUSTOMER_REFERENCE_REQUIRED"
         if not issue and (len(code_pairs.get(code or "", ())) > 1 or len(id_pairs.get(cmdb or "", ())) > 1):
             issue = "CUSTOMER_REFERENCES_CONFLICT"
@@ -364,14 +385,21 @@ def _resolve(
                 issue = "CUSTOMER_REFERENCES_CONFLICT"
             elif linked:
                 found = linked
+            elif source_id and found and (len(names) != 1 or found.name not in names):
+                issue = "CUSTOMER_REFERENCE_NEEDS_REVIEW"
             elif found and ((code and not cid) or (cmdb and not iid)):
                 issue = "CUSTOMER_REFERENCE_NEEDS_REVIEW"
             elif not found:
-                if len(ref_names.get((code, cmdb), ())) == 1:
-                    name = next(iter(ref_names[(code, cmdb)]))
+                if len(names) == 1:
+                    name = next(iter(names))
                     try:
                         validate_name(name)
-                        key = reference
+                        # A portable source ID groups rows, not a new CMDB ID. Never
+                        # silently reconcile a foreign source ID by customer name.
+                        if source_id and any(x.name.casefold() == name.casefold() for x in directory):
+                            issue = "CUSTOMER_REFERENCE_NEEDS_REVIEW"
+                        else:
+                            key = reference
                     except ValueError:
                         issue = "CUSTOMER_NAME_REQUIRED"
                 else:
@@ -426,6 +454,15 @@ def _resolve(
                     [(number, asset)], allow_unknown_version=True, require_supported_model=False,
                 ):
                     issue = warnings[0].code
+                elif SOURCE_CUSTOMER_FIELD in row and raw_asset["observed_at"]:
+                    # Portable exports carry the original observation. Do not mark an
+                    # old observation as newly verified merely because it was imported.
+                    try:
+                        observed = datetime.fromisoformat(raw_asset["observed_at"])
+                        if observed.tzinfo is None or observed > datetime.now(UTC):
+                            raise ValueError("invalid observation time")
+                    except ValueError:
+                        issue = "INVALID_OBSERVATION_TIME"
             except ValueError:
                 issue = "INVALID_ASSET_FIELD"
                 rejected_fields[number] = _invalid_asset_field(asset)
@@ -586,7 +623,7 @@ def _resolve(
                 item["existing_version"] = current.version
                 item["existing_model"] = current.model
                 item["existing_update_key"] = approval_keys[number]
-            for field in ("customer_code", "customer_name", "customer_cmdb_id"):
+            for field in ("customer_code", "customer_name", "customer_cmdb_id", SOURCE_CUSTOMER_FIELD):
                 item[field] = source.get(field, "")
             if not item["site_code"]:
                 item["site_code"] = source.get("site_code") or None
