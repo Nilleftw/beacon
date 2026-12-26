@@ -8,7 +8,18 @@ const workspaces=[
 ].map(w=>({...w,can_record:true,can_manage:true,can_report:true}));
 const sites=workspaces.flatMap((w,i)=>[{id:'site-'+i,name:'Demo site '+(i+1),site_code:'LAB-0'+(i+1),tenant_id:w.id,workspace_id:w.id,team:w.responsible_team}]);
 const deviceTypes=[['fortinet','fortios','FortiGate 60F','7.4.9'],['fortinet','fortimanager','FortiManager VM','7.6.1'],['cisco','asa','FPR1010','9.16(4)57'],['cisco','ios_xe','C9200-24P','17.9.4']];
-const networkAssets=sites.flatMap((site,i)=>deviceTypes.map(([vendor,product,model,version],j)=>({id:`demo-device-${i}-${j}`,hostname:`lab-${i+1}-${['edge','manager','vpn','switch'][j]}.example`,tenant_id:site.tenant_id,site_id:site.id,vendor,product,model,model_display:model,version:i===2?({fortios:'7.4.13',fortimanager:'7.6.8',asa:'9.16(4)103',ios_xe:'17.9.5'}[product]??version):version,responsible_team:site.team,retired_at:null})));
+// Public model evidence mirrors the reviewed production reference, not the
+// fictional advisory fixtures. Do not infer hardware lifecycle from a release.
+const modelEvidence={
+ 'FortiGate 60F':{state:'announced',end_of_support:'2032-01-13',support_source:'https://support.fortinet.com/rss/Hardware.xml',
+  verified_release:'8.0.1',verified_release_source:'https://docs.fortinet.com/document/fortigate/8.0.1/fortios-release-notes/760203/introduction-and-supported-models'},
+ FPR1010:{state:'unverified',verified_product:'ASA',verified_release:'9.24(10)',
+  verified_release_source:'https://www.cisco.com/c/en/us/td/docs/security/asa/compatibility/asamatrx.html'},
+ FPR4110:{state:'announced',end_of_support:'2027-01-31',
+  support_source:'https://www.cisco.com/c/en/us/products/collateral/security/firepower-ngfw/firepower-4110-series-security-appliances-eol.html',
+  last_train:'9.18',compatibility_source:'https://www.cisco.com/c/en/us/td/docs/security/asa/upgrade/asa-upgrade/planning.html'},
+};
+const networkAssets=sites.flatMap((site,i)=>deviceTypes.map(([vendor,product,model,version],j)=>({id:`demo-device-${i}-${j}`,hostname:`lab-${i+1}-${['edge','manager','vpn','switch'][j]}.example`,tenant_id:site.tenant_id,site_id:site.id,vendor,product,model,model_display:model,version:i===2?({fortios:'7.4.13',fortimanager:'7.6.8',asa:'9.16(4)103',ios_xe:'17.9.5'}[product]??version):version,responsible_team:site.team,model_lifecycle:modelEvidence[model],retired_at:null})));
 const serverAssets=sites.flatMap((site,i)=>[
  {product:'11923',version:['20348.8000','20348.8100','20348.8200'][i],edition:'Standard',platform:'x64 LTSC',hostname:`lab-${i+1}-srv.example`},
  {product:'12437',version:['26100.8000','26100.8100','26100.8200'][i],edition:'Datacenter',platform:'x64 LTSC',hostname:`lab-${i+1}-core.example`},
@@ -22,7 +33,7 @@ const specs=[
  ['cisco','cisco-sa-demo-asa-01','Synthetic Cisco ASA authentication bypass','Cisco ASA','asa','HIGH',8.8,true,'9.16(4)103'],
  ['fortinet','FG-IR-99-002','Synthetic FortiManager privilege escalation','FortiManager','fortimanager','HIGH',8.1,false,'7.6.8'],
  ['cisco','cisco-sa-demo-iosxe-02','Synthetic Cisco IOS XE denial of service','Cisco IOS XE','ios_xe','MEDIUM',5.3,false,'17.9.5'],
- ['fortinet','FG-IR-99-003','Synthetic FortiOS completed example','FortiOS','fortios','HIGH',7.5,false,'7.4.13'],
+ ['fortinet','FG-IR-99-003','Synthetic FortiOS completed example','FortiOS','fortios','HIGH',7.5,false,'7.4.8'],
  ['fortinet','FG-IR-99-004','Synthetic unassessed FortiAuthenticator example','FortiAuthenticator','fortiauthenticator','LOW',3.3,false,null],
  ['microsoft','CVE-2099-91007','Synthetic Windows Server 2022 remote code execution','Windows Server 2022','11923','CRITICAL',9.8,false,'20348.8200'],
  ['microsoft','CVE-2099-91008','Synthetic Windows Server 2025 privilege escalation','Windows Server 2025 Core','12437','HIGH',8.1,false,'26100.8200'],
@@ -30,14 +41,27 @@ const specs=[
 ];
 const hash=(n)=>n.toString(16).padStart(64,'0');
 const advisories=specs.map(([vendor,advisory_id,title,label,product,advisory_severity,score,kev,fixed],i)=>({vendor,advisory_id,title,affected_products:[label],product,advisory_severity,advisory_cvss_base_score:score,cisa_kev:kev,cves:[`CVE-2099-${91001+i}`],published_date:`2026-12-${String(19-i).padStart(2,'0')}`,updated_date:'2026-12-20',content_sha256:hash(i+1),vendor_summary:'Fictional advisory for an interactive demo. No real vulnerability, vendor statement or customer device is represented.',fixed}));
-const rows=advisories.flatMap((a,i)=>assets.filter(asset=>asset.product===a.product&&asset.id!=='demo-legacy').map((asset,j)=>({vendor:a.vendor,vendor_advisory_id:a.advisory_id,advisory_title:a.title,tenant_id:asset.tenant_id,site_id:asset.site_id,asset_id:asset.id,hostname:asset.hostname,product:asset.product,model:asset.model,version:asset.version,responsible_team:asset.responsible_team,match_state:i===4||j===2?'NOT_AFFECTED':i===8||j===1&&i===2?'UNKNOWN':'AFFECTED',workflow_state:i===4?'RESOLVED':j===1?'INVESTIGATING':'NEW',fixed_firmware_from:a.vendor==='microsoft'?null:a.fixed,evaluation_stale:false,latest_revision_sha256:a.content_sha256,latest_asset_fingerprint:hash(500+i*10+j),matched_kev:a.cisa_kev?[a.cves[0]]:[],matched_cves:a.cves,needs_review:i===8&&j!==2||j===1&&i===2,assignee:j===0&&i===0?{...people[0],is_me:true}:null,assignment_revision:j===0&&i===0?1:0,last_change_at:j===0&&i===0?'2026-12-20T09:00:00Z':null,history:[],assignment_history:j===0&&i===0?[{id:1,previous_label:null,next_label:people[0].label,actor_label:people[0].label,created_at:'2026-12-20T09:00:00Z'}]:[]})));
-for(const f of rows){const a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);if(f.product==='asa'&&f.match_state==='AFFECTED')f.cisco_first_fixed={source:'csaf',advisory:a.advisory_id,revision:a.content_sha256,product:f.product,installed:f.version,model:f.model,recorded_platform:null,platform:'Cisco ASA',version:a.fixed};}
+const rows=advisories.flatMap((a,i)=>assets.filter(asset=>asset.product===a.product&&asset.id!=='demo-legacy').map((asset,j)=>({vendor:a.vendor,vendor_advisory_id:a.advisory_id,advisory_title:a.title,tenant_id:asset.tenant_id,site_id:asset.site_id,asset_id:asset.id,hostname:asset.hostname,product:asset.product,model:asset.model,version:asset.version,responsible_team:asset.responsible_team,match_state:i===4||j===2?'NOT_AFFECTED':i===8?'UNKNOWN':'AFFECTED',workflow_state:i===4?'RESOLVED':j===1?'INVESTIGATING':'NEW',fixed_firmware_from:a.vendor==='microsoft'?null:a.fixed,evaluation_stale:false,latest_revision_sha256:a.content_sha256,latest_asset_fingerprint:hash(500+i*10+j),matched_kev:a.cisa_kev?[a.cves[0]]:[],matched_cves:a.cves,needs_review:i===8&&j!==2,assignee:j===0&&i===0?{...people[0],is_me:true}:null,assignment_revision:j===0&&i===0?1:0,last_change_at:j===0&&i===0?'2026-12-20T09:00:00Z':null,history:[],assignment_history:j===0&&i===0?[{id:1,previous_label:null,next_label:people[0].label,actor_label:people[0].label,created_at:'2026-12-20T09:00:00Z'}]:[]})));
+for(const f of rows){
+ const a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);
+ const asset=networkAssets.find(item=>item.id===f.asset_id);
+ if(asset?.model_lifecycle)f.model_lifecycle=asset.model_lifecycle;
+ if(f.match_state!=='AFFECTED'||!a.fixed)continue;
+ // Exercise exactly the same revision- and input-bound evidence as the real API.
+ // Advisory IDs and fixes remain fictional and must never guide remediation.
+ const evidence={source:'csaf',advisory:a.advisory_id,revision:a.content_sha256,
+  product:f.product,installed:f.version,model:f.model,recorded_platform:f.platform??null,version:a.fixed};
+ if(f.vendor==='fortinet')f.fortinet_first_fixed={...evidence,edition:f.edition??null};
+ if(f.product==='asa')f.cisco_first_fixed={...evidence,platform:'Cisco ASA'};
+}
 for(const f of rows.filter(f=>f.vendor==='microsoft')){
  const asset=serverAssets.find(a=>a.id===f.asset_id),a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);
  Object.assign(f,{edition:asset.edition,platform:asset.platform,last_verified_at:asset.last_verified_at,fixed_build:a.fixed,fix_kb:f.product==='11923'?'KB9999001':'KB9999002',reason:f.match_state==='NOT_AFFECTED'?'Synthetic observation includes the demo fix.':f.match_state==='UNKNOWN'?'Synthetic missing update; verify whether the optional role is installed.':'Synthetic affected build below the demo fix.',windows_evidence:{statuses:[f.match_state==='NOT_AFFECTED'?'Fixed':'Known affected'],severity:[a.advisory_severity],scores:[['CVSS',a.advisory_cvss_base_score]],fixes:[]}});
 }
 const productNames={fortios:'FortiOS',fortimanager:'FortiManager',asa:'Cisco ASA',ios_xe:'Cisco IOS XE','11923':'Windows Server 2022','12437':'Windows Server 2025 Core'};
 const models=[...new Map(networkAssets.map(a=>[a.vendor+':'+a.model,{id:a.model,vendor:a.vendor,family:productNames[a.product],name:a.model,devices:networkAssets.filter(x=>x.model===a.model).length,lifecycle:a.model_lifecycle??{state:'unverified'}}])).values()];
+// Registered catalog models may exist without assigned inventory devices.
+models.push({id:'FPR4110',vendor:'cisco',family:'Cisco ASA',name:'FPR4110',devices:0,lifecycle:modelEvidence.FPR4110});
 // Synthetic catalog records, with the same shape as Beacon's real endpoints.
 const releases=[
  {product:'FortiOS',version:'7.4.13',build:'9001',models:['FG-60F'],kind:'standard'},
