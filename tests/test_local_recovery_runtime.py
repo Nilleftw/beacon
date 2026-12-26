@@ -10,8 +10,8 @@ from tools import local_recovery_service as runtime
 
 def test_disabled_worker_does_not_read_configure_or_connect(monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["local_recovery_service", "worker"])
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "0")
-    monkeypatch.setenv("FW_SMTP_ENABLED", "1")
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "0")
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_ENABLED", "1")
     monkeypatch.setattr(runtime.SMTPSettings, "from_env", Mock(side_effect=AssertionError))
     monkeypatch.setattr(runtime, "_read_credential", Mock(side_effect=AssertionError))
     monkeypatch.setattr(runtime, "create_engine", Mock(side_effect=AssertionError))
@@ -21,8 +21,8 @@ def test_disabled_worker_does_not_read_configure_or_connect(monkeypatch, capsys)
 
 def test_cleanup_status_uses_only_cleanup_role_with_mail_disabled(monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["local_recovery_service", "cleanup-status"])
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "0")
-    monkeypatch.setenv("FW_RECOVERY_CLEANUP_DB_PASSWORD", "synthetic-only")
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "0")
+    monkeypatch.setenv("BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD", "synthetic-only")
     monkeypatch.setattr(runtime.SMTPSettings, "from_env", Mock(side_effect=AssertionError))
     credential = Mock(return_value="synthetic-only")
     monkeypatch.setattr(runtime, "_read_credential", credential)
@@ -34,8 +34,8 @@ def test_cleanup_status_uses_only_cleanup_role_with_mail_disabled(monkeypatch, c
     builder = Mock(return_value=engine)
     monkeypatch.setattr(runtime, "create_engine", builder)
     assert runtime.main() == 0
-    credential.assert_called_once_with("FW_RECOVERY_CLEANUP_DB_PASSWORD")
-    assert "/fortiwatch" in builder.call_args.args[0]
+    credential.assert_called_once_with("BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD")
+    assert "/beacon" in builder.call_args.args[0]
     assert runtime.RECOVERY_CLEANUP in builder.call_args.args[0]
     assert capsys.readouterr().out == '{"local_recovery_cleanup": "ready"}\n'
 
@@ -43,8 +43,8 @@ def test_cleanup_status_uses_only_cleanup_role_with_mail_disabled(monkeypatch, c
 @pytest.mark.parametrize("configured", [True, False])
 def test_unready_worker_returns_redacted_status(monkeypatch, capsys, configured):
     monkeypatch.setattr("sys.argv", ["local_recovery_service", "status"])
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "1")
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", "https://fortiwatch.example.test")
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "1")
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", "https://beacon.example.test")
     monkeypatch.setattr(runtime, "CONFIG", Path("/not-present"))
     monkeypatch.setattr(runtime.SMTPSettings, "from_env", Mock(return_value=object() if configured else None))
     monkeypatch.setattr(runtime, "_read_credential", Mock(side_effect=ValueError("not a public error")))
@@ -56,8 +56,8 @@ def test_unready_worker_returns_redacted_status(monkeypatch, capsys, configured)
 def test_setup_cannot_provision_mail_without_cleanup(monkeypatch):
     from tools.compose_service import provision_recovery_roles
 
-    monkeypatch.setenv("FW_RECOVERY_MAIL_DB_PASSWORD", "a" * 32)
-    monkeypatch.delenv("FW_RECOVERY_CLEANUP_DB_PASSWORD", raising=False)
+    monkeypatch.setenv("BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD", "a" * 32)
+    monkeypatch.delenv("BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD", raising=False)
     connection = Mock()
     with pytest.raises(ValueError, match="both recovery delivery and cleanup"):
         provision_recovery_roles(connection, set())
@@ -70,10 +70,10 @@ def test_auto_worker_waits_for_gui_then_stops_when_disabled(monkeypatch, tmp_pat
     from beacon.smtp_settings import _write
 
     monkeypatch.setattr("sys.argv", ["local_recovery_service", "worker"])
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "auto")
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", "https://beacon.example.test")
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
-    monkeypatch.setenv("FW_RECOVERY_MAIL_DB_PASSWORD", "a" * 32)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "auto")
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", "https://beacon.example.test")
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD", "a" * 32)
     monkeypatch.setattr(runtime, "CONFIG", tmp_path / "not-present")
     monkeypatch.setattr(runtime.SMTPSettings, "from_env", Mock(side_effect=AssertionError))
     monkeypatch.setattr(runtime, "_read_credential", Mock(return_value="a" * 32))

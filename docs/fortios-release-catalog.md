@@ -99,7 +99,7 @@ the last verified releases. One request can queue at a time; further refreshes
 are limited to one every five minutes. Viewers and Technicians see status but
 cannot start or configure a refresh.
 
-For a custom deployment, set `BEACON_FORTIOS_SYNC_DIR=/var/lib/fortiwatch/fortios-sync`
+For a custom deployment, set `BEACON_FORTIOS_SYNC_DIR=/var/lib/beacon/fortios-sync`
 and mount the same dedicated volume at that path in web and the catalog worker.
 Both run as UID/GID 10001 and need write access to this mode-0700 control
 directory. Do not mount it into other services. Keep the actual release catalog

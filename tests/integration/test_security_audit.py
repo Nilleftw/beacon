@@ -26,7 +26,7 @@ SECRET = "synthetic-smtp-token"
 @pytest.mark.parametrize("hybrid", [False, True])
 def test_security_audit_auth_and_smtp_entry(tenant_context, tmp_path, monkeypatch, hybrid):  # noqa: F811
     owner, _, workspace, other, operator, (_, viewer) = tenant_context
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         member = uuid4()
@@ -36,7 +36,7 @@ def test_security_audit_auth_and_smtp_entry(tenant_context, tmp_path, monkeypatc
         ))
     key = "synthetic-security-audit-key-long-enough"
     auth = LocalAuthSettings(ORIGIN, key, "operator", hash_password(PASSWORD), operator.id, workspace)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"],
         OidcSettings(uuid4(), uuid4(), ORIGIN, "synthetic-client-secret-long-enough", key,
                      workspace, auth, viewer.id) if hybrid else auth, True)
 
@@ -58,7 +58,7 @@ def test_security_audit_auth_and_smtp_entry(tenant_context, tmp_path, monkeypatc
 
     with browser() as admin:
         wrong = login(admin, "operator", "synthetic-incorrect-password",
-                      **{"X-FortiWatch-Tenant": str(other)})
+                      **{"X-Beacon-Tenant": str(other)})
         unknown = login(admin, "synthetic-unknown-user", "synthetic-incorrect-password")
         assert wrong.status_code == unknown.status_code == 401
         assert wrong.json() == unknown.json() == {"error": {"code": "LOGIN_FAILED"}}
@@ -81,7 +81,7 @@ def test_security_audit_auth_and_smtp_entry(tenant_context, tmp_path, monkeypatc
         path = "/api/settings/smtp"
         assert admin.put(path, json=data).status_code == 403
         assert len(security_events()) == 2
-        changed = admin.put(path, headers={**csrf, "X-FortiWatch-Tenant": str(other)}, json=data)
+        changed = admin.put(path, headers={**csrf, "X-Beacon-Tenant": str(other)}, json=data)
         assert changed.status_code == 200
         assert admin.put(path, headers=csrf, json=data).status_code == 200  # unchanged
         events = [r for r in security_events() if r["action"] in audit.SMTP_AUDIT_ACTIONS]

@@ -20,14 +20,18 @@ def derive_password(key: str, nonce: bytes) -> str:
 
 def retrieve() -> str:
     values = json.loads(Path("/bootstrap/installation.json").read_text())
-    key = values["FW_INITIAL_KEY"]
-    with psycopg.connect(db_url(OWNER, values["FW_OWNER_DB_PASSWORD"], driver=False)) as conn:
+    key = values["BEACON_RUNTIME_INITIAL_KEY"]
+    with psycopg.connect(db_url(OWNER, values["BEACON_RUNTIME_OWNER_DB_PASSWORD"], driver=False)) as conn:
         row = conn.execute(
             "SELECT principal_id, password_hash, initial_expires_at > clock_timestamp() "
             "FROM public.bootstrap_local_credential "
             "WHERE singleton AND state='ACTIVE' AND principal_id=%s AND workspace_id=%s "
             "AND tombstone_hash=%s AND password_hash=initial_hash FOR UPDATE",
-            (values["FW_OPERATOR_ID"], values["FW_TENANT_ID"], values["FW_OPERATOR_HASH"]),
+            (
+                values["BEACON_RUNTIME_OPERATOR_ID"],
+                values["BEACON_RUNTIME_TENANT_ID"],
+                values["BEACON_RUNTIME_OPERATOR_HASH"],
+            ),
         ).fetchone()
         if not row:
             raise PermissionError

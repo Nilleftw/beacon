@@ -26,9 +26,9 @@ from beacon.source_sync import Fetcher, fetch_official, store_raw, sync_current
 
 
 def engine_from_env() -> Engine:
-    url = os.environ.get("FORTIWATCH_DATABASE_URL", "")
+    url = os.environ.get("BEACON_DATABASE_URL", "")
     if not url.startswith("postgresql+psycopg://"):
-        raise ValueError("FORTIWATCH_DATABASE_URL must use postgresql+psycopg")
+        raise ValueError("BEACON_DATABASE_URL must use postgresql+psycopg")
     return create_engine(url, pool_pre_ping=True)
 
 

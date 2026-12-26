@@ -125,7 +125,7 @@ def record_failed_login(engine: Engine, tenant_id: UUID) -> None:
         with engine.begin() as connection:
             if not connection.scalar(text("SELECT pg_try_advisory_xact_lock(1842271602, 0)")):
                 return
-            connection.execute(text("SELECT set_config('fortiwatch.tenant_id', :tenant, true)"),
+            connection.execute(text("SELECT set_config('beacon.tenant_id', :tenant, true)"),
                                {"tenant": str(tenant_id)})
             count = connection.scalar(text("""
                 SELECT count(*) FROM (

@@ -1,7 +1,7 @@
-name: fortiwatch-quickstart
+name: beacon-quickstart
 
 x-app: &app
-  image: ghcr.io/nilleftw/fortiwatch-next-unraid:stable
+  image: ghcr.io/nilleftw/beacon-app:stable-v2
   init: true
   read_only: true
   tmpfs: [/tmp]
@@ -15,7 +15,7 @@ x-run: &run
   - |
     import json, os, sys
     from pathlib import Path
-    values = json.loads(Path("/run/fortiwatch/config/service.json").read_text())
+    values = json.loads(Path("/run/beacon/config/service.json").read_text())
     os.execve(sys.executable, [sys.executable, "-m", "tools.compose_service", sys.argv[1]], {**os.environ, **values})
 
 x-source: &source
@@ -26,8 +26,8 @@ x-source: &source
     setup:
       condition: service_completed_successfully
   volumes:
-    - source_config:/run/fortiwatch/config:ro
-    - source_archive:/var/lib/fortiwatch/sources
+    - source_config:/run/beacon/config:ro
+    - source_archive:/var/lib/beacon/sources
 
 services:
   initialize:
@@ -37,9 +37,9 @@ services:
     network_mode: none
     restart: "no"
     environment:
-      FW_INITIAL_OPERATOR_PASSWORD: ${FW_INITIAL_OPERATOR_PASSWORD:-}
-      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
-      FW_HTTPS_PORT: ${FW_HTTPS_PORT:-19444}
+      BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD: ${BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD:-}
+      BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}
+      BEACON_RUNTIME_HTTPS_PORT: ${BEACON_RUNTIME_HTTPS_PORT:-19444}
     volumes:
       - bootstrap_config:/bootstrap
       - database_config:/configs/db
@@ -57,9 +57,9 @@ services:
 
         os.umask(0o077)
         bind_address()
-        if not 1024 <= int(os.environ["FW_HTTPS_PORT"]) <= 65535:
-            sys.exit("FW_HTTPS_PORT must be 1024–65535.")
-        password = os.environ.pop("FW_INITIAL_OPERATOR_PASSWORD", "")
+        if not 1024 <= int(os.environ["BEACON_RUNTIME_HTTPS_PORT"]) <= 65535:
+            sys.exit("BEACON_RUNTIME_HTTPS_PORT must be 1024–65535.")
+        password = os.environ.pop("BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD", "")
         master = Path("/bootstrap/installation.json")
         targets = {
             "setup": ("OWNER_DB_PASSWORD", "APP_DB_PASSWORD", "SOURCE_DB_PASSWORD", "TENANT_ID", "OPERATOR_ID", "EVALUATOR_ID"),
@@ -95,7 +95,7 @@ services:
                 ):
                     sys.exit("Bootstrap state is missing. Restore its volume; credentials were not replaced.")
                 if not 16 <= len(password) <= 1024 or any(c in password for c in "\r\n"):
-                    sys.exit("Set FW_INITIAL_OPERATOR_PASSWORD to 16–1024 characters in .env before first start.")
+                    sys.exit("Set BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD to 16–1024 characters in .env before first start.")
                 result = subprocess.run(
                     [sys.executable, "-m", "tools.compose_service", "configure"],
                     input=password + "\n", text=True, capture_output=True,
@@ -107,11 +107,11 @@ services:
                     key, value = line.split("=", 1)
                     values[key] = shlex.split(value)[0]
                 put(master, json.dumps(values), 0o600)
-            put(Path("/configs/db/password"), values["FW_OWNER_DB_PASSWORD"], 0o444)
+            put(Path("/configs/db/password"), values["BEACON_RUNTIME_OWNER_DB_PASSWORD"], 0o444)
             for name, keys in targets.items():
-                env = {"FW_" + key: values["FW_" + key] for key in keys}
+                env = {"BEACON_RUNTIME_" + key: values["BEACON_RUNTIME_" + key] for key in keys}
                 put(Path("/configs", name, "service.json"), json.dumps(env), 0o600, 10001)
-        print("FortiWatch installation credentials are ready.")
+        print("Beacon installation credentials are ready.")
 
   db:
     image: docker.io/library/postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
@@ -121,14 +121,14 @@ services:
       initialize:
         condition: service_completed_successfully
     environment:
-      POSTGRES_DB: fortiwatch
-      POSTGRES_USER: fortiwatch_owner
-      POSTGRES_PASSWORD_FILE: /run/fortiwatch/database/password
+      POSTGRES_DB: beacon
+      POSTGRES_USER: beacon_owner
+      POSTGRES_PASSWORD_FILE: /run/beacon/database/password
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - database_config:/run/fortiwatch/database:ro
+      - database_config:/run/beacon/database:ro
     healthcheck:
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, fortiwatch_owner, -d, fortiwatch]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, beacon_owner, -d, beacon]
       interval: 3s
       timeout: 2s
       retries: 20
@@ -143,10 +143,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
+      BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}
     volumes:
-      - setup_config:/run/fortiwatch/config:ro
-      - tls:/run/fortiwatch/tls
+      - setup_config:/run/beacon/config:ro
+      - tls:/run/beacon/tls
 
   web:
     <<: *app
@@ -157,22 +157,22 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
-      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
-      FORTIWATCH_LOCAL_SESSION_MINUTES: "${FORTIWATCH_LOCAL_SESSION_MINUTES-480}"
-      FW_BIND_ADDRESS: ${FW_BIND_ADDRESS:-127.0.0.1}
-      FW_HTTPS_PORT: ${FW_HTTPS_PORT:-19444}
-      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
-      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
-      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+      BEACON_RUNTIME_CISCO_CHECKER_CACHE: /var/lib/beacon/checker
+      BEACON_LOCAL_SESSION_MINUTES: "${BEACON_LOCAL_SESSION_MINUTES-480}"
+      BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}
+      BEACON_RUNTIME_HTTPS_PORT: ${BEACON_RUNTIME_HTTPS_PORT:-19444}
+      BEACON_RUNTIME_FORTIOS_CATALOG_PATH: /var/lib/beacon/fortios/fortios-releases.json
+      BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-fortinet/fortinet-lifecycle.json
+      BEACON_RUNTIME_CISCO_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-cisco/cisco-asa-lifecycle.json
     ports:
-      - "${FW_BIND_ADDRESS:-127.0.0.1}:${FW_HTTPS_PORT:-19444}:8443"
+      - "${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}:${BEACON_RUNTIME_HTTPS_PORT:-19444}:8443"
     volumes:
-      - web_config:/run/fortiwatch/config:ro
-      - tls:/run/fortiwatch/tls:ro
-      - checker_cache:/var/lib/fortiwatch/checker:ro
-      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
-      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
-      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+      - web_config:/run/beacon/config:ro
+      - tls:/run/beacon/tls:ro
+      - checker_cache:/var/lib/beacon/checker:ro
+      - fortios_catalog:/var/lib/beacon/fortios:ro
+      - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/beacon/lifecycle-cisco:ro
     healthcheck:
       test: [CMD, python, -m, tools.compose_service, health]
       interval: 5s
@@ -188,14 +188,14 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
-      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
-      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
-      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+      BEACON_RUNTIME_FORTIOS_CATALOG_PATH: /var/lib/beacon/fortios/fortios-releases.json
+      BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-fortinet/fortinet-lifecycle.json
+      BEACON_RUNTIME_CISCO_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-cisco/cisco-asa-lifecycle.json
     volumes:
-      - evaluator_config:/run/fortiwatch/config:ro
-      - fortios_catalog:/var/lib/fortiwatch/fortios:ro
-      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet:ro
-      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco:ro
+      - evaluator_config:/run/beacon/config:ro
+      - fortios_catalog:/var/lib/beacon/fortios:ro
+      - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet:ro
+      - cisco_lifecycle:/var/lib/beacon/lifecycle-cisco:ro
 
   fortinet:
     <<: *source
@@ -211,11 +211,11 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
-      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      BEACON_RUNTIME_CISCO_CHECKER_CACHE: /var/lib/beacon/checker
     volumes:
-      - evaluator_config:/run/fortiwatch/config:ro
-      - checker_plan:/var/lib/fortiwatch/plan
-      - checker_cache:/var/lib/fortiwatch/checker:ro
+      - evaluator_config:/run/beacon/config:ro
+      - checker_plan:/var/lib/beacon/plan
+      - checker_cache:/var/lib/beacon/checker:ro
 
   checker:
     <<: *app
@@ -224,13 +224,13 @@ services:
     command: [python, -m, tools.compose_service, checker]
     depends_on: [checker-plan]
     environment:
-      FW_CISCO_CHECKER_CACHE: /var/lib/fortiwatch/checker
+      BEACON_RUNTIME_CISCO_CHECKER_CACHE: /var/lib/beacon/checker
     volumes:
-      - checker_plan:/var/lib/fortiwatch/plan:ro
-      - checker_cache:/var/lib/fortiwatch/checker
+      - checker_plan:/var/lib/beacon/plan:ro
+      - checker_cache:/var/lib/beacon/checker
       - type: bind
-        source: ${FW_CISCO_CHECKER_FILE:-/dev/null}
-        target: /run/fortiwatch/fw-cisco
+        source: ${BEACON_RUNTIME_CISCO_CHECKER_FILE:-/dev/null}
+        target: /run/beacon/beacon-cisco
         read_only: true
         bind:
           create_host_path: false
@@ -239,12 +239,12 @@ services:
     <<: *source
     command: [cisco]
     environment:
-      FORTIWATCH_ADVISORY_HISTORY_YEARS: ${FORTIWATCH_ADVISORY_HISTORY_YEARS:-3}
-      FW_CISCO_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-cisco/cisco-asa-lifecycle.json
+      BEACON_ADVISORY_HISTORY_YEARS: ${BEACON_ADVISORY_HISTORY_YEARS:-3}
+      BEACON_RUNTIME_CISCO_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-cisco/cisco-asa-lifecycle.json
     volumes:
-      - source_config:/run/fortiwatch/config:ro
-      - source_archive:/var/lib/fortiwatch/sources
-      - cisco_lifecycle:/var/lib/fortiwatch/lifecycle-cisco
+      - source_config:/run/beacon/config:ro
+      - source_archive:/var/lib/beacon/sources
+      - cisco_lifecycle:/var/lib/beacon/lifecycle-cisco
 
   kev:
     <<: *source
@@ -255,18 +255,18 @@ services:
     networks: [egress]
     command: [python, -m, tools.run_fortios_catalog]
     environment:
-      FW_FORTIOS_CATALOG_PATH: /var/lib/fortiwatch/fortios/fortios-releases.json
+      BEACON_RUNTIME_FORTIOS_CATALOG_PATH: /var/lib/beacon/fortios/fortios-releases.json
     volumes:
-      - fortios_catalog:/var/lib/fortiwatch/fortios
+      - fortios_catalog:/var/lib/beacon/fortios
 
   fortinet-lifecycle:
     <<: *app
     networks: [egress]
     command: [python, -m, tools.run_fortinet_lifecycle]
     environment:
-      FW_FORTINET_LIFECYCLE_PATH: /var/lib/fortiwatch/lifecycle-fortinet/fortinet-lifecycle.json
+      BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-fortinet/fortinet-lifecycle.json
     volumes:
-      - fortinet_lifecycle:/var/lib/fortiwatch/lifecycle-fortinet
+      - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet
 
 networks:
   database:

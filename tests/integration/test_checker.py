@@ -34,7 +34,7 @@ def test_background_first_fixed(tenant_context, tmp_path, monkeypatch):  # noqa:
     raw = json.dumps(doc).encode()
     sha = hashlib.sha256(raw).hexdigest()
     for module in ["cisco_matching", "cisco_product_scope"]:
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
     import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {aid}.json".encode(), f"2026/{aid}.json")
     site = create_site(app, user, a, "Private Site")
     for n in range(2):
@@ -47,8 +47,8 @@ def test_background_first_fixed(tenant_context, tmp_path, monkeypatch):  # noqa:
         assert evaluate_asset(app, user, a, asset, "cisco", aid)["match_state"] == "AFFECTED"
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
-    (tmp_path / "fw-cisco").write_text('["synthetic","dummy"]')
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    (tmp_path / "beacon-cisco").write_text('["synthetic","dummy"]')
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     config = ApiSettings("development", True, url, a, viewer.id)
     requests = []
 
@@ -78,12 +78,12 @@ def test_background_first_fixed(tenant_context, tmp_path, monkeypatch):  # noqa:
         before = client.get("/api/findings", params={"vendor": "cisco", "advisory_id": aid}).json()["items"]
         assert len(before) == 2 and not requests
         with monkeypatch.context() as m:
-            m.setenv("FORTIWATCH_ENV", "production")
-            m.setenv("FORTIWATCH_DATABASE_URL", url)
-            m.setenv("FORTIWATCH_WORKER_TENANT_ID", str(a))
-            m.setenv("FORTIWATCH_WORKER_PRINCIPAL_ID", str(user.id))
-            m.setenv("FORTIWATCH_ENABLE_PRODUCTION_WORKER", "1")
-            m.delenv("FORTIWATCH_DEV_AUTH", raising=False)
+            m.setenv("BEACON_ENV", "production")
+            m.setenv("BEACON_DATABASE_URL", url)
+            m.setenv("BEACON_WORKER_TENANT_ID", str(a))
+            m.setenv("BEACON_WORKER_PRINCIPAL_ID", str(user.id))
+            m.setenv("BEACON_ENABLE_PRODUCTION_WORKER", "1")
+            m.delenv("BEACON_DEV_AUTH", raising=False)
             real = httpx.Client
             m.setattr(httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(responder), **kw))
             run_cisco_checker.main()
@@ -95,7 +95,7 @@ def test_background_first_fixed(tenant_context, tmp_path, monkeypatch):  # noqa:
             assert fix["version"] == "9.20.3.5" and fix["revision"] == sha
         assert after == before
     assert list_findings(app, other, b) == []
-    for entry in (tmp_path / ".local/state/fortiwatch/cisco-fixes").iterdir():
+    for entry in (tmp_path / ".local/state/beacon/cisco-fixes").iterdir():
         assert "secret-" not in entry.read_text()
 
 
@@ -160,7 +160,7 @@ def test_branch_first_fixed_avoids_unnecessary_exact_lookups(
     sha = hashlib.sha256(raw).hexdigest()
     series = "Cisco Firepower 1000 Series"
     for module in ["cisco_matching", "cisco_product_scope"]:
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
     import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {aid}.json".encode(), f"2026/{aid}.json")
     site = create_site(app, user, a, "Synthetic Site")
     for version in ("9.16(4)57", "9.16.4.84"):
@@ -176,7 +176,7 @@ def test_branch_first_fixed_avoids_unnecessary_exact_lookups(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(run_cisco_checker.time, "sleep", lambda *_: None)
     principal = SimpleNamespace(principal_id=user.id, all_authorized_customers=True)
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, viewer.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, viewer.id)
     scope57 = remediation.Scope("asa", series, "9.16.4.57", aid, sha)
     requests = []
 
@@ -270,7 +270,7 @@ def test_reassess_asa_5500x_against_referenced_first_fixed(tenant_context, tmp_p
     store(reference, reference_id)
     revision = store(document, aid)
     for module in ["cisco_matching", "cisco_product_scope"]:
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, revision)})
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, revision)})
     monkeypatch.setenv("HOME", str(tmp_path))
     site = create_site(app, principal, a, "Synthetic Site")
     ids = []
@@ -284,7 +284,7 @@ def test_reassess_asa_5500x_against_referenced_first_fixed(tenant_context, tmp_p
         assert all(evaluate_asset(app, principal, a, asset, "cisco", aid)["match_state"] == "UNKNOWN"
                    for asset in ids)
 
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, viewer.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, viewer.id)
     with TestClient(create_app(config)) as api:
         rows = api.get("/api/findings", params={"vendor": "cisco", "advisory_id": aid}).json()["items"]
         assert len(rows) == 9
@@ -350,7 +350,7 @@ def test_confirmed_catalogue_correction_reassesses_exact_members(tenant_context,
                  f"2026/{reference_id}.json")
     raw = json.dumps(doc).encode()
     for module in ["cisco_matching", "cisco_product_scope"]:
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS",
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS",
                             {(aid, hashlib.sha256(raw).hexdigest())})
     import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {aid}.json".encode(), f"2026/{aid}.json")
 
@@ -392,7 +392,7 @@ def test_confirmed_catalogue_correction_reassesses_exact_members(tenant_context,
     assert "cisco_first_fixed" not in findings(a, ids[0])
 
     def config(principal):
-        return ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, principal.id)
+        return ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, principal.id)
 
     target = "Cisco ASA 5506-X"
     with TestClient(create_app(config(operator))) as operator_api:
@@ -464,7 +464,7 @@ def test_compose_checker_handoff(tenant_context, tmp_path, monkeypatch):  # noqa
     raw = json.dumps(doc).encode()
     sha = hashlib.sha256(raw).hexdigest()
     for module in ("cisco_matching", "cisco_product_scope"):
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, sha)})
     import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {aid}.json".encode(), f"2026/{aid}.json")
     site = create_site(app, user, tenant, "Synthetic")
     states = {
@@ -478,11 +478,11 @@ def test_compose_checker_handoff(tenant_context, tmp_path, monkeypatch):  # noqa
         asset = create_asset(app, user, tenant, item)
         assert evaluate_asset(app, user, tenant, asset, "cisco", aid)["match_state"] == state
 
-    monkeypatch.setenv("FW_CISCO_CHECKER_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_CACHE", str(tmp_path / "cache"))
     monkeypatch.setattr(worker, "PLAN", tmp_path / "plan")
     control = tmp_path / "control"
     control.mkdir()
-    monkeypatch.setenv("FW_CISCO_CHECKER_DIR", str(control))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_DIR", str(control))
     monkeypatch.setattr(worker, "SECRET", tmp_path / "credential")
     monkeypatch.setattr(worker.time, "sleep", lambda *_: None)
     worker.publish(app, SimpleNamespace(principal_id=user.id, all_authorized_customers=True))

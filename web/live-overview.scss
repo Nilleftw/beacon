@@ -25,28 +25,28 @@
 
 // Same desktop column proportions as the approved matrix; allow real product and CVE names to wrap.
 @include b.breakpoint(lg) {
- .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+ .cds--data-table[data-beacon-table="overview-priority-list"] {
   inline-size:100%;
   min-inline-size:0;
   table-layout:fixed;
-  .fw-column-cve {inline-size:max(11%, #{s.$spacing-13});}
-  .fw-column-advisory {inline-size:auto;}
-  .fw-column-severity {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-05});}
-  .fw-column-kev {inline-size:7%;}
-  .fw-column-vendor {inline-size:7%;}
-  .fw-column-product {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-09});}
-  .fw-column-work {inline-size:11%;}
-  .fw-column-completed {inline-size:9%;}
-  .fw-column-action {inline-size:5%;}
+  .beacon-column-cve {inline-size:max(11%, #{s.$spacing-13});}
+  .beacon-column-advisory {inline-size:auto;}
+  .beacon-column-severity {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-05});}
+  .beacon-column-kev {inline-size:7%;}
+  .beacon-column-vendor {inline-size:7%;}
+  .beacon-column-product {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-09});}
+  .beacon-column-work {inline-size:11%;}
+  .beacon-column-completed {inline-size:9%;}
+  .beacon-column-action {inline-size:5%;}
   :is(th,td) {white-space:normal;overflow-wrap:anywhere;}
-  td[data-table-column="action"],th.fw-column-action {text-align:center;vertical-align:middle;}
+  td[data-table-column="action"],th.beacon-column-action {text-align:center;vertical-align:middle;}
  }
 }
-.cds--data-table[data-fortiwatch-table="overview-priority-list"] {
- td[data-table-column="action"],th.fw-column-action {padding-inline:0;text-align:center;vertical-align:middle;}
+.cds--data-table[data-beacon-table="overview-priority-list"] {
+ td[data-table-column="action"],th.beacon-column-action {padding-inline:0;text-align:center;vertical-align:middle;}
 }
 @include b.breakpoint(lg) {
- .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+ .cds--data-table[data-beacon-table="overview-priority-list"] {
   th {overflow-wrap:normal;}
   th:has(> .cds--table-sort) {
    padding-inline:0;
@@ -63,7 +63,7 @@
  }
 }
 @include b.breakpoint(lg) {
- .cds--data-table[data-fortiwatch-table="overview-priority-list"] {
+ .cds--data-table[data-beacon-table="overview-priority-list"] {
   .overview-priority-label {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-inline-size:100%;}
   td[data-table-column="product"] > span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
  }
@@ -77,7 +77,7 @@
 .server-update-page {
  > .cds--css-grid-column {min-inline-size:0;}
  .server-update-layout {grid-template-columns:minmax(0,1fr);}
- [data-fortiwatch-table="server-updates-table"] {
+ [data-beacon-table="server-updates-table"] {
   table-layout:fixed;
   th {white-space:normal;}
   :is(td,th) {overflow-wrap:anywhere;}

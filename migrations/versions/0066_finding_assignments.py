@@ -21,7 +21,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE entra_assignment_profiles ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE entra_assignment_profiles FORCE ROW LEVEL SECURITY")
     profile_scope = (
-        "entra_tenant_id = NULLIF(current_setting('fortiwatch.entra_profile_tenant_id', true), '')::uuid"
+        "entra_tenant_id = NULLIF(current_setting('beacon.entra_profile_tenant_id', true), '')::uuid"
     )
     op.execute("CREATE POLICY entra_assignment_profiles_tenant_scope ON entra_assignment_profiles "
                f"USING ({profile_scope}) WITH CHECK ({profile_scope})")
@@ -55,7 +55,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE finding_assignment_events ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE finding_assignment_events FORCE ROW LEVEL SECURITY")
-    predicate = "tenant_id = NULLIF(current_setting('fortiwatch.tenant_id', true), '')::uuid"
+    predicate = "tenant_id = NULLIF(current_setting('beacon.tenant_id', true), '')::uuid"
     op.execute("CREATE POLICY finding_assignment_events_tenant_scope ON finding_assignment_events "
                f"USING ({predicate}) WITH CHECK ({predicate})")
     op.execute("""

@@ -22,7 +22,7 @@ def upgrade() -> None:
     op.add_column("assets", sa.Column("retired_at", sa.DateTime(timezone=True), nullable=True))
 
     op.execute("""
-        CREATE FUNCTION fortiwatch_check_active_asset_site() RETURNS trigger
+        CREATE FUNCTION beacon_check_active_asset_site() RETURNS trigger
         LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
         DECLARE closed_at timestamptz;
         BEGIN
@@ -38,7 +38,7 @@ def upgrade() -> None:
     op.execute("""
         CREATE TRIGGER check_active_asset_site
         BEFORE INSERT OR UPDATE OF tenant_id, site_id, retired_at ON assets
-        FOR EACH ROW EXECUTE FUNCTION fortiwatch_check_active_asset_site()
+        FOR EACH ROW EXECUTE FUNCTION beacon_check_active_asset_site()
     """)
     op.drop_constraint("ck_audit_action", "audit_events", type_="check")
     op.create_check_constraint("ck_audit_action", "audit_events",
@@ -57,7 +57,7 @@ def downgrade() -> None:
     for table in ("sites", "assets"):
         op.execute(f"DROP POLICY require_retirement_for_delete ON {table}")
     op.execute("DROP TRIGGER check_active_asset_site ON assets")
-    op.execute("DROP FUNCTION fortiwatch_check_active_asset_site()")
+    op.execute("DROP FUNCTION beacon_check_active_asset_site()")
     op.drop_constraint("ck_audit_action", "audit_events", type_="check")
     op.create_check_constraint("ck_audit_action", "audit_events", f"action IN ({_ACTIONS})")
     # Do not silently restore retired inventory during rollback.

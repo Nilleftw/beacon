@@ -12,7 +12,7 @@ from beacon.smtp_settings import install_routes, load_gui_smtp_settings, load_sm
 
 
 def test_smtp_api_redacts_secrets_and_requires_authorized_writes(tmp_path, monkeypatch):
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
     app = FastAPI()
 
     def operator(request: Request) -> bool:
@@ -64,8 +64,8 @@ def test_smtp_heartbeat_requires_a_recent_worker_before_enqueue(tmp_path, monkey
     from time import time
     from uuid import uuid4
 
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
-    monkeypatch.setenv("FW_SMTP_HEARTBEAT_DIR", str(tmp_path / "worker"))
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_HEARTBEAT_DIR", str(tmp_path / "worker"))
     app = FastAPI()
     install_routes(app, create_engine("sqlite://"), lambda _: True, lambda _: None,
                    lambda _: (lambda _action, _operation: None))
@@ -91,7 +91,7 @@ def test_smtp_heartbeat_requires_a_recent_worker_before_enqueue(tmp_path, monkey
 def test_smtp_atomic_write_failures_and_audit_order(tmp_path, monkeypatch):
     from beacon import smtp_settings
 
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
     app = FastAPI()
     events: list[tuple[str, UUID]] = []
     rejected: str | None = None

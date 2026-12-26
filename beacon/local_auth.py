@@ -120,22 +120,22 @@ class LocalAuthSettings:
 
     @classmethod
     def from_env(cls, *, emergency: bool = False) -> LocalAuthSettings:
-        if (os.environ.get("FORTIWATCH_ENV") != "production"
-            or os.environ.get("FORTIWATCH_AUTH_MODE") != ("oidc" if emergency else "local")):
+        if (os.environ.get("BEACON_ENV") != "production"
+            or os.environ.get("BEACON_AUTH_MODE") != ("oidc" if emergency else "local")):
             raise RuntimeError("local auth requires explicit production local mode")
-        if os.environ.get("FORTIWATCH_DEV_AUTH") == "1":
+        if os.environ.get("BEACON_DEV_AUTH") == "1":
             raise RuntimeError("development auth is forbidden in production")
         try:
-            origin = os.environ["FORTIWATCH_PUBLIC_ORIGIN"]
-            key = os.environ["FORTIWATCH_SESSION_KEY"]
-            username = os.environ["FORTIWATCH_LOCAL_USERNAME"]
-            password_hash = os.environ["FORTIWATCH_LOCAL_PASSWORD_HASH"]
-            principal_id = UUID(os.environ["FORTIWATCH_LOCAL_PRINCIPAL_ID"])
-            customer_tenant_id = UUID(os.environ["FORTIWATCH_LOCAL_CUSTOMER_TENANT_ID"])
+            origin = os.environ["BEACON_PUBLIC_ORIGIN"]
+            key = os.environ["BEACON_SESSION_KEY"]
+            username = os.environ["BEACON_LOCAL_USERNAME"]
+            password_hash = os.environ["BEACON_LOCAL_PASSWORD_HASH"]
+            principal_id = UUID(os.environ["BEACON_LOCAL_PRINCIPAL_ID"])
+            customer_tenant_id = UUID(os.environ["BEACON_LOCAL_CUSTOMER_TENANT_ID"])
         except (KeyError, ValueError) as exc:
             raise RuntimeError("local auth configuration missing or invalid") from exc
-        alternate_origin = os.environ.get("FORTIWATCH_LOCAL_ALTERNATE_ORIGIN")
-        proxy_origin = os.environ.get("FORTIWATCH_LOCAL_PROXY_ORIGIN") or None
+        alternate_origin = os.environ.get("BEACON_LOCAL_ALTERNATE_ORIGIN")
+        proxy_origin = os.environ.get("BEACON_LOCAL_PROXY_ORIGIN") or None
         parsed = urlsplit(origin)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.path not in {"", "/"} or parsed.query or parsed.fragment or origin.endswith("/")
@@ -146,12 +146,12 @@ class LocalAuthSettings:
             raise RuntimeError("local alternate origin must be one exact HTTPS origin")
         if proxy_origin is not None and not _valid_alternate_origin(proxy_origin):
             raise RuntimeError("local proxy origin must be one exact HTTPS origin")
-        raw_minutes = os.environ.get("FORTIWATCH_LOCAL_SESSION_MINUTES", str(LOCAL_MAX_MINUTES))
+        raw_minutes = os.environ.get("BEACON_LOCAL_SESSION_MINUTES", str(LOCAL_MAX_MINUTES))
         if (not re.fullmatch(r"[1-9][0-9]{0,2}", raw_minutes)
             or not 15 <= int(raw_minutes) <= LOCAL_MAX_MINUTES):
             raise RuntimeError("local session duration must be 15–480 minutes")
         observer = None
-        values = [os.environ.get("FORTIWATCH_LOCAL_OBSERVER_" + field)
+        values = [os.environ.get("BEACON_LOCAL_OBSERVER_" + field)
                   for field in ("USERNAME", "PASSWORD_HASH", "PRINCIPAL_ID")]
         if any(value is not None for value in values):
             oname, ohash, oid = values
@@ -164,7 +164,7 @@ class LocalAuthSettings:
                 or ohash == password_hash or identifier in {UUID(int=0), principal_id}):
                 raise RuntimeError("unsafe local observer configuration")
             observer = LocalObserver(oname, ohash, identifier)
-        operators = _parse_operators(os.environ.get("FORTIWATCH_LOCAL_OPERATORS_JSON", "[]"))
+        operators = _parse_operators(os.environ.get("BEACON_LOCAL_OPERATORS_JSON", "[]"))
         usernames = {username.casefold()}
         identifiers = {UUID(int=0), principal_id}
         hashes = {password_hash}
@@ -181,12 +181,12 @@ class LocalAuthSettings:
             hashes.add(operator.password_hash)
         if emergency and (not principal_id.int or alternate_origin or proxy_origin or observer or operators):
             raise RuntimeError("emergency access requires only the bootstrap Operator and one origin")
-        backend = os.environ.get("FORTIWATCH_BOOTSTRAP_DATABASE_CREDENTIAL", "0")
+        backend = os.environ.get("BEACON_BOOTSTRAP_DATABASE_CREDENTIAL", "0")
         if backend not in ("0", "1"):
             raise RuntimeError("invalid bootstrap Operator credential mode")
         return cls(origin, key, username, password_hash, principal_id, customer_tenant_id,
                    int(raw_minutes), alternate_origin, observer, operators, backend == "1",
-                   proxy_origin=proxy_origin, change_key=os.environ.get("FW_CHANGE_KEY", ""))
+                   proxy_origin=proxy_origin, change_key=os.environ.get("BEACON_RUNTIME_CHANGE_KEY", ""))
 
 
 def _parse_operators(raw: str) -> tuple[LocalOperator, ...]:

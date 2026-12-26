@@ -49,7 +49,7 @@ def _scope(conn: Connection, principal: TrustedPrincipal, tenant: UUID, *, repor
     ):
         raise PermissionError("report permission required")
     conn.execute(
-        text("SELECT set_config('fortiwatch.report_mail_actor',:actor,true)"), {"actor": str(principal.id)}
+        text("SELECT set_config('beacon.report_mail_actor',:actor,true)"), {"actor": str(principal.id)}
     )
 
 

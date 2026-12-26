@@ -30,7 +30,7 @@ async function pick(scope,name,value){
    await expect(p.getByRole('banner').getByRole('link',{name:'Advisories',exact:true})).toHaveCount(width>=1056?1:0);
    await expect(p.getByRole('button',{name:'Open navigation'})).toHaveCount(width<1056?1:0);
    const layout=await p.getByRole('banner').evaluate(header=>{
-    const fixed=[...header.querySelectorAll('.fortiwatch-header-name, .cds--header__nav, .header-team, button.cds--header__action')].map(e=>e.getBoundingClientRect()).filter(r=>r.width);
+    const fixed=[...header.querySelectorAll('.beacon-header-name, .cds--header__nav, .header-team, button.cds--header__action')].map(e=>e.getBoundingClientRect()).filter(r=>r.width);
     return fixed.every((r,i)=>r.left>=0&&r.right<=innerWidth+1&&(!i||r.left>=fixed[i-1].right-1));
    });
    if(!layout)throw Error('Header overlap at '+width);

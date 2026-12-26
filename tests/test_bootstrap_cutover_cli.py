@@ -53,7 +53,7 @@ def test_owner_helper_passes_sensitive_inputs_only_through_unlogged_stdin(monkey
         engine,
         Observation("disposable-db", "disposable-web", "disposable-db-only"),
         old,
-        {"FW_OWNER_DB_PASSWORD": owner_password},
+        {"BEACON_RUNTIME_OWNER_DB_PASSWORD": owner_password},
         mode="local",
         operation="prepare",
         image="sha256:" + "a" * 64,

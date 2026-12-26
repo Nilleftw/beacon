@@ -34,7 +34,7 @@ def test_unblock_and_remove_preserve_history_and_revoke_local_access(tenant_cont
         ORIGIN, "synthetic-local-lifecycle-session-key", "operator-manage", hash_password(PASSWORD),
         operator.id, tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     expires = datetime.now(UTC) + timedelta(hours=5)
     email = "synthetic-recovery@example.test"
     entra_id = "synthetic-entra-session"

@@ -99,8 +99,8 @@ CSAF_URL = (
 
 @pytest.fixture
 def tenant_context():
-    owner_url = os.environ.get("FORTIWATCH_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_APP_DATABASE_URL")
+    owner_url = os.environ.get("BEACON_DATABASE_URL")
+    app_url = os.environ.get("BEACON_APP_DATABASE_URL")
     if not owner_url or not app_url:
         pytest.skip("real PostgreSQL owner and non-owner app roles not configured")
     owner = create_engine(owner_url)
@@ -193,7 +193,7 @@ def test_msp_site_overview_counts_and_grants(tenant_context):
     ))
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     config = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant_a, principal_a.id,
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant_a, principal_a.id,
     )
     with TestClient(create_app(config)) as client:
         site, = client.get("/api/msp/overview").json()["items"]
@@ -251,7 +251,7 @@ def test_msp_site_overview_counts_and_grants(tenant_context):
         assert selected.json()["items"] == [{"id": str(site_b), "name": "Shared site name"}]
     with app.begin() as conn:
         assert conn.scalar(select(func.count()).select_from(Site)) == 0
-        conn.execute(select(func.set_config("fortiwatch.directory_principal_id", str(principal_b.id), True)))
+        conn.execute(select(func.set_config("beacon.directory_principal_id", str(principal_b.id), True)))
         assert conn.scalars(select(Site.id)).all() == [site_b]
         assert conn.scalar(select(func.count()).select_from(Asset)) == 0
 
@@ -317,7 +317,7 @@ def test_site_filter_stays_inside_authorized_tenant(tenant_context):
     assert b"filtered.example" not in export_findings(app, principal_a, tenant_a, site_id=site_b)
     assert list_findings(app, principal_b, tenant_b, site_id=site_a) == []
     assert list_findings(app, principal_b, tenant_b, asset_id=asset_a) == []
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         assert len(client.get(f"/api/findings?site_id={site_a}").json()["items"]) == 1
@@ -373,7 +373,7 @@ def test_site_filter_stays_inside_authorized_tenant(tenant_context):
         assert page["total"] == 1
         assert b"filtered.example" not in client.get(
             f"/api/findings/export.csv?site_id={site_b}").content
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_b.id)
     with TestClient(create_app(denied)) as client:
         assert client.get(revision_path).status_code == 403
@@ -631,7 +631,7 @@ def test_cmdb_explicit_column_correction_preserves_asset_and_queues_recheck(tena
     rejected = preview_cmdb_csv(app, principal_a, tenant_a, raw.replace(b"7.4.9", b"7.4.10"),
                                 correct_columns=True)
     assert rejected.problems[0].code == "IDENTITY_MISMATCH"
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     url = "/api/assets/import/reconcile"
     with TestClient(create_app(settings)) as client:
@@ -678,7 +678,7 @@ def test_cmdb_reconcile_api_requires_scope_and_preview_state(tenant_context):
     _owner, app, tenant_a, tenant_b, principal_a, _others = tenant_context
     site = create_site(app, principal_a, tenant_a, "Synthetic CMDB API Site")
     raw = csv_rows(site, "api-cmdb.example")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         preview = client.post("/api/assets/import/reconcile/preview", content=raw)
@@ -698,7 +698,7 @@ def test_cmdb_reconcile_api_requires_scope_and_preview_state(tenant_context):
                                     "unchanged_count": 0}
         assert client.post("/api/assets/import/reconcile/commit", content=raw,
                            headers=headers).status_code == 409
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_b, principal_a.id)
     with TestClient(create_app(denied)) as client:
         assert client.post("/api/assets/import/reconcile/preview", content=raw).status_code == 403
@@ -736,7 +736,7 @@ def test_dev_csv_api_preview_commit_is_atomic_and_tenant_scoped(tenant_context):
     _owner, app, tenant_a, tenant_b, principal_a, _others = tenant_context
     site = create_site(app, principal_a, tenant_a, "Synthetic API CSV Site")
     raw = csv_rows(site, "csv-api.example")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/sites").json()["items"][0]["id"] == str(site)
@@ -756,7 +756,7 @@ def test_dev_csv_api_preview_commit_is_atomic_and_tenant_scoped(tenant_context):
         assert repeated.status_code == 409
         oversized = client.post("/api/assets/import/preview", content=b"x" * 1_000_001)
         assert oversized.status_code == 413
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_b, principal_a.id)
     with TestClient(create_app(denied)) as client:
         assert client.get("/api/sites").status_code == 403
@@ -768,7 +768,7 @@ def test_single_customer_csv_requires_new_preview_after_destination_changes(tena
     old_site = create_site(app, principal, tenant, "Main office")
     new_site = create_site(app, principal, tenant, "Annex")
     data = csv_named_rows("Main office", "csv-site-check.example")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     preview_url, commit_url = "/api/assets/import/preview", "/api/assets/import/commit"
     with TestClient(create_app(settings)) as browser:
@@ -806,7 +806,7 @@ def test_manual_site_and_asset_api_is_tenant_scoped_and_queues_evaluation(tenant
     with owner.begin() as connection:
         connection.execute(insert(Site).values(tenant_id=tenant_b, id=other_site,
                                                name="Synthetic Other Manual Site"))
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         site = client.post("/api/sites", json={"name": "Synthetic Manual Site"})
@@ -831,7 +831,7 @@ def test_manual_site_and_asset_api_is_tenant_scoped_and_queues_evaluation(tenant
     assert {entry["action"] for entry in list_audit(app, principal_a, tenant_a)} == {
         "SITE_CREATED", "ASSET_CREATED",
     }
-    viewer = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    viewer = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, viewer_a.id)
     with TestClient(create_app(viewer)) as client:
         assert client.post("/api/sites", json={"name": "Denied"}).status_code == 403
@@ -983,7 +983,7 @@ def test_product_index_routes_jobs_and_records_source_review_once(tenant_context
     }
     affected = list_findings(app, principal_a, tenant_a, match_state="AFFECTED")
     assert {row["product"] for row in affected} == {"fortiswitchos", "fortios"}
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/sources/fortinet/review?limit=1")
@@ -1304,12 +1304,12 @@ def test_compact_advisory_scope(tenant_context, size):
     assert advisory_status(app, operator, None, indices) == cold
     print("synthetic status", size, round((perf_counter() - start) * 1000), "ms", len(statements), "SQL")
     assert not any("raw_evidence" in sql for sql in statements)
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, viewer.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, viewer.id)
     with TestClient(create_app(config)) as client:
         path = "/api/msp/advisory-status"
         assert client.get(path, params={"workspace_id": b}).status_code == 403
         assert client.get(path, params={"team_scope": " "}).status_code == 422
-        assert client.get(path, headers={"X-FortiWatch-Tenant": str(b)}).status_code == 403
+        assert client.get(path, headers={"X-Beacon-Tenant": str(b)}).status_code == 403
         original = client.get("/api/advisories").json()["items"][0]
         assert original.pop("asset_impact")["affected_assets"] == 1
         assert client.get("/api/advisories?include_asset_impact=false").json()["items"] == [original]
@@ -1424,7 +1424,7 @@ def test_version_edit_preserves_observation_and_rechecks_finding(tenant_context)
         with owner.begin() as connection:
             connection.execute(AssetObservation.__table__.update().values(new_version="changed"))
     assert "ASSET_VERSION_CHANGED" in {entry["action"] for entry in list_audit(app, principal_a, tenant_a)}
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         observations = client.get(f"/api/assets/{asset}").json()["observations"]
@@ -1448,7 +1448,7 @@ def test_affected_finding_reopens_after_version_returns(tenant_context):
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     with app.begin() as connection:
-        connection.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_a), True)))
+        connection.execute(select(func.set_config("beacon.tenant_id", str(tenant_a), True)))
         events = connection.scalars(select(NotificationOutbox.event_type).where(
             NotificationOutbox.tenant_id == tenant_a,
             NotificationOutbox.asset_id == asset,
@@ -1485,8 +1485,8 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
     from beacon.source_health import record_fortinet_history
 
     owner, app, tenant, _other, principal, _others = tenant_context
-    monkeypatch.setenv("FW_FORTINET_HISTORY_ENABLED", "1")
-    monkeypatch.setenv("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+    monkeypatch.setenv("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "1")
+    monkeypatch.setenv("BEACON_ADVISORY_HISTORY_YEARS", "3")
     monkeypatch.setattr("beacon.fortinet_history_checkpoint.MIN_REQUEST_INTERVAL", 0)
     site = create_site(app, principal, tenant, "Synthetic site")
     asset = create_asset(app, principal, tenant, AssetInput(
@@ -1508,7 +1508,7 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
     reconcile_tenant(app, principal, tenant)
     assert process_one(app, principal, tenant)["match_state"] == "AFFECTED"
     assert list_findings(app, principal, tenant, asset_id=asset)[0]["match_state"] == "AFFECTED"
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/context")
@@ -1523,7 +1523,7 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
         assert context["source_health_by_vendor"]["fortinet"]["history"] == {
             "mode": "separate", "enabled": True, "years": 3, "latest": latest,
         }
-        monkeypatch.setenv("FW_FORTINET_HISTORY_ENABLED", "0")
+        monkeypatch.setenv("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "0")
         assert client.get("/api/context").json()["fortinet_history_enabled"] is False
 
 
@@ -1580,7 +1580,7 @@ def test_first_assessment_runs_while_cisco_history_is_pending(tenant_context, tm
     assert not list_findings(app, principal, tenant, asset_id=cisco)
     assets = {row["id"]: row for row in list_assets(app, principal, tenant)}
     assert not (assets[cisco].get("assessment") or {}).get("not_affected")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/context")
@@ -1763,7 +1763,7 @@ def test_reviewed_cvrf_fallback_evaluates_and_preserves_primary_history(
         "/cvrf:cvrfdoc/Vulnerability[1]/ProductStatuses/Status[1]/ProductID[1]",
     ]
     assert list_findings(app, principal_b, tenant_b) == []
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         catalog = client.get("/api/advisories").json()["items"]
@@ -1901,7 +1901,7 @@ def test_audit_is_append_only_scoped_and_minimal(tenant_context):
     with pytest.raises(DBAPIError):
         with owner.begin() as connection:
             connection.execute(AuditEvent.__table__.update().values(action="SITE_CREATED"))
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         rows = client.get("/api/audit").json()["items"]
@@ -1961,7 +1961,7 @@ def test_notification_outbox_delivery_is_scoped_and_idempotent(tenant_context):
         "NOTIFICATION_DELIVERED",
     ) == 1
     assert list_audit(app, principal_b, tenant_b) == []
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         notice = client.get("/api/notifications").json()["items"][0]
@@ -2118,12 +2118,12 @@ def test_server_session_rotates_after_one_time_oauth_and_checks_csrf(tenant_cont
     assert session_identity(app, key, authenticated.cookie) == identity
     with pytest.raises(PermissionError):
         verify_csrf(app, key, authenticated.cookie, authenticated.csrf,
-                    "https://evil.example", "https://fortiwatch.example.test")
+                    "https://evil.example", "https://beacon.example.test")
     with pytest.raises(PermissionError):
         verify_csrf(app, key, authenticated.cookie, "wrong-csrf-value-123456",
-                    "https://fortiwatch.example.test", "https://fortiwatch.example.test")
+                    "https://beacon.example.test", "https://beacon.example.test")
     verify_csrf(app, key, authenticated.cookie, authenticated.csrf,
-                "https://fortiwatch.example.test", "https://fortiwatch.example.test")
+                "https://beacon.example.test", "https://beacon.example.test")
     revoke_session(app, key, authenticated.cookie)
     assert session_identity(app, key, authenticated.cookie) is None
     assert [entry["action"] for entry in list_audit(app, principal_a, tenant_a)].count(
@@ -2155,7 +2155,7 @@ def test_oidc_callback_uses_server_bound_customer_and_csrf(
 ):
     _owner, app, tenant_a, tenant_b, principal_a, _others = tenant_context
     entra_tenant, client_id = uuid4(), uuid4()
-    oidc = OidcSettings(entra_tenant, client_id, "https://fortiwatch.example",
+    oidc = OidcSettings(entra_tenant, client_id, "https://beacon.example",
                         "synthetic-client-secret-32-characters", "synthetic-session-key-32-characters",
                         tenant_a if use_default_workspace else None)
     base = f"https://login.microsoftonline.com/{entra_tenant}"
@@ -2180,7 +2180,7 @@ def test_oidc_callback_uses_server_bound_customer_and_csrf(
         entra_tenant, principal_a.id, "operator@example.test",
         account_label="S. de la Cruz‑Sjöberg" if use_default_workspace else None,
     ))
-    settings = AuthApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], oidc)
+    settings = AuthApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], oidc)
     with TestClient(create_auth_app(settings, client_factory),
                     base_url=oidc.public_origin) as client:
         signed_out = {"authenticated": False, **({"auth_mode": "entra"} if use_default_workspace else {})}
@@ -2211,7 +2211,7 @@ def test_oidc_callback_uses_server_bound_customer_and_csrf(
         }
         assert client.get("/auth/callback", params={"code": "synthetic", "state": state},
                           follow_redirects=False).status_code == 401
-        csrf = client.cookies["__Host-fortiwatch-csrf"]
+        csrf = client.cookies["__Host-beacon-csrf"]
         assert client.post("/auth/logout", headers={"X-CSRF-Token": csrf,
                                                     "Origin": "https://evil.example"}).status_code == 403
         assert client.post("/auth/logout", headers={"X-CSRF-Token": csrf,
@@ -2245,7 +2245,7 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
     from beacon.sessions import complete_local_login
 
     owner, app, workspace, _, operator, (_, viewer) = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     key = "synthetic-session-key-32-characters"
     other, password = emergency_accounts
     local = LocalAuthSettings(origin, key, "emergency", hash_password(password), operator.id, workspace)
@@ -2267,7 +2267,7 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
 
     identity = EntraIdentity(oidc.tenant_id, viewer.id, "viewer@example.test")
     monkeypatch.setattr("beacon.auth_api.exchange_code", lambda *_: identity)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], oidc, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], oidc, True)
     api = create_production_app(settings, lambda: httpx.Client(transport=httpx.MockTransport(provider)))
     with TestClient(api, base_url=origin, follow_redirects=False) as client:
         def login(name="emergency", secret=password):
@@ -2275,14 +2275,14 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
                                json={"username": name, "password": secret}).status_code
 
         def csrf():
-            return {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+            return {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"]}
 
         signed_out = {"authenticated": False, "auth_mode": "entra", "local_available": True}
         assert client.get("/auth/session").json() == signed_out
         assert client.get("/auth/login").headers["location"] == "/?microsoft=unavailable"
         assert login("managed") == 401
         stale = complete_local_login(app, key, other, workspace)
-        client.cookies.set(COOKIE_NAME, stale.cookie, domain="fortiwatch.example", path="/")
+        client.cookies.set(COOKIE_NAME, stale.cookie, domain="beacon.example", path="/")
         assert client.get("/auth/session").json() == signed_out
         assert client.get("/api/context").status_code == 403
         assert login() == 204
@@ -2354,11 +2354,11 @@ def test_production_data_api_rechecks_session_grant_and_csrf(tenant_context):
     consume_oauth(app, key, initial.cookie, "synthetic-state-value-1234567890123456")
     session = complete_login(app, key, initial.cookie,
                              EntraIdentity(entra_tenant, principal_a.id), entra_tenant, tenant_a)
-    oidc = OidcSettings(entra_tenant, uuid4(), "https://fortiwatch.example",
+    oidc = OidcSettings(entra_tenant, uuid4(), "https://beacon.example",
                         "synthetic-client-secret-32-characters", key)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"],
                                      oidc, True)
-    tenant_header = {"X-FortiWatch-Tenant": str(tenant_a)}
+    tenant_header = {"X-Beacon-Tenant": str(tenant_a)}
     cookie = {COOKIE_NAME: session.cookie}
     raw = csv_rows(site, "production-api.example")
     with TestClient(create_app(settings), base_url=oidc.public_origin) as client:
@@ -2373,7 +2373,7 @@ def test_production_data_api_rechecks_session_grant_and_csrf(tenant_context):
         assert client.get("/api/context", params={"workspace_id": tenant_b},
                           headers=tenant_header, cookies=cookie).status_code == 403
         assert client.get("/api/context", cookies=cookie).json()["tenant_id"] == str(tenant_a)
-        assert client.get("/api/context", headers={"X-FortiWatch-Tenant": str(tenant_b)},
+        assert client.get("/api/context", headers={"X-Beacon-Tenant": str(tenant_b)},
                           cookies=cookie).status_code == 403
         assert client.get("/api/context", headers=tenant_header, cookies=cookie).status_code == 200
         assert client.post("/api/assets/import/preview", headers=tenant_header,
@@ -2389,7 +2389,7 @@ def test_production_data_api_rechecks_session_grant_and_csrf(tenant_context):
         assert committed.status_code == 200
         assert client.get("/api/assets", headers=tenant_header,
                           cookies=cookie).json()["items"][0]["hostname"] == "production-api.example"
-        assert client.get("/api/assets", headers={"X-FortiWatch-Tenant": str(tenant_b)},
+        assert client.get("/api/assets", headers={"X-Beacon-Tenant": str(tenant_b)},
                           cookies=cookie).status_code == 403
         with owner.begin() as connection:
             connection.execute(PrincipalGrant.__table__.delete().where(
@@ -2425,11 +2425,11 @@ def test_local_activity_only_renews_a_live_current_session(tenant_context):
     from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant, _, operator, _ = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     password = "synthetic-operator-password-123"
     auth = LocalAuthSettings(origin, "synthetic-session-key-32-characters", "operator",
                              hash_password(password), operator.id, tenant)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     activity = "/auth/local/activity"
 
     def deadlines():
@@ -2507,10 +2507,10 @@ def test_local_activity_only_renews_a_live_current_session(tenant_context):
 
 def test_local_proxy_origin_preserves_primary_login_and_csrf(tenant_context):
     _owner, _app, tenant_a, _tenant_b, principal_a, _others = tenant_context
-    primary, proxy, bad = "https://fortiwatch.example", "https://proxy.example", "https://other.example"
+    primary, proxy, bad = "https://beacon.example", "https://proxy.example", "https://other.example"
     password = "synthetic-operator-password-123"
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "production", os.environ["BEACON_APP_DATABASE_URL"],
         LocalAuthSettings(primary, "synthetic-session-key-32-characters", "operator",
                           hash_password(password), principal_a.id, tenant_a, alternate_origin=proxy), True,
     )
@@ -2523,7 +2523,7 @@ def test_local_proxy_origin_preserves_primary_login_and_csrf(tenant_context):
             login = client.post("/auth/local/login", json=credentials, headers={"Origin": origin})
             assert login.status_code == 204
             assert client.get("/auth/session").json()["authenticated"]
-            csrf = client.cookies["__Host-fortiwatch-csrf"]
+            csrf = client.cookies["__Host-beacon-csrf"]
             headers = {"Origin": origin, "X-CSRF-Token": csrf}
             assert client.post("/api/sites", json={"name": "Synthetic alternate site"}, headers={
                 **headers, "Origin": bad,
@@ -2548,9 +2548,9 @@ def test_local_login_uses_grants_and_progressive_lockout(tenant_context):
                     WorkflowChange("PLANNED", "Synthetic decision", None,
                                    finding["latest_revision_sha256"],
                                    finding["latest_asset_fingerprint"], None, None))
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "production", os.environ["BEACON_APP_DATABASE_URL"],
         LocalAuthSettings(origin, "synthetic-session-key-32-characters", "operator",
                           hash_password("synthetic-operator-password-123"), principal_a.id,
                           tenant_a, session_minutes=240), True,
@@ -2588,8 +2588,8 @@ def test_local_login_uses_grants_and_progressive_lockout(tenant_context):
         large_write = client.post("/api/sites", content=b"x" * (64 * 1024 + 1),
                                   headers={"Origin": origin, "Content-Type": "application/json"})
         assert large_write.status_code == 413
-        assert client.get("/api/context", headers={"X-FortiWatch-Tenant": str(tenant_b)}).status_code == 403
-        csrf = client.cookies["__Host-fortiwatch-csrf"]
+        assert client.get("/api/context", headers={"X-Beacon-Tenant": str(tenant_b)}).status_code == 403
+        csrf = client.cookies["__Host-beacon-csrf"]
         assert client.post("/auth/logout", headers={"Origin": origin,
                                                     "X-CSRF-Token": csrf}).status_code == 204
         assert client.get("/auth/session").json()["authenticated"] is False
@@ -2604,7 +2604,7 @@ def test_local_observer_is_separate_and_read_only(tenant_context):
     from dataclasses import replace
 
     owner, _, tenant_a, tenant_b, operator, (_, viewer) = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     operator_password = "synthetic-operator-password-123"
     observer_password = "synthetic-observer-password-456"
     auth = LocalAuthSettings(
@@ -2612,7 +2612,7 @@ def test_local_observer_is_separate_and_read_only(tenant_context):
         hash_password(operator_password), operator.id, tenant_a,
         observer=LocalObserver("dot-reader", hash_password(observer_password), viewer.id),
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"],
                                      auth, True)
     def login(client, username, password):
         return client.post("/auth/local/login", headers={"Origin": origin},
@@ -2637,12 +2637,12 @@ def test_local_observer_is_separate_and_read_only(tenant_context):
         assert client.get("/api/context").status_code == 200
         assert client.get(f"/api/assets?workspace_id={tenant_b}").status_code == 403
         assert client.post("/api/sites", json={"name": "Must not be created"}, headers={
-            "Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"],
+            "Origin": origin, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"],
         }).status_code == 403
-        cookie = client.cookies["__Host-fortiwatch"]
+        cookie = client.cookies["__Host-beacon"]
     settings_without = replace(settings, oidc=replace(auth, observer=None))
     with TestClient(create_production_app(settings_without), base_url=origin) as client:
-        client.cookies.set("__Host-fortiwatch", cookie)
+        client.cookies.set("__Host-beacon", cookie)
         assert not client.get("/auth/session").json()["authenticated"]
         assert client.get("/api/assets").status_code == 403
 
@@ -2651,7 +2651,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
     from dataclasses import replace
 
     _, _, tenant_a, tenant_b, original, (second, _) = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     username = "operator.two@example.test"
     password = "disposable-additional-operator-pass-02"
     operator = LocalOperator(username, hash_password(password), second.id, tenant_b)
@@ -2662,7 +2662,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
         operators=(operator, ungranted),
     )
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True,
+        "production", os.environ["BEACON_APP_DATABASE_URL"], auth, True,
     )
     headers = {"Origin": origin}
     body = {"username": username, "password": password}
@@ -2674,7 +2674,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
             "authenticated": True, "auth_mode": "local", "customer_tenant_id": str(tenant_b),
             "username": username,
         }
-        csrf_headers = {**headers, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+        csrf_headers = {**headers, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"]}
         assert client.post("/api/sites", json={"name": "Synthetic second operator site"},
                            headers=headers).status_code == 403
         assert client.post(f"/api/sites?workspace_id={tenant_a}", json={"name": "Denied"},
@@ -2685,7 +2685,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
         assert audit.status_code == 200
         assert audit.json()["items"][0]["actor_label"] == username
         assert audit.json()["items"][0]["actor_id"] == str(second.id)
-        cookie = client.cookies["__Host-fortiwatch"]
+        cookie = client.cookies["__Host-beacon"]
         for _ in range(5):
             assert client.post("/auth/local/login", json={**body, "password": "incorrect"},
                                headers=headers).status_code == 401
@@ -2696,7 +2696,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
         assert client.get("/api/context").json()["tenant_id"] == str(tenant_a)
     without = replace(settings, oidc=replace(auth, operators=()))
     with TestClient(create_production_app(without), base_url=origin) as client:
-        client.cookies.set("__Host-fortiwatch", cookie)
+        client.cookies.set("__Host-beacon", cookie)
         assert not client.get("/auth/session").json()["authenticated"]
         assert client.get("/api/context").status_code == 403
 
@@ -2704,7 +2704,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
 def test_combined_production_app_authenticates_before_customer_data(tenant_context, monkeypatch):
     owner, _app, tenant_a, tenant_b, principal_a, _others = tenant_context
     entra_tenant = uuid4()
-    oidc = OidcSettings(entra_tenant, uuid4(), "https://fortiwatch.example",
+    oidc = OidcSettings(entra_tenant, uuid4(), "https://beacon.example",
                         "synthetic-client-secret-32-characters", "synthetic-session-key-32-characters")
     base = f"https://login.microsoftonline.com/{entra_tenant}"
     metadata = {
@@ -2724,12 +2724,12 @@ def test_combined_production_app_authenticates_before_customer_data(tenant_conte
     monkeypatch.setattr("beacon.auth_api.exchange_code", lambda *_: EntraIdentity(
         entra_tenant, principal_a.id,
     ))
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"],
                                      oidc, True)
     with TestClient(create_production_app(
         settings, lambda: httpx.Client(transport=httpx.MockTransport(provider)),
     ), base_url=oidc.public_origin) as client:
-        header = {"X-FortiWatch-Tenant": str(tenant_a)}
+        header = {"X-Beacon-Tenant": str(tenant_a)}
         assert client.get("/api/context", headers=header).status_code == 403
         login = client.get(f"/auth/login?customer_tenant_id={tenant_a}", follow_redirects=False)
         state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
@@ -2740,7 +2740,7 @@ def test_combined_production_app_authenticates_before_customer_data(tenant_conte
             "authenticated": True, "customer_tenant_id": str(tenant_a),
         }
         assert client.get("/api/context", headers=header).json()["tenant_id"] == str(tenant_a)
-        assert client.get("/api/context", headers={"X-FortiWatch-Tenant": str(tenant_b)}).status_code == 403
+        assert client.get("/api/context", headers={"X-Beacon-Tenant": str(tenant_b)}).status_code == 403
         with owner.begin() as connection:
             connection.execute(PrincipalGrant.__table__.delete().where(
                 PrincipalGrant.tenant_id == tenant_a,
@@ -2829,7 +2829,7 @@ def test_cisco_firewall_import_shows_site_impact_and_exact_severity(
     import_kev(owner, json.dumps(catalog).encode(), KEV_URL)
     assert_status_parity(app, principal_a, tenant_a)
     assert list_findings(app, principal_b, tenant_b) == []
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_a.id)
     with TestClient(create_app(config)) as client:
         impact, = client.get("/api/msp/overview").json()["items"]
@@ -2901,7 +2901,7 @@ def test_cisco_exact_version_import_and_tenant_evaluation(
     draft_checksum = f"{hashlib.sha512(draft).hexdigest()}  cisco-sa-synthetic.json".encode()
     with pytest.raises(ValueError, match="published tracking state"):
         import_cisco(owner, draft, draft_checksum, path)
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         catalog = client.get("/api/advisories").json()["items"]
@@ -2948,7 +2948,7 @@ def test_cisco_exact_version_import_and_tenant_evaluation(
         view = client.get(f"/api/findings/overview?site_id={site_a}&vendor=cisco&severity=HIGH")
         assert view.status_code == 200
         assert view.json()["items"][0]["advisory_id"] == "cisco-sa-synthetic"
-    other_settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    other_settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                  tenant_b, principal_b.id)
     with TestClient(create_app(other_settings)) as client:
         catalog = client.get("/api/advisories").json()["items"]
@@ -3079,7 +3079,7 @@ def test_completed_finding_reopens_for_material_evidence_but_not_tracking_only(t
     assert [item["event_type"] for item in notices].count("REOPENED_AFFECTED") == 3
     assert list_notifications(app, principal_b, tenant_b) == []
     with app.begin() as connection:
-        connection.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_a), True)))
+        connection.execute(select(func.set_config("beacon.tenant_id", str(tenant_a), True)))
         identities = connection.execute(select(
             NotificationOutbox.revision_sha256, NotificationOutbox.asset_fingerprint,
         ).where(NotificationOutbox.tenant_id == tenant_a,
@@ -3252,7 +3252,7 @@ def test_dev_workflow_api_checks_evidence_and_tenant(tenant_context):
     ))
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     path = f"/api/findings/{asset}/fortinet/FG-IR-26-247/workflow"
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         finding = client.get("/api/findings").json()["items"][0]
@@ -3274,7 +3274,7 @@ def test_dev_workflow_api_checks_evidence_and_tenant(tenant_context):
         assert audit["record_label"]
         assert client.post(path, json=body).status_code == 409
         assert client.post(path, json={**body, "reason": ""}).status_code == 422
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_b, principal_a.id)
     with TestClient(create_app(denied)) as client:
         assert client.get(path).status_code == 403
@@ -3315,7 +3315,7 @@ def test_decision_filter_precedes_pagination_and_export_limit(tenant_context):
     assert b"a-handled.example" in completed and b"z-open.example" not in completed
     assert b"workflow_state" in opened and b"RESOLVED" in completed
     assert export_findings(app, principal_b, tenant_b, decision="COMPLETE").count(b"\r\n") == 1
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         assert len(client.get("/api/findings?decision=OPEN&limit=1").json()["items"]) == 1
@@ -3349,7 +3349,7 @@ def test_csv_export_is_tenant_scoped_and_bounded(tenant_context):
     assert export_findings(app, principal_b, tenant_b).count(b"\r\n") == 1
     with pytest.raises(PermissionError):
         export_findings(app, principal_b, tenant_a)
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/findings/export.csv?match_state=AFFECTED")
@@ -3377,7 +3377,7 @@ def test_context_retains_last_complete_sync_after_limited_and_failed_runs(tenant
              "discovered": 0, "attempted": 0, "imported": 0, "failure_count": 1,
              "limit_requested": 50, "completed_at": complete_at + timedelta(minutes=20)},
         ])
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         context = client.get("/api/context")
@@ -3417,7 +3417,7 @@ def test_context_reports_description_coverage_separately_from_feed_sync(tenant_c
     with owner.begin() as connection:
         connection.execute(text("TRUNCATE advisory_revisions, advisories CASCADE"))
     revision = import_csaf(owner, CSAF_RAW, CSAF_URL)
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         before = client.get("/api/context").json()
@@ -3427,7 +3427,7 @@ def test_context_reports_description_coverage_separately_from_feed_sync(tenant_c
                                     detail, "https://fortiguard.fortinet.com/psirt/FG-IR-26-247")
         after = client.get("/api/context").json()
         assert after["advisory_description_coverage"] == {"available": 1, "total": 1}
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_b.id)
     with TestClient(create_app(denied)) as client:
         assert client.get("/api/context").status_code == 403
@@ -3441,7 +3441,7 @@ def test_fortinet_catalog_lists_latest_revision_only_after_customer_grant(tenant
     changed = json.loads(CSAF_RAW)
     changed["document"]["tracking"]["current_release_date"] = "2026-11-27T00:00:00"
     latest = import_csaf(owner, json.dumps(changed).encode(), CSAF_URL)
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/advisories?limit=1")
@@ -3460,7 +3460,7 @@ def test_fortinet_catalog_lists_latest_revision_only_after_customer_grant(tenant
         assert "raw_evidence" not in item
         assert client.get("/api/advisories?limit=51").status_code == 422
         assert client.get("/api/advisories?offset=10001").status_code == 422
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_b.id)
     with TestClient(create_app(denied)) as client:
         assert client.get("/api/advisories").status_code == 403
@@ -3475,7 +3475,7 @@ def test_dev_api_uses_server_tenant_and_exposes_evidence_only_to_grantee(tenant_
     ))
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     settings = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"],
         tenant_a, principal_a.id,
     )
     with TestClient(create_app(settings)) as client:
@@ -3496,7 +3496,7 @@ def test_dev_api_uses_server_tenant_and_exposes_evidence_only_to_grantee(tenant_
         assert client.get("/api/assets").json()["items"][0]["tenant_id"] == str(tenant_a)
         assert client.get("/api/findings?limit=101").status_code == 422
     denied = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"],
         tenant_b, principal_a.id,
     )
     with TestClient(create_app(denied)) as client:
@@ -3529,7 +3529,7 @@ def test_kev_snapshot_enriches_exact_revision_without_changing_applicability(ten
     revision = import_csaf(owner, csaf_raw, csaf_url)
     path = (f"/api/advisories/fortinet/FG-IR-24-535/revisions/"
             f"{revision['content_sha256']}")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         response = client.get(path)
@@ -3545,7 +3545,7 @@ def test_kev_snapshot_enriches_exact_revision_without_changing_applicability(ten
         assert len(result["first_epss"]["scores"]) == 1
         assert result["first_epss"]["scores"][0]["cve"] == "CVE-2024-55591"
         assert result["first_epss"]["scores"][0]["epss"] == "0.454500000"
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_b, principal_a.id)
     with TestClient(create_app(denied)) as client:
         assert client.get(path).status_code == 403
@@ -3574,7 +3574,7 @@ def test_vendor_date_sorting_precedes_pagination_in_catalog_and_filtered_finding
         import_csaf(owner, json.dumps(base).encode(), CSAF_URL.replace("247", number))
         evaluate_asset(app, principal_a, tenant_a, device, "fortinet", identifier)
 
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         def ids(path):
@@ -3633,7 +3633,7 @@ def test_findings_multiselect_preserves_pairs_and_scopes_before_pagination(tenan
         ))
         evaluate_asset(app, principal, tenant, asset, vendor, cisco_id if vendor == "cisco" else fortinet_id)
 
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     pairs = [("software", json.dumps(pair)) for pair in [
         ("fortinet", "fortimanager"), ("cisco", "asa"), ("cisco", "asa"),
@@ -3683,7 +3683,7 @@ def test_unified_catalog_preserves_unassessed_and_tenant_scope(tenant_context):
         foreign, "foreign-catalog.example", "fortinet", "fortimanager", "7.4.9"))
     evaluate_asset(app, principal_a, tenant_a, asset, "fortinet", "FG-IR-26-247")
     evaluate_asset(app, principal_b, tenant_b, foreign_asset, "fortinet", "FG-IR-26-248")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         path = "/api/findings/overview"
@@ -3725,7 +3725,7 @@ def test_unified_catalog_preserves_unassessed_and_tenant_scope(tenant_context):
         assert client.get(path, params={
             **full, "software": json.dumps(["fortinet", "fortimanager"]),
         }).status_code == 422
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_b.id)
     with TestClient(create_app(denied)) as client:
         assert client.get(path, params={"include_unassessed": "true"}).status_code == 403
@@ -3951,7 +3951,7 @@ def test_closed_cisco_ios_scope_preserves_affected_and_filters_other_family(tena
                           require_candidate=True)["match_state"] == "UNKNOWN"
     # Missing family scope is one source-level warning, never a firmware verdict.
     assert list_findings(app, principal_a, tenant_a, asset_id=asa) == []
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/advisories", params={"include_asset_impact": False})
@@ -3976,7 +3976,7 @@ def test_audit_history_filters_stockholm_day_and_pages_same_timestamp(tenant_con
                 (tenant_a, before_day, in_day - timedelta(microseconds=1)), (tenant_b, foreign, in_day),
             ]
         ])
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     settings = ApiSettings("development", True, url, tenant_a, principal_a.id)
     filters = {"action": "SITE_CREATED", "date_from": "2026-07-04", "date_to": "2026-07-04", "limit": 1}
     with TestClient(create_app(settings)) as client:
@@ -4012,7 +4012,7 @@ def test_delivery_filters_before_pagination_and_device_export_scope(tenant_conte
     with owner.begin() as conn:
         conn.execute(update(NotificationOutbox).where(NotificationOutbox.asset_id == created[0])
                      .values(created_at=datetime(2026, 1, 1, tzinfo=UTC)))
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     with TestClient(create_app(settings)) as client:
         first = client.get("/api/notifications", params={"limit": 1}).json()
@@ -4083,7 +4083,7 @@ def test_sites_search_is_literal_and_reaches_beyond_the_first_hundred(tenant_con
     with pytest.raises(PermissionError):
         list_sites(app, other, tenant_a, search="zulu")
     settings = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant_a, analyst.id,
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant_a, analyst.id,
     )
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/sites", params={"search": "%_"}).json()["items"] == [
@@ -4122,7 +4122,7 @@ def test_team_workqueue_filters_before_pagination_and_customer_does_not_change_s
     with pytest.raises(PermissionError):
         edit_asset_identity(app, viewer, a, east_id, "east.example", shared, "east.example", shared,
                             customer=(None, "Denied"))
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, principal.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, principal.id)
     with TestClient(create_app(config)) as client:
         teams = client.get("/api/teams").json()["items"]
         assert teams == [east, east + " Extended", "Network & Security West"]
@@ -4175,7 +4175,7 @@ def test_customer_team_options_are_authorized_without_reassigning_devices(tenant
         app, other, b, "Synthetic Customer B", "Synthetic Customer B",
         responsible_team="Foreign owner team", change_team=True,
     )
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, principal.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, principal.id)
     with TestClient(create_app(config)) as client:
         assert client.get("/api/teams?all_workspaces=true").json()["items"] == []
         change = {"expected_name": "Synthetic Customer A", "name": "Synthetic Customer A",
@@ -4192,7 +4192,7 @@ def test_customer_team_options_are_authorized_without_reassigning_devices(tenant
         assert client.post("/api/customers/team/batch", json=batch).status_code == 204
         assert client.get("/api/teams?all_workspaces=true").json()["items"] == ["Replacement owner team"]
 
-    observer = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], a, viewer.id)
+    observer = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, viewer.id)
     with TestClient(create_app(observer)) as client:
         assert client.get("/api/teams?all_workspaces=true").json()["items"] == ["Replacement owner team"]
         assert client.patch(f"/api/customers/{a}", json=change).status_code == 403
@@ -4247,7 +4247,7 @@ def test_edit_device_saves_unlisted_version_and_reassesses(tenant_context):
     ))
     first = process_one(app, principal, tenant)
     assert first and first["status"] == "DONE"
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
         response = client.patch(f"/api/assets/{asset}/identity", json={
@@ -4289,7 +4289,7 @@ def test_open_actions_group_same_device_and_exact_fix_before_pagination(tenant_c
         for advisory in ids:
             evaluate_asset(app, principal, tenant, asset, "fortinet", advisory)
 
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_a.id)
     with TestClient(create_app(config)) as client:
         filters = {"group_by": "remediation", "decision": "OPEN", "site_id": str(site), "team_scope": "East"}
@@ -4337,7 +4337,7 @@ def test_single_device_model_edit_preserves_firmware_and_rejects_stale_value(ten
     }
 
     def config(principal):
-        return ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        return ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_id, principal.id)
 
     with TestClient(create_app(config(viewer))) as client:
@@ -4374,7 +4374,7 @@ def test_device_model_catalogue_reuses_concurrent_variants_and_audits_rename(ten
     scope = {"vendor": "Fortinet", "family": "fortios"}
 
     def config(principal):
-        return ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        return ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_id, principal.id)
 
     def add(name):
@@ -4439,7 +4439,7 @@ def test_external_asset_id_is_optional_exact_unique_and_tenant_scoped(tenant_con
     asset_b = create_asset(app, principal_b, tenant_b, AssetInput(
         site_b, "foreign.example", "fortinet", "fortios", "7.4.9", external_id="S00042",
     ))
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_a, principal_a.id)
     with TestClient(create_app(config)) as client:
         exact, = client.get("/api/assets", params={"external_id": "S00042"}).json()["items"]
@@ -4701,7 +4701,7 @@ def test_workflow_batch_is_atomic_exact_scoped_and_audited(tenant_context, final
             "items": [second, first]}
 
     def settings(tenant, principal):
-        return ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        return ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
 
     def workflow_count(tenant):
@@ -4806,7 +4806,7 @@ def test_asset_assignment_options_search_bounded_workspace_inventory(tenant_cont
             record(tenant, site, 542, "Retired only", "Retired only", now),
             record(other_tenant, remote_site, 1, "Foreign customer", "Foreign team"),
         ])
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     endpoint = "/api/assets/assignment-options"
     with TestClient(create_app(ApiSettings("development", True, url, tenant, principal.id))) as client:
         initial = client.get(endpoint, params={"field": "customer"}).json()
@@ -4843,7 +4843,7 @@ def test_carbon_directory_retains_default_site_subset_and_enforces_mutation_scop
         conn.execute(insert(PrincipalGrant).values(
             tenant_id=empty_tenant, principal_id=principal.id, role="admin",
         ))
-    app_url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    app_url = os.environ["BEACON_APP_DATABASE_URL"]
     endpoint = "/api/msp/overview"
     with TestClient(create_app(ApiSettings("development", True, app_url, tenant, principal.id))) as client:
         default = client.get(endpoint).json()["items"]
@@ -4893,7 +4893,7 @@ def test_carbon_advisory_display_reads_verified_sources_without_static_files(ten
                 "https://filestore.fortinet.com/fortiguard/psirt/"
                 "csaf_missing-authentication-in-fgfmsd_fg-ir-24-423.json")
     path = "/api/advisories/fortinet/FG-IR-24-535/revisions/" + imported["content_sha256"]
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant_a, principal_a.id)
     kev_raw = (ROOT / "tests/fixtures/cisa-kev-mini.json").read_bytes()
     with TestClient(create_app(settings)) as client:
@@ -4924,7 +4924,7 @@ def test_carbon_advisory_display_reads_verified_sources_without_static_files(ten
         import_kev(owner, json.dumps(newer).encode(), KEV_URL)
         assert catalog()["FG-IR-24-535"]["cisa_kev"] is False
 
-    denied = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    denied = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                          tenant_b, principal_a.id)
     with TestClient(create_app(denied)) as client:
         assert client.get("/api/advisories").status_code == 403
@@ -4941,7 +4941,7 @@ def test_carbon_customer_provisioning_requires_global_directory_role(tenant_cont
             {"principal_id": global_admin, "role": "admin"},
             {"principal_id": global_analyst, "role": "analyst"},
         ])
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     endpoint = "/api/customers"
     for actor in (principal.id, other.id, viewer.id):
         with TestClient(create_app(ApiSettings("development", True, url, tenant, actor))) as client:
@@ -5003,7 +5003,7 @@ def test_directory_csv_routes_customers_and_only_creates_approved_records(tenant
         "NEW,SC3,New Ltd,Lab,new.example.test,fortinet,fortios,7.4.13,FortiGate 40F,S2\n"
         "EAST,SC2,Conflicting,Same site,bad.example.test,fortinet,fortios,7.4.13,FortiGate 40F,S3\n"
     )
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     app_role = make_url(url).username
     assert app_role
     with owner.begin() as conn:
@@ -5175,7 +5175,7 @@ def test_pilot_directory_import_only_exposes_existing_scope_and_new_customer(ten
     from beacon.msp_overview import msp_overview
 
     owner, app, own, other, principal, (other_principal, _) = tenant_context
-    app_role = make_url(os.environ["FORTIWATCH_APP_DATABASE_URL"]).username
+    app_role = make_url(os.environ["BEACON_APP_DATABASE_URL"]).username
     assert app_role
     source = (
         "customer_code,customer_cmdb_id,customer_name,site_name,hostname,vendor,product,version,model,external_id\n"
@@ -5232,7 +5232,7 @@ def test_customer_directory_lifecycle_has_no_cascade(tenant_context):
 
     owner, app, own, other, principal, (other_principal, _) = tenant_context
     with owner.begin() as conn:
-        login = make_url(os.environ["FORTIWATCH_APP_DATABASE_URL"]).username
+        login = make_url(os.environ["BEACON_APP_DATABASE_URL"]).username
         assert login
         role = conn.dialect.identifier_preparer.quote(login)
         conn.exec_driver_sql(
@@ -5451,7 +5451,7 @@ def test_site_ids_are_optional_normalized_and_unique_per_customer(tenant_context
     legacy = create_site(app, principal, tenant, "Legacy office")
     second = create_site(app, principal, tenant, "Another legacy office")
     created_foreign = create_site(app, other, foreign, "Other customer's office", "abc1234")
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     endpoint = "/api/sites"
     with TestClient(create_app(ApiSettings("development", True, url, tenant, principal.id))) as client:
         for i, bad in enumerate(("X" * 65, "A B", "å2", "ß", "A-1", "A_B", "A\n")):
@@ -5517,7 +5517,7 @@ def test_fortinet_catalog_restores_ratings_using_revision_bound_psirt_evidence(t
         b'<a href="/psirt/cvrf/FG-IR-21-165">CVRF</a>'
     )
     config = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant_a, principal_a.id,
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant_a, principal_a.id,
     )
     with TestClient(create_app(config)) as client:
         def entry():
@@ -5570,7 +5570,7 @@ def test_technician_can_edit_and_decommission_inventory_without_delete(tenant_co
         site, "before.example.test", "fortinet", "fortios", "7.4.13",
     ))
     with owner.begin() as conn:
-        login = make_url(os.environ["FORTIWATCH_APP_DATABASE_URL"]).username
+        login = make_url(os.environ["BEACON_APP_DATABASE_URL"]).username
         assert login
         role = conn.dialect.identifier_preparer.quote(login)
         conn.exec_driver_sql(f"GRANT UPDATE (customer_code, cmdb_id, retired_at) ON tenants TO {role}")
@@ -5626,12 +5626,12 @@ def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context)
     from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant_a, tenant_b, operator, _ = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     bootstrap_password = "1234567890123456"  # Legacy login must not be retroactively blocked.
     own_password = "synthetic-novel-account-secret-42"
     auth = LocalAuthSettings(origin, "synthetic-session-key-32-characters", "bootstrap-test",
                              hash_password(bootstrap_password), operator.id, tenant_a)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     with owner.begin() as connection:
         connection.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
     app = create_production_app(settings)
@@ -5831,13 +5831,13 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
     from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, _, tenant, _, bootstrap, _ = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     configured = LocalAuthSettings(
         origin, "synthetic-operator-concurrency-key", "bootstrap-concurrency",
         hash_password("synthetic-bootstrap-concurrency"), bootstrap.id, tenant,
     )
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"], configured, True,
+        "production", os.environ["BEACON_APP_DATABASE_URL"], configured, True,
     )
     ids = [uuid4(), uuid4()]
     names = [f"synthetic-{identifier.hex}" for identifier in ids]
@@ -5874,7 +5874,7 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
     # The latest audit migration requires recovery from a verified backup
     # instead of destructive schema downgrade. Verify that guard and the operator.
     with pytest.raises(
-        RuntimeError, match="Restore a verified pre-upgrade backup to preserve audit records\\."
+        RuntimeError, match="Restore a verified pre-upgrade backup to preserve data and identifiers\\."
     ):
         command.downgrade(Config("alembic.ini"), "0042_long_site_code")
     with owner.connect() as connection:
@@ -5990,7 +5990,7 @@ def test_operator_model_replacement_is_atomic_and_keeps_firmware(tenant_context)
         )), version))
     items = catalog_for_operator(app, operator_a, tenant_a)
     for actor in (operator_a, technician, viewer_a):
-        config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                              tenant_a, actor.id)
         with TestClient(create_app(config)) as client:
             response = client.get("/api/model-catalogue?count_only=true")
@@ -6205,7 +6205,7 @@ def test_cisco_catalog_cvss_requires_one_cve_and_complete_agreement(tenant_conte
         raw = json.dumps(doc).encode()
         checksum = f"{hashlib.sha512(raw).hexdigest()}  {name}.json".encode()
         assert import_cisco(owner, raw, checksum, f"2026/{name}.json")["new_revision"] is True
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/advisories")
@@ -6414,7 +6414,7 @@ def test_evaluation_queue_snapshot_uses_real_states_and_tenant_scope(tenant_cont
     create_asset(app, other, b, AssetInput(
         second, "not-visible.example", "fortinet", "fortimanager", "7.4.9",
     ))
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            a, viewer.id)
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/evaluation-jobs")
@@ -6439,7 +6439,7 @@ def test_evaluation_queue_snapshot_uses_real_states_and_tenant_scope(tenant_cont
             {"id": uuid4(), "name": f"Bystander {i:03d}"} for i in range(101)
         ])
         connection.execute(insert(MspGrant).values(principal_id=principal.id, role="admin"))
-    admin = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    admin = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                         a, principal.id)
     with TestClient(create_app(admin)) as client:
         response = client.get("/api/evaluation-jobs")
@@ -6487,7 +6487,7 @@ def test_cisco_linked_asa_floor_updates_assessment_and_findings_api(tenant_conte
     assert cisco_finding_metadata(source, aid).first_fixed_reference == linked
     assert cisco_finding_metadata(companion, linked).branch_fixes
     for module in ("cisco_matching", "cisco_product_scope"):
-        monkeypatch.setattr("fortiwatch." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, digest)})
+        monkeypatch.setattr("beacon." + module + ".REVIEWED_FIREWALL_REVISIONS", {(aid, digest)})
     for name, body in ((aid, source), (linked, companion)):
         import_cisco(
             owner,
@@ -6532,7 +6532,7 @@ def test_cisco_lifecycle_delay_and_catalogue_metadata(tenant_context):
     with owner.begin() as connection:
         _clear_test_catalogue_entries(connection, "cisco", "Cisco ASA", "asa 5505")
         connection.execute(insert(MspGrant).values(principal_id=principal.id, role="admin"))
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            a, principal.id)
     with TestClient(create_app(settings)) as client:
         created = client.post(
@@ -6603,7 +6603,7 @@ def test_customer_advisory_response_scope_and_counts(tenant_context):
             tenant_id=tenant, principal_id=other_operator.id, role="analyst",
         ))
     def request(principal, customer, identifier=advisory, *, legacy=False):
-        settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                tenant, principal.id)
         with TestClient(create_app(settings)) as client:
             suffix = "meeting-report" if legacy else "advisory-response"
@@ -6706,7 +6706,7 @@ def test_internal_advisory_report_320_devices_scope_and_states(tenant_context):
         ))
 
     def preview(principal, name=advisory):
-        settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                tenant_a, principal)
         with TestClient(create_app(settings)) as client:
             return client.get("/api/internal-advisory-report", params={
@@ -6746,7 +6746,7 @@ def test_light_table_projections_keep_inventory_and_directory_scope(tenant_conte
     import_csaf(owner, CSAF_RAW, CSAF_URL)
     evaluate_asset(app, operator, tenant_a, a, "fortinet", "FG-IR-26-247")
     for principal in (operator, viewer):
-        settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                tenant_a, principal.id)
         with TestClient(create_app(settings)) as client:
             full = client.get("/api/assets?include_retired=true")
@@ -6795,7 +6795,7 @@ def test_standalone_team_registry_keeps_operator_and_inventory_scope(tenant_cont
                                  scoped.id, second),),
     )
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True,
+        "production", os.environ["BEACON_APP_DATABASE_URL"], config, True,
     )
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
@@ -6997,7 +6997,7 @@ def test_directory_csv_distinguishes_new_site_codes_from_names(tenant_context):
         "LAB,Main office,SITE01,edge.example,fortinet,fortimanager,7.4.9\n"
         "LAB,SITE01,,edge.example,fortinet,fortimanager,7.4.9\n"
     )}
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     try:
         with TestClient(create_app(ApiSettings("development", True, url, tenant, admin))) as browser:
             preview = browser.post("/api/assets/import/directory/preview", json=data).json()
@@ -7057,7 +7057,7 @@ def test_directory_csv_explicitly_updates_matched_devices_in_place(tenant_contex
             tenant_id=tenant, id=token, asset_id=existing, vendor="fortinet",
             vendor_advisory_id="FG-IR-26-247", status="DONE", attempts=1,
         ))
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     preview_path = "/api/assets/import/directory/preview"
     commit_path = "/api/assets/import/directory/commit"
     header = "customer_code,site_name,hostname,vendor,product,version,model,external_id\n"
@@ -7204,7 +7204,7 @@ def test_device_team_inheritance_applies_to_work_without_changing_cve_evidence(t
                 EvaluationJob.tenant_id == first,
             ).order_by(EvaluationJob.id)).all()
         before = list_findings(app, viewer, first, asset_id=new)[0]
-        settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                first, operator.id)
         with TestClient(create_app(settings)) as browser:
             def inventory(team):
@@ -7315,9 +7315,9 @@ def test_finding_assignment_access_and_work_queue(tenant_context):
         password_hash, operator.id, tenant,
         observer=LocalObserver("viewer.assignment@example.test", password_hash, viewer.id),
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     payload = {"assignee_id": str(technician), "expected_assignee_id": None, "expected_revision": 0}
-    assert_outside = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    assert_outside = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                  other_tenant, outside.id)
     with TestClient(create_app(assert_outside)) as client:
         assert client.get(path).status_code == 404
@@ -7326,7 +7326,7 @@ def test_finding_assignment_access_and_work_queue(tenant_context):
         assert client.get(path).status_code == 403
         assert client.post("/auth/local/login", json={"username": auth.username, "password": password},
                            headers={"Origin": origin}).status_code == 204
-        headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+        headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"]}
         initial = client.get(path).json()
         assert initial["revision"] == 0 and initial["assignee"] is None and initial["can_assign"]
         assert {item["id"] for item in initial["eligible"]} == {str(operator.id), str(technician)}
@@ -7392,7 +7392,7 @@ def test_finding_assignment_access_and_work_queue(tenant_context):
             "/auth/local/login", json={"username": auth.observer.username, "password": password},
             headers={"Origin": origin},
         ).status_code == 204
-        headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+        headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"]}
         response = client.get(path).json()
         assert not response["can_assign"] and not response["eligible"]
         assert client.put(path, json=payload, headers=headers).status_code == 403
@@ -7421,7 +7421,7 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
     for asset in assets:
         evaluate_asset(app, operator, tenant, asset, vendor, advisory)
     settings = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, operator.id
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant, operator.id
     )
     data = {"vendor": vendor, "advisory_id": advisory, "assignee_id": str(colleague.id),
             "items": [{"asset_id": str(asset), "expected_assignee_id": None, "expected_revision": 0}
@@ -7443,7 +7443,7 @@ def test_batch_assignment_atomic_and_authorized(tenant_context):
             assert len(detail["history"]) == 1
         assert client.post(path, json=data).status_code == 409
         assert client.get("/api/account/assignment-notifications").json()["unread"] == 0
-    personal = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    personal = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, colleague.id)
     inbox_path = "/api/account/assignment-notifications"
     with TestClient(create_app(personal)) as client:
@@ -7649,11 +7649,11 @@ def test_local_login_saturation_is_shared_but_does_not_lock_the_account(tenant_c
     from beacon import local_auth_api, local_login_admission
 
     owner, _, workspace, _, principal, _ = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     key = "synthetic-login-throttle-key-32-characters"
     password = "synthetic-operator-password-123"
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "production", os.environ["BEACON_APP_DATABASE_URL"],
         LocalAuthSettings(origin, key, "operator", hash_password(password), principal.id, workspace), True,
     )
     monkeypatch.setitem(local_login_admission._CAPS, "login", (2, 4, 8))
@@ -7737,7 +7737,7 @@ def test_user_teams_are_metadata_and_preserve_membership_on_rename(tenant_contex
                                hash_password("synthetic-operator-password"), operator.id, first,
                                observer=LocalObserver("synthetic-viewer",
                                                       hash_password("synthetic-viewer-password"), viewer.id))
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     member, directory, entra_member = uuid4(), uuid4(), uuid4()
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
@@ -7876,7 +7876,7 @@ def test_microsoft_account_comment_and_last_verified_role(tenant_context, monkey
                              observer=LocalObserver(
                                  "synthetic-viewer", hash_password("synthetic-viewer-password"), viewer.id,
                              ))
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     directory, member = uuid4(), uuid4()
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
@@ -7965,7 +7965,7 @@ def test_managed_entra_csv_import_capabilities_and_writes(
     registration = EntraRegistration(uuid4(), directory, uuid4(), "synthetic-not-an-actual-secret-32")
     state = EntraState(active=registration, pinned_tenant_id=directory, activation_id=activation)
     monkeypatch.setattr(EntraStore, "read", lambda store: state)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(update(Tenant).where(Tenant.id == tenant).values(customer_code="CSVLAB"))
@@ -8068,13 +8068,13 @@ def test_security_settings_and_shared_password_backoff(tenant_context):
     from concurrent.futures import ThreadPoolExecutor
 
     owner, _, workspace, _, principal, (_, viewer) = tenant_context
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     password = "synthetic-operator-password-123"
     with owner.begin() as conn:
         conn.execute(text("INSERT INTO msp_grants(principal_id, role) VALUES (:id,'admin')"),
                      {"id": principal.id})
     settings = ProductionApiSettings(
-        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        "production", os.environ["BEACON_APP_DATABASE_URL"],
         LocalAuthSettings(origin, "synthetic-login-throttle-key-32-characters", "operator",
                           hash_password(password), principal.id, workspace,
                           observer=LocalObserver("reader", hash_password(password), viewer.id)), True,
@@ -8103,7 +8103,7 @@ def test_security_settings_and_shared_password_backoff(tenant_context):
             policy = dict(failed_attempts=3, initial_seconds=45, maximum_minutes=1)
             assert a.put(path, json=policy).status_code == 403
             for client in (b, a):
-                headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+                headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-beacon-csrf"]}
                 if client is b:
                     assert client.put(path, json=policy, headers=headers).status_code == 403
             assert a.put(path, json=policy | {"failed_attempts": 1}, headers=headers).status_code == 422

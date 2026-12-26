@@ -31,7 +31,7 @@ def list_registered_teams(engine: Engine, principal: TrustedPrincipal) -> dict[s
                 active = retired_at is None and deleted_at is None
                 if customer_team in counts:
                     counts[customer_team]["customers" if active else "retained_customers"] += 1
-                conn.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_id), True)))
+                conn.execute(select(func.set_config("beacon.tenant_id", str(tenant_id), True)))
                 assets = conn.execute(select(
                     explicit,
                     func.count().filter(Asset.retired_at.is_(None)),
@@ -85,7 +85,7 @@ def _team_has_assignments(conn: Connection, principal: TrustedPrincipal, name: s
     ).exists())):
         return True
     for tenant_id in conn.scalars(select(Tenant.id)):
-        conn.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_id), True)))
+        conn.execute(select(func.set_config("beacon.tenant_id", str(tenant_id), True)))
         if conn.scalar(select(select(Asset.id).where(
             Asset.tenant_id == tenant_id, func.lower(Asset.responsible_team) == func.lower(name),
         ).exists())):
@@ -136,7 +136,7 @@ def rename_registered_team(engine: Engine, principal: TrustedPrincipal, name: st
         # Retired customers/devices retain assignments for restoration. Null device
         # overrides remain null, so inherited ownership still follows the customer.
         for tenant_id in conn.scalars(select(Tenant.id).order_by(Tenant.id)).all():
-            conn.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_id), True)))
+            conn.execute(select(func.set_config("beacon.tenant_id", str(tenant_id), True)))
             changed_customer = conn.scalar(update(Tenant).where(
                 Tenant.id == tenant_id, func.lower(Tenant.responsible_team) == old_key,
             ).values(responsible_team=new_name).returning(Tenant.id))

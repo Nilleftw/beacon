@@ -167,7 +167,7 @@ for(const light of [false,true])test('Open column uses the same Carbon arrow and
   if(light&&!(await page.locator('html').getAttribute('class')).includes('cds--white'))await button(page,'Light mode').click();
   const table=page.getByRole('table',{name,exact:true});
   const header=table.getByRole('columnheader',{name:'Open',exact:true});
-  const link=table.locator('tbody td.fw-open-column a').first();
+  const link=table.locator('tbody td.beacon-open-column a').first();
   await expect(header).toBeVisible();await expect(link).toBeVisible();
   await expect(link).toHaveClass(/cds--btn--ghost/);
   const geometry=await header.evaluate(el=>{

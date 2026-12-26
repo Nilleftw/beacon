@@ -27,7 +27,7 @@ def test_backup_request_operator_audit_and_concurrency(tenant_context, tmp_path,
     config = LocalAuthSettings(
         origin, "synthetic-maintenance-session-key", "operator", hash_password(password), operator.id, tenant
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     viewer = uuid4()
     name = "viewer-" + viewer.hex[:8]
     with owner.begin() as conn:
@@ -37,8 +37,8 @@ def test_backup_request_operator_audit_and_concurrency(tenant_context, tmp_path,
                 principal_id=viewer, username=name, password_hash=config.password_hash, roles=["viewer"]
             )
         )
-    monkeypatch.setenv("FW_MAINTENANCE_STATUS_DIR", str(tmp_path))
-    monkeypatch.setenv("FW_MAINTENANCE_REQUEST_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_MAINTENANCE_STATUS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_MAINTENANCE_REQUEST_DIR", str(tmp_path))
     path = "/api/settings/maintenance"
 
     def client():

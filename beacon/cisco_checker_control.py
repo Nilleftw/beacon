@@ -26,12 +26,12 @@ VALID_WORKER_PHASES = {
 
 
 def configured_directory() -> Path | None:
-    setting = os.environ.get("FW_CISCO_CHECKER_DIR")
+    setting = os.environ.get("BEACON_RUNTIME_CISCO_CHECKER_DIR")
     return Path(setting) if setting else None
 
 
 def credential_file() -> Path | None:
-    directory = os.environ.get("FW_CISCO_CHECKER_CREDENTIALS_DIR")
+    directory = os.environ.get("BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR")
     if not directory or not Path(directory).is_dir():
         return None
     return Path(directory) / "credentials.json"

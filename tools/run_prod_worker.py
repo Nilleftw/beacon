@@ -30,17 +30,17 @@ class WorkerSettings:
 
     @classmethod
     def from_env(cls) -> WorkerSettings:
-        if (os.environ.get("FORTIWATCH_ENV") != "production"
-            or os.environ.get("FORTIWATCH_DEV_AUTH") == "1"
-            or os.environ.get("FORTIWATCH_ENABLE_PRODUCTION_WORKER") != "1"):
+        if (os.environ.get("BEACON_ENV") != "production"
+            or os.environ.get("BEACON_DEV_AUTH") == "1"
+            or os.environ.get("BEACON_ENABLE_PRODUCTION_WORKER") != "1"):
             raise RuntimeError("production worker is disabled")
-        database_url = os.environ.get("FORTIWATCH_DATABASE_URL", "")
+        database_url = os.environ.get("BEACON_DATABASE_URL", "")
         if not database_url.startswith("postgresql+psycopg://"):
             raise RuntimeError("production worker requires PostgreSQL")
         try:
-            return cls(database_url, UUID(os.environ["FORTIWATCH_WORKER_TENANT_ID"]),
-                       UUID(os.environ["FORTIWATCH_WORKER_PRINCIPAL_ID"]),
-                       os.environ.get("FORTIWATCH_WORKER_ALL_AUTHORIZED_CUSTOMERS") == "1")
+            return cls(database_url, UUID(os.environ["BEACON_WORKER_TENANT_ID"]),
+                       UUID(os.environ["BEACON_WORKER_PRINCIPAL_ID"]),
+                       os.environ.get("BEACON_WORKER_ALL_AUTHORIZED_CUSTOMERS") == "1")
         except (KeyError, ValueError) as exc:
             raise RuntimeError("production worker scope is invalid") from exc
 
@@ -75,7 +75,7 @@ def run_evaluation_loop(engine: Engine, principal: TrustedPrincipal, tenant_id: 
 def authorized_customer_ids(engine: Engine, principal: TrustedPrincipal) -> tuple[UUID, ...]:
     """Use the ordinary directory RLS and write-grant precedence."""
     with engine.begin() as conn:
-        conn.execute(select(func.set_config("fortiwatch.directory_principal_id", str(principal.id), True)))
+        conn.execute(select(func.set_config("beacon.directory_principal_id", str(principal.id), True)))
         scoped = select(PrincipalGrant.role).where(
             PrincipalGrant.principal_id == principal.id, PrincipalGrant.tenant_id == Tenant.id,
         ).correlate(Tenant).scalar_subquery()

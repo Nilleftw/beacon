@@ -129,23 +129,23 @@ def restore_drill(project: str, port: int, password: str) -> int:
     """Dump synthetic DB, restore into a fresh DB and verify data and schema."""
     container = f"{project}_db_1"
     marker_id = uuid4()
-    with psycopg.connect(host="127.0.0.1", port=port, dbname="fortiwatch_test",
-                         user="fortiwatch_test", password=password) as connection:
+    with psycopg.connect(host="127.0.0.1", port=port, dbname="beacon_test",
+                         user="beacon_test", password=password) as connection:
         connection.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
                            (marker_id, "Synthetic restore marker"))
     dump = subprocess.run([
-        "podman", "exec", container, "pg_dump", "-Fc", "-U", "fortiwatch_test",
-        "-d", "fortiwatch_test",
+        "podman", "exec", container, "pg_dump", "-Fc", "-U", "beacon_test",
+        "-d", "beacon_test",
     ], capture_output=True, check=False)
     if dump.returncode or not dump.stdout:
         print("Synthetic database dump failed.", file=sys.stderr)
         return 2
     with psycopg.connect(host="127.0.0.1", port=port, dbname="postgres",
-                         user="fortiwatch_test", password=password, autocommit=True) as connection:
-        connection.execute("CREATE DATABASE fortiwatch_restore_check")
+                         user="beacon_test", password=password, autocommit=True) as connection:
+        connection.execute("CREATE DATABASE beacon_restore_check")
     restored = subprocess.run([
         "podman", "exec", "-i", container, "pg_restore", "--no-owner",
-        "-U", "fortiwatch_test", "-d", "fortiwatch_restore_check",
+        "-U", "beacon_test", "-d", "beacon_restore_check",
     ], input=dump.stdout, capture_output=True, check=False)
     if restored.returncode:
         print("Synthetic database restore failed.", file=sys.stderr)
@@ -156,9 +156,9 @@ def restore_drill(project: str, port: int, password: str) -> int:
         "assignment_notices", "assignment_notice_preferences",
     })
     counts: list[dict[str, int]] = []
-    for database in ("fortiwatch_test", "fortiwatch_restore_check"):
+    for database in ("beacon_test", "beacon_restore_check"):
         with psycopg.connect(host="127.0.0.1", port=port, dbname=database,
-                             user="fortiwatch_test", password=password) as connection:
+                             user="beacon_test", password=password) as connection:
             table_counts: dict[str, int] = {}
             for table in tables:
                 row = connection.execute(
@@ -172,7 +172,7 @@ def restore_drill(project: str, port: int, password: str) -> int:
             if version is None or version[0] != EXPECTED_MIGRATION:
                 print(f"Unexpected schema revision in {database}.", file=sys.stderr)
                 return 2
-            if database == "fortiwatch_restore_check":
+            if database == "beacon_restore_check":
                 guard = (ROOT / "docs/OPERATIONS.md").read_text().split(
                     "-- Prevent replay from this restored copy; preserve historical delivery results.", 1
                 )[1].split("COMMIT;", 1)[0]
@@ -273,18 +273,18 @@ def main() -> int:
     password = secrets.token_urlsafe(32)
     app_password = secrets.token_urlsafe(32)
     port = free_port()
-    project = f"fortiwatch-integration-{os.getpid()}"
+    project = f"beacon-integration-{os.getpid()}"
     env = os.environ.copy()
-    env["FORTIWATCH_TEST_DB_PASSWORD"] = password
-    env["FORTIWATCH_TEST_DB_PORT"] = str(port)
-    env["FORTIWATCH_DATABASE_URL"] = (
-        f"postgresql+psycopg://fortiwatch_test:{quote(password, safe='')}"
-        f"@127.0.0.1:{port}/fortiwatch_test"
+    env["BEACON_TEST_DB_PASSWORD"] = password
+    env["BEACON_TEST_DB_PORT"] = str(port)
+    env["BEACON_DATABASE_URL"] = (
+        f"postgresql+psycopg://beacon_test:{quote(password, safe='')}"
+        f"@127.0.0.1:{port}/beacon_test"
     )
-    app_role = f"fw_app_{os.getpid()}"
-    env["FORTIWATCH_APP_DATABASE_URL"] = (
+    app_role = f"beacon_app_{os.getpid()}"
+    env["BEACON_APP_DATABASE_URL"] = (
         f"postgresql+psycopg://{app_role}:{quote(app_password, safe='')}"
-        f"@127.0.0.1:{port}/fortiwatch_test"
+        f"@127.0.0.1:{port}/beacon_test"
     )
     compose = [str(ROOT / ".venv/bin/podman-compose"), "-f", str(ROOT / "compose.test.yaml"), "-p", project]
     started = False
@@ -298,8 +298,8 @@ def main() -> int:
         while time.monotonic() < deadline:
             try:
                 with psycopg.connect(
-                    host="127.0.0.1", port=port, dbname="fortiwatch_test",
-                    user="fortiwatch_test", password=password, connect_timeout=2,
+                    host="127.0.0.1", port=port, dbname="beacon_test",
+                    user="beacon_test", password=password, connect_timeout=2,
                 ):
                     break
             except psycopg.OperationalError:
@@ -314,15 +314,15 @@ def main() -> int:
         if migrate.returncode:
             return migrate.returncode
         with psycopg.connect(
-            host="127.0.0.1", port=port, dbname="fortiwatch_test",
-            user="fortiwatch_test", password=password,
+            host="127.0.0.1", port=port, dbname="beacon_test",
+            user="beacon_test", password=password,
         ) as connection:
             if args.windows_live:
                 from tools.compose_service import SOURCE_GRANTS
 
                 source_password = secrets.token_urlsafe(32)
                 windows_source_url = (f"postgresql+psycopg://windows_source:{source_password}"
-                              f"@127.0.0.1:{port}/fortiwatch_test")
+                              f"@127.0.0.1:{port}/beacon_test")
                 connection.execute(sql.SQL("CREATE ROLE windows_source LOGIN PASSWORD {}").format(
                     sql.Literal(source_password)))
                 for grant in SOURCE_GRANTS:
@@ -489,8 +489,8 @@ def main() -> int:
         if args.demo or local_login_demo:
             tenant_id, principal_id = uuid4(), uuid4()
             live_archive: tempfile.TemporaryDirectory[str] | None = None
-            owner_engine = create_engine(env["FORTIWATCH_DATABASE_URL"])
-            app_engine = create_engine(env["FORTIWATCH_APP_DATABASE_URL"])
+            owner_engine = create_engine(env["BEACON_DATABASE_URL"])
+            app_engine = create_engine(env["BEACON_APP_DATABASE_URL"])
             try:
                 with owner_engine.begin() as connection:
                     connection.execute(insert(Tenant).values(
@@ -580,7 +580,7 @@ def main() -> int:
                     evaluate_asset(app_engine, principal, tenant_id, cisco_asset,
                                    "cisco", "cisco-sa-synthetic-iosxe")
                     if args.cisco_firewall_demo:
-                        with tempfile.TemporaryDirectory(prefix="fortiwatch-cisco-firewall-demo-") as archive:
+                        with tempfile.TemporaryDirectory(prefix="beacon-cisco-firewall-demo-") as archive:
                             firewall_advisories = sync_reviewed_firewall(owner_engine, Path(archive))
                         firewall_site = create_site(app_engine, principal, tenant_id, "Cisco Firewall Lab")
                         for hostname, product, version, model in (
@@ -596,7 +596,7 @@ def main() -> int:
                                 if result["match_state"] != "AFFECTED":
                                     raise RuntimeError("reviewed Cisco firewall demo did not match")
                 if args.live_limit:
-                    live_archive = tempfile.TemporaryDirectory(prefix="fortiwatch-live-demo-")
+                    live_archive = tempfile.TemporaryDirectory(prefix="beacon-live-demo-")
                     try:
                         live = sync_current_to_db(
                             owner_engine, Path(live_archive.name), args.live_limit,
@@ -619,46 +619,46 @@ def main() -> int:
                 app_engine.dispose()
                 owner_engine.dispose()
             api_port, web_port = free_port(), free_port(demo_host)
-            env.update({"FORTIWATCH_DATABASE_URL": env["FORTIWATCH_APP_DATABASE_URL"],
-                        "FORTIWATCH_API_TARGET": f"http://127.0.0.1:{api_port}"})
+            env.update({"BEACON_DATABASE_URL": env["BEACON_APP_DATABASE_URL"],
+                        "BEACON_API_TARGET": f"http://127.0.0.1:{api_port}"})
             tls_directory: Path | None = None
             demo_password = ""
             if local_login_demo:
-                env.pop("FORTIWATCH_DEV_AUTH", None)
+                env.pop("BEACON_DEV_AUTH", None)
                 demo_password, demo_password_hash = generate_demo_login()
                 env.update({
-                    "FORTIWATCH_ENV": "production", "FORTIWATCH_AUTH_MODE": "local",
-                    "FORTIWATCH_ENABLE_PRODUCTION_API": "1",
-                    "FORTIWATCH_ENABLE_PRODUCTION_WORKER": "1",
-                    "FORTIWATCH_WORKER_TENANT_ID": str(tenant_id),
-                    "FORTIWATCH_WORKER_PRINCIPAL_ID": str(principal_id),
-                    "FORTIWATCH_PUBLIC_ORIGIN": f"https://{demo_host}:{web_port}",
-                    "FORTIWATCH_DEMO_BIND_HOST": demo_host,
-                    "FORTIWATCH_SESSION_KEY": secrets.token_urlsafe(48),
-                    "FORTIWATCH_LOCAL_USERNAME": "operator",
-                    "FORTIWATCH_LOCAL_PASSWORD_HASH": demo_password_hash,
-                    "FORTIWATCH_LOCAL_PRINCIPAL_ID": str(principal_id),
-                    "FORTIWATCH_LOCAL_CUSTOMER_TENANT_ID": str(tenant_id),
+                    "BEACON_ENV": "production", "BEACON_AUTH_MODE": "local",
+                    "BEACON_ENABLE_PRODUCTION_API": "1",
+                    "BEACON_ENABLE_PRODUCTION_WORKER": "1",
+                    "BEACON_WORKER_TENANT_ID": str(tenant_id),
+                    "BEACON_WORKER_PRINCIPAL_ID": str(principal_id),
+                    "BEACON_PUBLIC_ORIGIN": f"https://{demo_host}:{web_port}",
+                    "BEACON_DEMO_BIND_HOST": demo_host,
+                    "BEACON_SESSION_KEY": secrets.token_urlsafe(48),
+                    "BEACON_LOCAL_USERNAME": "operator",
+                    "BEACON_LOCAL_PASSWORD_HASH": demo_password_hash,
+                    "BEACON_LOCAL_PRINCIPAL_ID": str(principal_id),
+                    "BEACON_LOCAL_CUSTOMER_TENANT_ID": str(tenant_id),
                 })
-                tls_directory = Path(tempfile.mkdtemp(prefix="fortiwatch-tls-"))
+                tls_directory = Path(tempfile.mkdtemp(prefix="beacon-tls-"))
                 key_path, cert_path = demo_certificate(tls_directory, demo_host)
-                env["FORTIWATCH_DEMO_TLS_KEY"] = str(key_path)
-                env["FORTIWATCH_DEMO_TLS_CERT"] = str(cert_path)
+                env["BEACON_DEMO_TLS_KEY"] = str(key_path)
+                env["BEACON_DEMO_TLS_CERT"] = str(cert_path)
             else:
                 env.update({
-                    "FORTIWATCH_ENV": "development", "FORTIWATCH_DEV_AUTH": "1",
-                    "FORTIWATCH_DEV_TENANT_ID": str(tenant_id),
-                    "FORTIWATCH_DEV_PRINCIPAL_ID": str(principal_id),
+                    "BEACON_ENV": "development", "BEACON_DEV_AUTH": "1",
+                    "BEACON_DEV_TENANT_ID": str(tenant_id),
+                    "BEACON_DEV_PRINCIPAL_ID": str(principal_id),
                 })
             api_entry = ("beacon.production:create_app_from_env" if local_login_demo
                          else "beacon.api:create_app")
             processes: list[subprocess.Popen[bytes]] = []
             try:
                 if args.web_smoke:
-                    env.pop("FORTIWATCH_WEB_VARIANT", None)
+                    env.pop("BEACON_WEB_VARIANT", None)
                     env.update({
-                        "UVICORN_SSL_KEYFILE": env["FORTIWATCH_DEMO_TLS_KEY"],
-                        "UVICORN_SSL_CERTFILE": env["FORTIWATCH_DEMO_TLS_CERT"],
+                        "UVICORN_SSL_KEYFILE": env["BEACON_DEMO_TLS_KEY"],
+                        "UVICORN_SSL_CERTFILE": env["BEACON_DEMO_TLS_CERT"],
                     })
                     processes.append(subprocess.Popen([
                         "make", "start", f"WEB_PORT={web_port}",
@@ -669,8 +669,8 @@ def main() -> int:
                     if args.windows_live:
                         for module, worker_env in (
                             ("tools.run_msrc_source_worker", {
-                                "FORTIWATCH_ENABLE_MSRC_WORKER": "1",
-                                "FORTIWATCH_DATABASE_URL": windows_source_url,
+                                "BEACON_ENABLE_MSRC_WORKER": "1",
+                                "BEACON_DATABASE_URL": windows_source_url,
                             }),
                             ("tools.run_prod_worker", env),
                         ):
@@ -745,7 +745,7 @@ def main() -> int:
             return restore_drill(project, port, password)
         if args.live_limit == 0:
             return 0
-        with tempfile.TemporaryDirectory(prefix="fortiwatch-live-") as archive:
+        with tempfile.TemporaryDirectory(prefix="beacon-live-") as archive:
             live = subprocess.run(
                 [str(ROOT / ".venv/bin/python"), "-m", "beacon", "sync-current-db",
                  archive, "--limit", str(args.live_limit)],

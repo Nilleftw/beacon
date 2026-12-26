@@ -33,11 +33,11 @@ def test_feature_permission_matrix_and_revocation(tenant_context):  # noqa: F811
         operator.id,
         tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     member = uuid4()
     name = "role-" + member.hex[:8]
     app_role = db_app.dialect.identifier_preparer.quote(
-        make_url(os.environ["FORTIWATCH_APP_DATABASE_URL"]).username
+        make_url(os.environ["BEACON_APP_DATABASE_URL"]).username
     )
     with owner.begin() as connection:
         connection.exec_driver_sql(

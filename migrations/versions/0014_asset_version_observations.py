@@ -35,7 +35,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE asset_observations ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE asset_observations FORCE ROW LEVEL SECURITY")
-    predicate = "tenant_id = NULLIF(current_setting('fortiwatch.tenant_id', true), '')::uuid"
+    predicate = "tenant_id = NULLIF(current_setting('beacon.tenant_id', true), '')::uuid"
     op.execute("CREATE POLICY asset_observations_tenant_scope ON asset_observations "
                f"USING ({predicate}) WITH CHECK ({predicate})")
     op.execute("CREATE TRIGGER asset_observations_immutable BEFORE UPDATE OR DELETE "

@@ -266,7 +266,7 @@ Selection surfaces were neutralized during rendered review on 2026-11-30:
 selected `#303030`, selected hover `#353535`. These are interface states;
 blue markers and explicit selection styling continue to convey selection.
 
-### Historical FortiWatch pilot: Critical and CISA KEV (superseded by the approved Beacon advisory tags below)
+### Historical pilot: Critical and CISA KEV (superseded by the approved Beacon advisory tags below)
 
 In the pilot advisory views, the Critical diamond and its detail-card accent use Carbon's `support-error`, matching the CISA KEV accent. The Critical label remains neutral and regular weight. The filled red Carbon tag identifies CISA KEV, not severity, and is shared by the desktop table columns and the advisory detail card. This is a presentation change only.
 

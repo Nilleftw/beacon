@@ -82,7 +82,7 @@ for(const width of [1512,390,320]){
  test('system and audit navigation with account at '+width+'px',async({page,baseURL},testInfo)=>{
   await page.setViewportSize({width,height:width===1512?982:844});
   const api=await fixture(page,baseURL);
-  await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('Synthetic long-standing network operations team')));
+  await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('Synthetic long-standing network operations team')));
   await page.goto('/#/assets');
   await expect(page.getByRole('heading',{name:'Inventory',exact:true})).toBeVisible();
   await expect(page.locator('html')).toHaveClass('cds--g100');

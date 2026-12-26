@@ -83,7 +83,7 @@ def test_ise_patch_reassessment_and_lan_catalogue_api(tenant_context, monkeypatc
     # The real release cache/API includes exact LAN model/build records but
     # only family-level ISE release publication. No model-specific ISE fix is
     # fabricated from release notes.
-    monkeypatch.setenv("FW_FORTIOS_SYNC_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", str(tmp_path))
     switch_catalog = tmp_path / "fortiswitch"
     switch_catalog.mkdir()
     publish(switch_catalog, [{
@@ -99,7 +99,7 @@ def test_ise_patch_reassessment_and_lan_catalogue_api(tenant_context, monkeypatc
         "<tr><td>2024-12-01</td><td>General availability of Cisco ISE release 3.3.</td></tr></table>",
         "3.3",
     ))
-    config = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, operator.id)
+    config = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant, operator.id)
     with TestClient(create_app(config)) as client:
         def findings():
             response = client.get("/api/findings", params={"advisory_id": advisory})
@@ -149,6 +149,6 @@ def test_ise_patch_reassessment_and_lan_catalogue_api(tenant_context, monkeypatc
         assert listed[str(observed_switch)]["version"] == "7.4.99"
         assert listed[str(wrong_model)]["model"] == "FS-199F"
 
-    monkeypatch.delenv("FW_FORTIOS_SYNC_DIR")
+    monkeypatch.delenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR")
     with TestClient(create_app(config)) as client:
         assert client.get("/api/product-releases").json()["items"] == []

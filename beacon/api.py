@@ -357,16 +357,16 @@ class ApiSettings:
 
     @classmethod
     def from_env(cls) -> ApiSettings:
-        environment = os.environ.get("FORTIWATCH_ENV", "")
-        dev_auth_enabled = os.environ.get("FORTIWATCH_DEV_AUTH") == "1"
+        environment = os.environ.get("BEACON_ENV", "")
+        dev_auth_enabled = os.environ.get("BEACON_DEV_AUTH") == "1"
         if environment != "development" or not dev_auth_enabled:
             raise RuntimeError("P1 API requires explicit development-only auth")
         return cls(
             environment=environment,
             dev_auth_enabled=dev_auth_enabled,
-            database_url=os.environ.get("FORTIWATCH_DATABASE_URL", ""),
-            tenant_id=UUID(os.environ["FORTIWATCH_DEV_TENANT_ID"]),
-            principal_id=UUID(os.environ["FORTIWATCH_DEV_PRINCIPAL_ID"]),
+            database_url=os.environ.get("BEACON_DATABASE_URL", ""),
+            tenant_id=UUID(os.environ["BEACON_DEV_TENANT_ID"]),
+            principal_id=UUID(os.environ["BEACON_DEV_PRINCIPAL_ID"]),
         )
 
 
@@ -379,11 +379,11 @@ class ProductionApiSettings:
 
     @classmethod
     def from_env(cls) -> ProductionApiSettings:
-        auth = (LocalAuthSettings.from_env() if os.environ.get("FORTIWATCH_AUTH_MODE") == "local"
+        auth = (LocalAuthSettings.from_env() if os.environ.get("BEACON_AUTH_MODE") == "local"
                 else OidcSettings.from_env())
-        return cls(os.environ.get("FORTIWATCH_ENV", ""),
-                   os.environ.get("FORTIWATCH_DATABASE_URL", ""), auth,
-                   os.environ.get("FORTIWATCH_ENABLE_PRODUCTION_API") == "1")
+        return cls(os.environ.get("BEACON_ENV", ""),
+                   os.environ.get("BEACON_DATABASE_URL", ""), auth,
+                   os.environ.get("BEACON_ENABLE_PRODUCTION_API") == "1")
 
 
 def _software_pairs(
@@ -416,7 +416,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if settings.environment != "development" or not settings.dev_auth_enabled:
             raise RuntimeError("development-only API requires explicit development auth")
     elif (settings.environment != "production" or not settings.enabled
-          or os.environ.get("FORTIWATCH_DEV_AUTH") == "1"):
+          or os.environ.get("BEACON_DEV_AUTH") == "1"):
         raise RuntimeError("production API requires authentication and explicit enablement")
     if not settings.database_url.startswith("postgresql+psycopg://"):
         raise RuntimeError("API requires PostgreSQL")
@@ -500,7 +500,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             with engine.begin() as connection:
                 require_identity(connection, settings.oidc, scope[0].tenant_id,
                                  scope[0].principal_id, scope[1])
-        selected = request.headers.get("X-FortiWatch-Tenant", "")
+        selected = request.headers.get("X-Beacon-Tenant", "")
         if selected:
             try:
                 tenant_id = UUID(selected)
@@ -728,8 +728,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if not can_manage_source_sync(principal):
             raise PermissionError("Operator required")
         from beacon.maintenance_status import pending_request
-        value = os.environ.get("FW_MAINTENANCE_STATUS_DIR")
-        directory = os.environ.get("FW_MAINTENANCE_REQUEST_DIR")
+        value = os.environ.get("BEACON_RUNTIME_MAINTENANCE_STATUS_DIR")
+        directory = os.environ.get("BEACON_RUNTIME_MAINTENANCE_REQUEST_DIR")
         result = maintenance_status(Path(value) if value else None)
         try:
             pending = pending_request(Path(directory) if directory else None)
@@ -749,7 +749,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         principal, tenant = request_scope(request, write=True)
         if not can_manage_source_sync(principal):
             raise PermissionError("Operator required")
-        configured = os.environ.get("FW_MAINTENANCE_REQUEST_DIR")
+        configured = os.environ.get("BEACON_RUNTIME_MAINTENANCE_REQUEST_DIR")
         if not configured:
             return JSONResponse(status_code=503, content={"error": {"code": "BACKUP_HOST_UNAVAILABLE"}})
         directory = Path(configured)
@@ -819,7 +819,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     # The action was authorized and durably recorded already.
                     # Record its outcome even if the actor's role was revoked
                     # while the file replacement was in progress.
-                    conn.execute(text("SELECT set_config('fortiwatch.tenant_id', :tenant, true)"),
+                    conn.execute(text("SELECT set_config('beacon.tenant_id', :tenant, true)"),
                                  {"tenant": str(installation_tenant)})
                 record_audit(conn, installation_tenant, principal.id, action, operation)
             if action == "SMTP_SETTINGS_CHANGE_REQUESTED":
@@ -955,7 +955,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/kev/sync")
     def kev_sync_status(request: Request) -> dict[str, object]:
         principal, _ = request_scope(request)
-        directory = os.environ.get("FW_KEV_SYNC_DIR")
+        directory = os.environ.get("BEACON_RUNTIME_KEV_SYNC_DIR")
         return kev_control_status(Path(directory) if directory else None,
                                   manage=bool(directory) and can_manage_source_sync(principal))
 
@@ -966,7 +966,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         from beacon.fortios_sync import configure
 
         require_source_sync_operator(request)
-        directory = os.environ.get("FW_KEV_SYNC_DIR")
+        directory = os.environ.get("BEACON_RUNTIME_KEV_SYNC_DIR")
         if not directory:
             raise HTTPException(status_code=503, detail={"code": "KEV_SYNC_NOT_CONFIGURED"})
         path = Path(directory)
@@ -1079,10 +1079,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             "last_complete_sync": last_complete_sync,
             "fortinet_history": historical_coverage,
             "fortinet_history_enabled": {"1": True, "0": False}.get(
-                os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")
+                os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "")
             ),
             "fortinet_history_years": {"1": 1, "2": 2, "3": 3}.get(
-                os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+                os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
             ),
             "fortinet_scope_review": scope_review,
             "source_health_by_vendor": {
@@ -1093,10 +1093,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     "history": {
                         "mode": "separate",
                         "enabled": {"1": True, "0": False}.get(
-                            os.environ.get("FW_FORTINET_HISTORY_ENABLED", "")
+                            os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "")
                         ),
                         "years": {"1": 1, "2": 2, "3": 3}.get(
-                            os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+                            os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
                         ),
                         "latest": historical_coverage["latest"] if historical_coverage else None,
                     },
@@ -1109,7 +1109,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         "mode": "combined",
                         "enabled": True,
                         "years": {"1": 1, "2": 2, "3": 3}.get(
-                            os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+                            os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
                         ),
                         "latest": cisco_health,
                     },
@@ -1262,7 +1262,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         request: Request, team_scope: str | None = Query(default=None, max_length=120),
     ) -> dict[str, object]:
         principal, _ = request_scope(request)
-        if "workspace_id" in request.query_params or "X-FortiWatch-Tenant" in request.headers:
+        if "workspace_id" in request.query_params or "X-Beacon-Tenant" in request.headers:
             raise PermissionError("aggregate scope cannot select a customer")
         try:
             return advisory_status(engine, principal, team_scope, catalog_indices,
@@ -1742,7 +1742,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def teams(request: Request, all_workspaces: bool = False) -> dict[str, object]:
         principal, tenant_id = request_scope(request)
         if all_workspaces:
-            if "workspace_id" in request.query_params or "X-FortiWatch-Tenant" in request.headers:
+            if "workspace_id" in request.query_params or "X-Beacon-Tenant" in request.headers:
                 raise PermissionError("aggregate scope cannot select a customer")
             return workspace_teams(engine, principal)
         return list_team_scopes(engine, principal, tenant_id)
@@ -2191,7 +2191,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
         principal, tenant_id = request_scope(request)
         explicitly_scoped = "workspace_id" in request.query_params or bool(
-            request.headers.get("X-FortiWatch-Tenant")
+            request.headers.get("X-Beacon-Tenant")
         )
         return evaluation_queue(
             engine, principal, tenant_id if explicitly_scoped else None, history=history
@@ -2227,7 +2227,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     def pilot_import_allowed(principal: TrustedPrincipal) -> bool:
         return (isinstance(settings, ProductionApiSettings) and isinstance(settings.oidc, LocalAuthSettings)
-                and os.environ.get("FORTIWATCH_PILOT_IMPORT_PRINCIPAL_ID") == str(principal.id))
+                and os.environ.get("BEACON_PILOT_IMPORT_PRINCIPAL_ID") == str(principal.id))
 
     @app.get("/api/assets/import/capabilities")
     def csv_import_capabilities(request: Request) -> dict[str, bool]:

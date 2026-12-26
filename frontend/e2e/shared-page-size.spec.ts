@@ -63,9 +63,9 @@ test("shares the page size control across Sites and Audit on desktop and compact
     expect(query?.has("before_id")).toBe(false);
     expect(query?.has("date_from")).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await audit.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/tmp/fortiwatch-pagination-audit-${width}.png`, animations: "disabled" });
+      await page.screenshot({ path: `/tmp/beacon-pagination-audit-${width}.png`, animations: "disabled" });
     }
   }
 });

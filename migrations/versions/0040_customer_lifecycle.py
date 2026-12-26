@@ -24,7 +24,7 @@ def upgrade() -> None:
     op.create_check_constraint("ck_customer_deleted_requires_retired", "tenants",
                                "deleted_at IS NULL OR retired_at IS NOT NULL")
     op.execute("""
-        CREATE FUNCTION fortiwatch_check_active_site_customer() RETURNS trigger
+        CREATE FUNCTION beacon_check_active_site_customer() RETURNS trigger
         LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
         DECLARE closed timestamptz;
         BEGIN
@@ -37,7 +37,7 @@ def upgrade() -> None:
         CREATE TRIGGER check_active_site_customer
         BEFORE INSERT OR UPDATE OF tenant_id, retired_at ON sites
         FOR EACH ROW WHEN (NEW.retired_at IS NULL)
-        EXECUTE FUNCTION fortiwatch_check_active_site_customer();
+        EXECUTE FUNCTION beacon_check_active_site_customer();
     """)
     op.drop_constraint("ck_audit_action", "audit_events", type_="check")
     op.create_check_constraint(
@@ -60,7 +60,7 @@ def downgrade() -> None:
         f"action IN ({_MAIN}, 'CUSTOMER_CREATED', 'CUSTOMER_RENAMED', 'SITE_DECOMMISSIONED', 'SITE_DELETED')",
     )
     op.execute("DROP TRIGGER check_active_site_customer ON sites")
-    op.execute("DROP FUNCTION fortiwatch_check_active_site_customer()")
+    op.execute("DROP FUNCTION beacon_check_active_site_customer()")
     op.drop_constraint("ck_customer_deleted_requires_retired", "tenants", type_="check")
     for field in ("deleted_at", "retired_at", "responsible_team"):
         op.drop_column("tenants", field)

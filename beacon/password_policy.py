@@ -19,7 +19,7 @@ MAX_PASSWORD_LENGTH = 1024
 _BLOCKLIST_PATH = Path(__file__).with_name("password_blocklist.json")
 _BLOCKLIST_SHA256 = "78aec225efe64a413312570d42a447e9b142256cbe96d9f99cbc2e41eaa2235d"
 _BLOCKLIST_COUNT = 6588
-_COMMON_CONTEXT = {"beacon", "fortiwatch", "operator", "administrator", "password", "changeme"}
+_COMMON_CONTEXT = {"beacon", "operator", "administrator", "password", "changeme"}
 _POLICY_ERRORS = {
     "PASSWORD_BLOCKED": "Choose a less common password or a unique passphrase.",
     "PASSWORD_INVALID": "Use 16–1024 characters; a password cannot be blank.",

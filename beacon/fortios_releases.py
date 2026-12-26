@@ -16,7 +16,7 @@ import httpx
 ROOT = "https://docs.fortinet.com"
 INDEX = ROOT + "/product/fortigate"
 CURRENT = Path(os.environ.get(
-    "FW_FORTIOS_CATALOG_PATH",
+    "BEACON_RUNTIME_FORTIOS_CATALOG_PATH",
     str(Path(__file__).resolve().parents[1] / "data" / "fortios-releases.json"),
 ))
 SKU = re.compile(r"(?:FG|FGR|FWF|FFW|FGT)[_-][A-Z0-9]+(?:[_-][A-Z0-9]+)*")

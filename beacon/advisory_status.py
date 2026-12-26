@@ -140,7 +140,7 @@ def _scopes(conn: Connection, engine: Engine, principal: TrustedPrincipal) -> It
         page = msp_workspaces(engine, principal, 100, offset, connection=conn)
         for row in cast(list[dict[str, UUID]], page["items"]):
             tenant = row["id"]
-            conn.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant), True)))
+            conn.execute(select(func.set_config("beacon.tenant_id", str(tenant), True)))
             yield tenant
         if not page["has_more"]:
             return

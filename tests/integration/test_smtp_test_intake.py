@@ -14,9 +14,9 @@ RECIPIENT = "diagnostic@example.test"
 
 
 def test_restricted_intake_rate_and_idempotency():
-    owner_url = os.environ.get("FORTIWATCH_DISPOSABLE_SMTP_OWNER_DATABASE_URL")
-    worker_url = os.environ.get("FORTIWATCH_DISPOSABLE_SMTP_WORKER_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_DISPOSABLE_SMTP_APP_DATABASE_URL")
+    owner_url = os.environ.get("BEACON_DISPOSABLE_SMTP_OWNER_DATABASE_URL")
+    worker_url = os.environ.get("BEACON_DISPOSABLE_SMTP_WORKER_DATABASE_URL")
+    app_url = os.environ.get("BEACON_DISPOSABLE_SMTP_APP_DATABASE_URL")
     if not owner_url or not worker_url or not app_url:
         pytest.skip("disposable PostgreSQL roles not configured")
     owner, worker, app = (create_engine(url) for url in (owner_url, worker_url, app_url))

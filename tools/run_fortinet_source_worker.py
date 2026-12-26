@@ -55,8 +55,8 @@ def main() -> int:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval-seconds", type=_interval, default=1800)
     args = parser.parse_args()
-    if os.environ.get("FORTIWATCH_ENABLE_SOURCE_WORKER") != "1":
-        parser.error("set FORTIWATCH_ENABLE_SOURCE_WORKER=1 to enable source imports")
+    if os.environ.get("BEACON_ENABLE_SOURCE_WORKER") != "1":
+        parser.error("set BEACON_ENABLE_SOURCE_WORKER=1 to enable source imports")
     if not args.archive.is_absolute():
         parser.error("archive must be an absolute path")
     engine = engine_from_env()

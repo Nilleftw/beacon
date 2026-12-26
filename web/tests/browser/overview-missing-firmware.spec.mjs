@@ -11,7 +11,7 @@ const records=[
 
 async function fixture(page,baseURL,{available=true,empty=false}={}){
  const origin=new URL(baseURL).origin;
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  await page.route('**/*',route=>{
   const request=route.request(),u=new URL(request.url());
   if(u.origin!==origin||request.method()!=='GET')return route.abort();

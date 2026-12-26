@@ -11,7 +11,7 @@ const assets=[
 
 for(const width of [1512,1065,390,320])test('model count applies its exact filter in Device Inventory at '+width+'px',async({page},info)=>{
  await page.setViewportSize({width,height:982});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  const methods=[],assetLimits=[];
  await page.route(/\/(?:api|auth)\//,route=>{
   const request=route.request(),url=new URL(request.url());

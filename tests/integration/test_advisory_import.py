@@ -42,7 +42,7 @@ SOURCE_URL = (
 
 @pytest.fixture
 def engine():
-    url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    url = os.environ.get("BEACON_DATABASE_URL")
     if not url:
         pytest.skip("real PostgreSQL integration database not configured")
     instance = create_engine(url)
@@ -377,7 +377,7 @@ def test_current_feed_archive_to_database_is_idempotent(engine, tmp_path):
 def test_current_sync_repeats_and_updates_with_compose_ingest_grants(engine, tmp_path, csaf_version):
     from tools.compose_service import SOURCE_GRANTS, provision_role
 
-    role, password = f"fw_test_ingest_{uuid4().hex}", uuid4().hex
+    role, password = f"beacon_test_ingest_{uuid4().hex}", uuid4().hex
     with engine.begin() as connection:
         provision_role(connection.connection.driver_connection, role, password, SOURCE_GRANTS)
     restricted = create_engine(engine.url.set(username=role, password=password))
@@ -510,17 +510,17 @@ def isolated_migration_engine(monkeypatch):
     from alembic.config import Config
     from sqlalchemy.engine import make_url
 
-    url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    url = os.environ.get("BEACON_DATABASE_URL")
     if not url:
         pytest.skip("real PostgreSQL integration database not configured")
-    name = "fw_advisory_migration_" + uuid4().hex
+    name = "beacon_advisory_migration_" + uuid4().hex
     target_url = make_url(url).set(database=name)
     admin = create_engine(url, isolation_level="AUTOCOMMIT")
     engine = create_engine(target_url)
     try:
         with admin.connect() as connection:
             connection.exec_driver_sql(f'CREATE DATABASE "{name}"')
-        monkeypatch.setenv("FORTIWATCH_DATABASE_URL", target_url.render_as_string(hide_password=False))
+        monkeypatch.setenv("BEACON_DATABASE_URL", target_url.render_as_string(hide_password=False))
         command.upgrade(Config(str(ROOT / "alembic.ini")), "0028_fortinet_history_health")
         yield engine
     finally:
@@ -932,7 +932,7 @@ def test_cisco_health_monitor_separates_scope_and_rejects_stale_or_partial(engin
 
 
 def test_cisco_health_monitor_uses_generic_unavailable_status(monkeypatch, capsys):
-    monkeypatch.delenv("FORTIWATCH_DATABASE_URL", raising=False)
+    monkeypatch.delenv("BEACON_DATABASE_URL", raising=False)
     monkeypatch.setattr(sys, "argv", ["check_cisco", "--scope", "backfill"])
     assert check_cisco_health() == 2
     assert json.loads(capsys.readouterr().out) == {"scope": "backfill", "status": "UNAVAILABLE"}

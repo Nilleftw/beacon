@@ -21,8 +21,8 @@ def main() -> int:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval-seconds", type=int, default=21600)
     args = parser.parse_args()
-    if os.environ.get("FORTIWATCH_ENABLE_KEV_WORKER") != "1":
-        parser.error("set FORTIWATCH_ENABLE_KEV_WORKER=1 to enable KEV imports")
+    if os.environ.get("BEACON_ENABLE_KEV_WORKER") != "1":
+        parser.error("set BEACON_ENABLE_KEV_WORKER=1 to enable KEV imports")
     if not args.archive.is_absolute() or not 300 <= args.interval_seconds <= 86400:
         parser.error("archive must be absolute and interval must be 300–86400 seconds")
     engine = engine_from_env()
@@ -45,13 +45,13 @@ def main() -> int:
         return True
 
     try:
-        directory = os.environ.get("FW_KEV_SYNC_DIR")
+        directory = os.environ.get("BEACON_RUNTIME_KEV_SYNC_DIR")
         if directory and not args.once:
             from tools.run_fortios_catalog import poll
 
-            default = os.environ.get("FW_KEV_SYNC_DEFAULT", "1")
+            default = os.environ.get("BEACON_RUNTIME_KEV_SYNC_DEFAULT", "1")
             if default not in {"0", "1"}:
-                parser.error("FW_KEV_SYNC_DEFAULT must be 0 or 1")
+                parser.error("BEACON_RUNTIME_KEV_SYNC_DEFAULT must be 0 or 1")
 
             def controlled_refresh() -> None:
                 if not try_refresh():

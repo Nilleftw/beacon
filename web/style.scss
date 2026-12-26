@@ -96,32 +96,32 @@ html.cds--white {color-scheme:light;}
  min-inline-size:0;
  padding:0;
 }
-[data-fortiwatch-table="model-catalogue"] td[data-table-column="action"] {padding-inline-start:0;}
-:is([data-fortiwatch-table="model-catalogue"],[data-fortiwatch-table="firmware-catalog"]) td[data-table-column="lifecycle"] {padding-block:s.$spacing-03;}
+[data-beacon-table="model-catalogue"] td[data-table-column="action"] {padding-inline-start:0;}
+:is([data-beacon-table="model-catalogue"],[data-beacon-table="firmware-catalog"]) td[data-table-column="lifecycle"] {padding-block:s.$spacing-03;}
 .model-lifecycle-fact,.model-firmware-fact {grid-column:1 / -1;}
 .app .model-firmware-evidence small {display:inline;margin-block-start:0;}
 .inventory-device-actions {display:flex;flex:none;gap:s.$spacing-03;}
-[data-fortiwatch-table="inventory"] {
- .fw-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
- td[data-table-column="open"],.fw-column-open {
+[data-beacon-table="inventory"] {
+ .beacon-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="open"],.beacon-column-open {
   padding-inline:0;text-align:center;vertical-align:middle;
  }
- .fw-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
+ .beacon-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
  @include b.breakpoint(lg) {
   // The approved matrix combines the earlier Customer and Site widths.
-  &:has(thead th.fw-column-open:nth-child(6):last-child):not(:has(thead .cds--table-column-checkbox)) {
+  &:has(thead th.beacon-column-open:nth-child(6):last-child):not(:has(thead .cds--table-column-checkbox)) {
    table-layout:fixed;
-   .fw-column-host {inline-size:15%;}
-   thead th.fw-column-customer {inline-size:28%;}
-   .fw-column-vendor {inline-size:12%;}
-   .fw-column-model {inline-size:16%;}
-   .fw-column-firmware {inline-size:20%;}
-   .fw-column-open {inline-size:9%;}
+   .beacon-column-host {inline-size:15%;}
+   thead th.beacon-column-customer {inline-size:28%;}
+   .beacon-column-vendor {inline-size:12%;}
+   .beacon-column-model {inline-size:16%;}
+   .beacon-column-firmware {inline-size:20%;}
+   .beacon-column-open {inline-size:9%;}
   }
  }
 }
 @media (width < 42rem) {
- .inventory-tab-panel .cds--data-table-container:has([data-fortiwatch-table="inventory"])
+ .inventory-tab-panel .cds--data-table-container:has([data-beacon-table="inventory"])
  .cds--toolbar-content:not(:has(.cds--toolbar-search-container-active)) .table-search-actions {flex:1 1 auto;}
 }
 
@@ -130,7 +130,7 @@ html.cds--white {color-scheme:light;}
  gap:s.$spacing-03;
  padding-block:s.$spacing-03;
 }
-.inventory-tab-panel .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+.inventory-tab-panel .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
 }
 @media (width < 42rem) {
@@ -170,8 +170,8 @@ html.cds--white {color-scheme:light;}
 .directory-workspace-heading h2 {margin:0;}
 .directory-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
 // The Sites overflow controls belong to the trailing edge below the table filters.
-.cds--data-table:is([data-fortiwatch-table="customer-sites"],[data-fortiwatch-table="megatable-devices"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) {
- th.fw-column-action .cds--table-header-label {text-align:end;}
+.cds--data-table:is([data-beacon-table="customer-sites"],[data-beacon-table="megatable-devices"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) {
+ th.beacon-column-action .cds--table-header-label {text-align:end;}
  td[data-table-column="action"] > .cds--overflow-menu__wrapper {
   display:block;
   inline-size:max-content;
@@ -179,7 +179,7 @@ html.cds--white {color-scheme:light;}
  }
  .directory-record > .cds--overflow-menu__wrapper {justify-self:end;}
 }
-.directory-page .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+.directory-page .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
 }
 // Site inventory has more context columns than the main inventory. At laptop
@@ -187,9 +187,9 @@ html.cds--white {color-scheme:light;}
 // the dense advisory table, so all site actions fit without a second scroll.
 @include b.breakpoint(lg) {
  @include b.breakpoint-down(xlg) {
-  .cds--data-table[data-fortiwatch-table="customer-site-devices"] {
+  .cds--data-table[data-beacon-table="customer-site-devices"] {
    // Leave enough room for common vendor/product words before wrapping.
-   thead th:is(.fw-column-vendor,.fw-column-product,.fw-column-model,.fw-column-lifecycle) {min-inline-size:s.$spacing-10 + s.$spacing-05;}
+   thead th:is(.beacon-column-vendor,.beacon-column-product,.beacon-column-model,.beacon-column-lifecycle) {min-inline-size:s.$spacing-10 + s.$spacing-05;}
    thead th:has(> .cds--table-sort) {
     padding-inline:0;
     > .cds--table-sort {padding-inline:s.$spacing-03 s.$spacing-02;}
@@ -332,12 +332,12 @@ html.cds--white {color-scheme:light;}
 .scenario-table-sticky-columns[data-scroll-context="modal"] {scroll-margin-block-start:0;}
 .scenario-table-sticky-columns[data-page-sticky="true"][data-scroll-context="modal"] thead {inset-block-start:0;}
 
-.fortiwatch-table-loading .cds--data-table.cds--skeleton {table-layout:fixed;inline-size:100%;}
-.fortiwatch-table-loading .cds--data-table.cds--skeleton :is(th,td) span {max-inline-size:100%;}
+.beacon-table-loading .cds--data-table.cds--skeleton {table-layout:fixed;inline-size:100%;}
+.beacon-table-loading .cds--data-table.cds--skeleton :is(th,td) span {max-inline-size:100%;}
 .scenario-table-scroll th { white-space:nowrap; }
 .scenario-table-scroll td { overflow-wrap:normal; }
-.cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > :is(td, th) { white-space:nowrap; }
-.cds--data-table[data-fortiwatch-table="vendor-remediation"]:not(.cds--data-table--xl) {
+.cds--data-table[data-beacon-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > :is(td, th) { white-space:nowrap; }
+.cds--data-table[data-beacon-table="vendor-remediation"]:not(.cds--data-table--xl) {
  :is(thead, tbody) tr:not([data-child-row]) > :is(td, th) { white-space:normal; overflow-wrap:anywhere; }
 }
 .scenario-fields { display:grid; gap:s.$spacing-05; }
@@ -411,8 +411,8 @@ html.cds--white {color-scheme:light;}
 }
 .advisory-completed-total {@include type.type-style('heading-03');color:var(--cds-text-secondary);}
 
-[data-fortiwatch-table="megatable-devices"] {
- .fw-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;overflow-wrap:normal;}
+[data-beacon-table="megatable-devices"] {
+ .beacon-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;overflow-wrap:normal;}
  [data-status-tone="completed"]:is(span,p),
  [data-status-tone="completed"] .cds--list-box__field,
  [data-status-tone="completed"] .cds--list-box__label {
@@ -478,24 +478,24 @@ html.cds--white {color-scheme:light;}
 // Keep the default columns in view on wide screens even when a value has no
 // natural break. Extra columns and intermediate widths can use the table scroller.
 @include b.breakpoint(lg) {
- [data-fortiwatch-table="megatable-devices"]:not(:has(thead th:nth-child(13))) {
+ [data-beacon-table="megatable-devices"]:not(:has(thead th:nth-child(13))) {
   table-layout:fixed;
   @include b.breakpoint-down(xlg) {
-   thead th:is(.fw-column-customer,.fw-column-firmware) > .cds--table-sort,
+   thead th:is(.beacon-column-customer,.beacon-column-firmware) > .cds--table-sort,
    tbody tr > :is([data-table-column="customer"],[data-table-column="firmware"]) {padding-inline-start:s.$spacing-03;}
   }
-  .fw-column-host {inline-size:18%;}
+  .beacon-column-host {inline-size:18%;}
   @include b.breakpoint(xlg) {
-   thead th.fw-column-customer {inline-size:16%;}
+   thead th.beacon-column-customer {inline-size:16%;}
   }
-  &:has(.advisory-device-status-select) .fw-column-decision {
+  &:has(.advisory-device-status-select) .beacon-column-decision {
    inline-size:calc(#{s.$spacing-13} + #{s.$spacing-10});
   }
   tbody tr > [data-table-column="decision"] {padding-inline:s.$spacing-03;}
  }
 }
-.cds--data-table[data-fortiwatch-table="megatable-devices"]:not(.cds--data-table--xl) {
- :is(thead, tbody) tr:not([data-child-row]) > :is(td, th):not(.fw-column-action) {white-space:normal;overflow-wrap:anywhere;}
+.cds--data-table[data-beacon-table="megatable-devices"]:not(.cds--data-table--xl) {
+ :is(thead, tbody) tr:not([data-child-row]) > :is(td, th):not(.beacon-column-action) {white-space:normal;overflow-wrap:anywhere;}
 }
 #advisory-devices-heading { scroll-margin-block-start:s.$spacing-09; }
 .advisory-devices-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:s.$spacing-03;}
@@ -523,13 +523,13 @@ html.cds--white {color-scheme:light;}
 .advisory-title-with-tag > .cds--tag { flex:none; margin:0; white-space:nowrap; }
 .megatable-original-title { @include type.type-style('body-02'); color:var(--cds-text-primary); }
 // Preserve Carbon's XL row height and 16px top alignment when cells contain two lines or a button.
-.cds--data-table--xl[data-fortiwatch-table] tbody > tr:not([data-child-row]) > td:not(.cds--table-expand):not(.cds--table-column-checkbox) {
+.cds--data-table--xl[data-beacon-table] tbody > tr:not([data-child-row]) > td:not(.cds--table-expand):not(.cds--table-column-checkbox) {
  padding-block-end: 0;
 }
 // Preserve Carbon's 16px chevron when the expand cell is narrower than the button padding plus the icon.
-.cds--data-table[data-fortiwatch-table] .cds--table-expand__svg {flex:none;}
+.cds--data-table[data-beacon-table] .cds--table-expand__svg {flex:none;}
 // Carbon Data Table specification: 48px start, 16px top/end, 24px bottom.
-.cds--data-table[data-fortiwatch-table] tbody tr.cds--expandable-row:not(.cds--parent-row) > td {
+.cds--data-table[data-beacon-table] tbody tr.cds--expandable-row:not(.cds--parent-row) > td {
  padding-block: 0;
  padding-inline: s.$spacing-09 s.$spacing-05;
 }
@@ -573,13 +573,13 @@ html.cds--white {color-scheme:light;}
 .scenario-table-scroll:focus-visible {outline:2px solid var(--cds-focus);outline-offset:-2px;}
 #megatable-devices-search { min-inline-size:0; }
 @media (width < 42rem) {
- [data-fortiwatch-table="team-progress"] {
+ [data-beacon-table="team-progress"] {
   min-inline-size:0;
   th[scope="row"] {padding-block:s.$spacing-03;}
  }
 }
 @media (width < 66rem) {
- [data-fortiwatch-table="megatable-devices"] {
+ [data-beacon-table="megatable-devices"] {
   min-inline-size:0;
   th[scope="row"] {padding-block:s.$spacing-03;}
  }
@@ -637,11 +637,11 @@ html.cds--white {color-scheme:light;}
 
 .beacon-logo {display:block;inline-size:auto;block-size:s.$spacing-06;}
 .sign-in-panel .beacon-logo {block-size:s.$spacing-08;max-inline-size:100%;object-fit:contain;object-position:left;}
-.cds--header .fortiwatch-header-name {flex:none;}
+.cds--header .beacon-header-name {flex:none;}
 @include b.breakpoint(lg) {
  // Match the table's outer Carbon grid gutter, accounting for the visible mark
  // beginning inside the original wordmark viewBox.
- .cds--header a.fortiwatch-header-name {padding-inline-start:s.$spacing-06 + s.$spacing-02;}
+ .cds--header a.beacon-header-name {padding-inline-start:s.$spacing-06 + s.$spacing-02;}
 }
 .app .cds--header .cds--header__nav::before {display:none;}
 @media (66rem <= width < 82rem) {
@@ -685,13 +685,13 @@ html.cds--white {color-scheme:light;}
 .team-progress {margin-block-end:s.$spacing-05;overflow-x:auto;}
 .team-progress .hint {margin-block-start:s.$spacing-03;}
 @media (max-width: 480px) {
- .cds--header a.fortiwatch-header-name {padding-inline-end:s.$spacing-03;}
+ .cds--header a.beacon-header-name {padding-inline-end:s.$spacing-03;}
 }
 
 .inventory-row-actions {display:inline-flex;white-space:nowrap;}
 
 @media (width < 66rem) {
- .cds--data-table[data-fortiwatch-table="megatable-advisories"] {
+ .cds--data-table[data-beacon-table="megatable-advisories"] {
   min-inline-size:0;
   .advisory-title-with-tag {flex-wrap:wrap;}
   .megatable-advisory-title {display:block;white-space:normal;}
@@ -712,12 +712,12 @@ html.cds--white {color-scheme:light;}
 }
 @media (width < 42rem) {
  .column-filter-inline-content {min-inline-size:0;white-space:normal;}
- .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) {display:block;block-size:auto;overflow:visible;}
- .cds--table-toolbar:has(> .fortiwatch-batch-actions.cds--batch-actions--active) > .cds--toolbar-content {display:none;}
- .fortiwatch-batch-actions:not(.cds--batch-actions--active) {overflow:hidden;}
- .fortiwatch-batch-actions.cds--batch-actions--active {position:relative;inline-size:100%;display:flex;flex-wrap:wrap;block-size:auto;overflow:visible;}
- .fortiwatch-batch-actions.cds--batch-actions--active .cds--batch-summary {flex:1 1 max-content;min-block-size:s.$spacing-07;white-space:nowrap;}
- .fortiwatch-batch-actions.cds--batch-actions--active .cds--action-list {max-inline-size:100%;block-size:auto;flex-wrap:wrap;}
+ .cds--table-toolbar:has(> .beacon-batch-actions.cds--batch-actions--active) {display:block;block-size:auto;overflow:visible;}
+ .cds--table-toolbar:has(> .beacon-batch-actions.cds--batch-actions--active) > .cds--toolbar-content {display:none;}
+ .beacon-batch-actions:not(.cds--batch-actions--active) {overflow:hidden;}
+ .beacon-batch-actions.cds--batch-actions--active {position:relative;inline-size:100%;display:flex;flex-wrap:wrap;block-size:auto;overflow:visible;}
+ .beacon-batch-actions.cds--batch-actions--active .cds--batch-summary {flex:1 1 max-content;min-block-size:s.$spacing-07;white-space:nowrap;}
+ .beacon-batch-actions.cds--batch-actions--active .cds--action-list {max-inline-size:100%;block-size:auto;flex-wrap:wrap;}
 }
 
 // IBM Carbon disclosures: a separate icon button opens an auto-aligned Carbon Popover.
@@ -774,17 +774,17 @@ html.cds--white {color-scheme:light;}
 .column-filter-summary { padding:s.$spacing-03 s.$spacing-05; }
 
 // Let text yield before the advisory row's primary action needs horizontal scrolling.
-.advisories-table-pane:has([data-fortiwatch-table="megatable-advisories"]) {
+.advisories-table-pane:has([data-beacon-table="megatable-advisories"]) {
  container-type:inline-size;
  container-name:advisories-table;
 }
-[data-fortiwatch-table="priority-advisories"] td[data-table-column="action"] a {
+[data-beacon-table="priority-advisories"] td[data-table-column="action"] a {
   background-color:var(--cds-layer-02);
   color:var(--cds-icon-primary);
   &:hover {background-color:var(--cds-layer-hover-02);}
   &:active {background-color:var(--cds-layer-active-02);}
  }
-[data-fortiwatch-table="megatable-advisories"] {
+[data-beacon-table="megatable-advisories"] {
  .advisory-list-expansion .advisory-preview-heading {
   @include type.type-style('heading-compact-01');
   color:var(--cds-text-primary);
@@ -838,24 +838,24 @@ html.cds--white {color-scheme:light;}
 
   thead th {white-space:normal;}
   thead th:first-child {width:s.$spacing-09;}
-  thead th.fw-column-cve {width:s.$spacing-12 + s.$spacing-07;}
+  thead th.beacon-column-cve {width:s.$spacing-12 + s.$spacing-07;}
   // Give the CVE identifier and adjacent title the same separation as Carbon's standard cell gutter.
-  thead th.fw-column-advisory > .cds--table-sort {padding-inline-start:s.$spacing-05;}
+  thead th.beacon-column-advisory > .cds--table-sort {padding-inline-start:s.$spacing-05;}
   tbody tr:not([data-child-row]) td[data-table-column="advisory"] {padding-inline-start:s.$spacing-05;}
 
-  thead th.fw-column-severity {width:s.$spacing-12 + s.$spacing-05;}
-  thead th.fw-column-kev {width:s.$spacing-12 - s.$spacing-03;}
+  thead th.beacon-column-severity {width:s.$spacing-12 + s.$spacing-05;}
+  thead th.beacon-column-kev {width:s.$spacing-12 - s.$spacing-03;}
   thead th.primary-text-column {inline-size:auto;}
-  thead th.fw-column-vendor {width:s.$spacing-11 + s.$spacing-03;}
-  thead th.fw-column-product {width:s.$spacing-11;}
-  thead th.fw-column-remainingCount {width:s.$spacing-12 + s.$spacing-03;}
-  thead th.fw-column-completedCount {width:s.$spacing-12 + s.$spacing-04;}
-  thead th.fw-column-published {width:s.$spacing-12 + s.$spacing-03;}
+  thead th.beacon-column-vendor {width:s.$spacing-11 + s.$spacing-03;}
+  thead th.beacon-column-product {width:s.$spacing-11;}
+  thead th.beacon-column-remainingCount {width:s.$spacing-12 + s.$spacing-03;}
+  thead th.beacon-column-completedCount {width:s.$spacing-12 + s.$spacing-04;}
+  thead th.beacon-column-published {width:s.$spacing-12 + s.$spacing-03;}
   thead th:last-child {width:s.$spacing-09;}
   @container advisories-table (width >= 82rem) {
    thead th:last-child {width:s.$spacing-10;}
-   thead th.fw-column-severity {width:s.$spacing-12 + s.$spacing-08;}
-   thead th.fw-column-product {width:s.$spacing-12 + s.$spacing-09;}
+   thead th.beacon-column-severity {width:s.$spacing-12 + s.$spacing-08;}
+   thead th.beacon-column-product {width:s.$spacing-12 + s.$spacing-09;}
   }
   tbody td:not(:first-child) {overflow-wrap:anywhere;white-space:normal;}
   td[data-table-column="remainingCount"] .advisory-count-secondary {
@@ -963,10 +963,10 @@ html.cds--white {color-scheme:light;}
  .vulnerability-overview-summary dl {grid-template-columns:repeat(4,minmax(0,1fr));}
 }
 // Use identical alignment for the open-advisory action in the list and the overview.
-.cds--data-table:is([data-fortiwatch-table="megatable-advisories"],[data-fortiwatch-table="priority-advisories"]) {
+.cds--data-table:is([data-beacon-table="megatable-advisories"],[data-beacon-table="priority-advisories"]) {
  thead th:last-child,td:is([data-table-column="open"],[data-table-column="action"]) {text-align:center;vertical-align:middle;}
 }
-.cds--data-table[data-fortiwatch-table="priority-advisories"] {
+.cds--data-table[data-beacon-table="priority-advisories"] {
  min-inline-size:0;
  table-layout:fixed;
  tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
@@ -975,12 +975,12 @@ html.cds--white {color-scheme:light;}
  thead th {white-space:normal;}
  th:last-child,td:last-child {width:s.$spacing-11;}
  @include b.breakpoint(lg) {
-  .fw-column-cve {width:12%;}
-  .fw-column-severity {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
-  .fw-column-kev {width:max(7%, #{s.$spacing-12});}
-  .fw-column-vendor {width:8%;}
-  .fw-column-product {width:12%;}
-  .fw-column-work,.fw-column-completed {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
+  .beacon-column-cve {width:12%;}
+  .beacon-column-severity {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
+  .beacon-column-kev {width:max(7%, #{s.$spacing-12});}
+  .beacon-column-vendor {width:8%;}
+  .beacon-column-product {width:12%;}
+  .beacon-column-work,.beacon-column-completed {width:max(9%, #{s.$spacing-12 + s.$spacing-04});}
  }
 }
 @media (width < 42rem) {
@@ -1234,7 +1234,7 @@ html.cds--white {color-scheme:light;}
  margin-block-end:s.$spacing-05;
 }
 .system-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
-[data-fortiwatch-table="audit-history"] .system-record .record-facts > :last-child {grid-column:1 / -1;}
+[data-beacon-table="audit-history"] .system-record .record-facts > :last-child {grid-column:1 / -1;}
 .audit-time-filters {margin-block-end:s.$spacing-05;}
 .audit-time-filters .cds--radio-button-group {flex-wrap:wrap;row-gap:s.$spacing-03;}
 .audit-dates {
@@ -1245,13 +1245,13 @@ html.cds--white {color-scheme:light;}
  margin-block-end:s.$spacing-04;
 }
 .audit-dates .cds--btn {align-self:end;}
-.system-page .cds--data-table[data-fortiwatch-table]:not(.cds--data-table--xl) {
+.system-page .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
 }
 
 // Keep a long identifier from setting the widths of all audit rows.
 @include b.breakpoint(lg) {
- .cds--data-table[data-fortiwatch-table="audit-history"] {table-layout:fixed;}
+ .cds--data-table[data-beacon-table="audit-history"] {table-layout:fixed;}
 }
 
 // Sign in uses Stitch's 440px responsive content cap; the form uses Carbon tokens.
@@ -1290,12 +1290,12 @@ html.cds--white {color-scheme:light;}
 .import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
 .import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
 .account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
-.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"],[data-fortiwatch-table="advisory-recipients"]):not(.cds--data-table--xl) {
+.cds--data-table:is([data-beacon-table="directory-csv-rows"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="notification-contacts"],[data-beacon-table="advisory-recipients"]):not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > td[data-table-column="state"] {overflow-wrap:normal;}
  tbody tr:not([data-child-row]) > :is(td,th) {white-space:normal;overflow-wrap:anywhere;}
 }
-:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) {
- th.fw-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;}
+:is([data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) {
+ th.beacon-column-action {inline-size:calc(#{s.$spacing-09} + #{s.$spacing-06});white-space:nowrap;}
  // Both account tables have the same six-column desktop structure.
  &:has(thead th:nth-child(6)) {
   table-layout:fixed;
@@ -1303,7 +1303,7 @@ html.cds--white {color-scheme:light;}
  }
 }
 
-:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"],[data-fortiwatch-table="advisory-recipients"]) {
+:is([data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="notification-contacts"],[data-beacon-table="advisory-recipients"]) {
  .managed-account-compact {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -1441,13 +1441,13 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
   grid-template-areas:'summary work' '. progress';
   grid-template-columns:minmax(0,3fr) minmax(0,2fr);
  }
- .advisory-workspace-devices [data-fortiwatch-table="megatable-devices"] {
+ .advisory-workspace-devices [data-beacon-table="megatable-devices"] {
   min-inline-size:75rem;
-  thead tr > th:not(.fw-column-action) {
+  thead tr > th:not(.beacon-column-action) {
    &, .cds--table-header-label, .cds--table-sort__flex {overflow-wrap:normal;word-break:normal;}
   }
-  .fw-column-assessment {inline-size:s.$spacing-13;}
-  .fw-column-assessment .cds--table-header-label {white-space:nowrap;}
+  .beacon-column-assessment {inline-size:s.$spacing-13;}
+  .beacon-column-assessment .cds--table-header-label {white-space:nowrap;}
  }
 }
 
@@ -1517,11 +1517,11 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
  .advisory-reporting-control {grid-area:reporting;justify-self:end;}
 }
 
-:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"]) [data-table-column="comment"],
+:is([data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) [data-table-column="comment"],
 .managed-account-compact .account-comment {white-space:normal;overflow-wrap:anywhere;}
 
 // The Open column has one Carbon ghost link and a shared centered heading.
-.cds--data-table[data-fortiwatch-table] :is(th,td).fw-open-column {
+.cds--data-table[data-beacon-table] :is(th,td).beacon-open-column {
  padding-inline:0;text-align:center;vertical-align:middle;
  .cds--table-header-label {display:block;text-align:center;padding-inline:0;}
 }
@@ -1581,7 +1581,7 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 // Notification history follows the wrapped table-cell pattern used by My work.
 // A long hostname must not force its page or controls wider than the viewport.
 .notification-history-page > * {min-inline-size:0;}
-[data-fortiwatch-table="notification-history"] :is(td,th) {
+[data-beacon-table="notification-history"] :is(td,th) {
  white-space:normal;
  overflow-wrap:anywhere;
 }

@@ -31,14 +31,14 @@ def test_catalog_sync_honors_operator_and_csrf(tenant_context, tmp_path: Path, m
         ORIGIN, "synthetic-fortios-sync-session-key", "operator-sync",
         hash_password(PASSWORD), operator.id, tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
         ))
-    monkeypatch.setenv("FW_FORTIOS_SYNC_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", str(tmp_path))
     with edit(tmp_path) as state:
         state["heartbeat"] = time.time()
 

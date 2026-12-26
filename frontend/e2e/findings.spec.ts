@@ -250,7 +250,7 @@ test("keeps Site identity separate from workspace-scoped management actions", as
       await page.getByRole("button", { name: `Switch to ${theme} mode`, exact: true }).click();
     }
     await expect(panel.getByRole("heading")).toHaveCSS("font-weight", "400");
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await page.mouse.move(10, 70);
       await page.screenshot({ path: testInfo.outputPath(`sites-open-1440-${theme}.png`), animations: "disabled" });
     }
@@ -265,7 +265,7 @@ test("keeps Site identity separate from workspace-scoped management actions", as
     expect(input!.width).toBeGreaterThan(form!.width - 36);
     expect(input!.width).toBeGreaterThan(200);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1" && width === 320) {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1" && width === 320) {
       await panel.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("sites-open-320-dark.png"), animations: "disabled" });
     }
@@ -427,7 +427,7 @@ test("opens the Cisco summary and official source beneath an IOS XE advisory", a
   await expect(software).toContainText("Cisco / IOS XE");
   await expect(software).not.toContainText("ios_xe");
   await expect(software.locator(".software-release")).toHaveText("17.9.1x1");
-  await page.locator(".overview-table").screenshot({ path: "/tmp/fortiwatch-ios-xe-overview.png" });
+  await page.locator(".overview-table").screenshot({ path: "/tmp/beacon-ios-xe-overview.png" });
 });
 
 test("opens source details and CMDB devices beneath an advisory", async ({ page }) => {
@@ -462,7 +462,7 @@ test("opens source details and CMDB devices beneath an advisory", async ({ page 
     .getByLabel("Vendor CVSS severity HIGH")).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Show detailed findings" })).toHaveCount(0);
-  await page.screenshot({ path: "/tmp/fortiwatch-overview-desktop.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-overview-desktop.png", fullPage: true });
   const advisoryRow = page.locator(".overview-table > table > tbody > tr").first();
   await page.getByRole("button", { name: /View advisory/ }).click();
   const expandedRow = advisoryRow.locator("xpath=following-sibling::tr[1]");
@@ -504,7 +504,7 @@ test("opens source details and CMDB devices beneath an advisory", async ({ page 
   await expect(identity).toHaveAttribute("aria-expanded", "true");
   await expect(expandedRow.getByRole("columnheader", { name: "Details", exact: true })).toHaveCount(0);
   await expect(expandedRow.locator("article.finding")).toHaveCount(1);
-  await page.screenshot({ path: "/tmp/fortiwatch-inline-finding-desktop.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-inline-finding-desktop.png", fullPage: true });
   await expect(page.getByRole("heading", { name: "Findings", exact: true })).toBeVisible();
   await expect(expandedRow.getByRole("article")).toContainText("Details for manager.example");
   await expect(expandedRow.getByRole("article")).toContainText("CVE-2026-126232");
@@ -534,7 +534,7 @@ test("opens source details and CMDB devices beneath an advisory", async ({ page 
   await expect(article.locator(".finding-assessment")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
-  await page.screenshot({ path: "/tmp/fortiwatch-open-device-mobile.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-open-device-mobile.png", fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await identity.click();
   await expect(identity).toHaveAttribute("aria-expanded", "false");
@@ -542,7 +542,7 @@ test("opens source details and CMDB devices beneath an advisory", async ({ page 
   await expect(page.getByRole("heading", { name: "Findings", exact: true })).toBeVisible();
   expect(await expandedRow.getByRole("row", { name: /manager.example/ }).locator("td").first()
     .evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(250);
-  await page.screenshot({ path: "/tmp/fortiwatch-inline-devices-mobile.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-inline-devices-mobile.png", fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole("button", { name: /Hide advisory/ }).click();
   await expect(page.locator(".overview-expanded-row")).toHaveCount(0);
@@ -1048,7 +1048,7 @@ test("keeps advisory hierarchy and impact columns readable across themes and vie
           await expect(cards.first()).toContainText("Needs action");
           await expect(cards.first().locator(".metric-selection-mark")).toBeHidden();
         }
-        await page.screenshot({ path: `/tmp/fortiwatch-refinement-${mode}-${scope}-${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/beacon-refinement-${mode}-${scope}-${width}.png`, fullPage: true });
       }
     }
   }
@@ -1378,7 +1378,7 @@ test("lists imported Cisco advisories and filters the catalog by exact source pr
   await row.getByRole("button").click();
   await expect(page.getByText("Synthetic Cisco summary.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open official Cisco CSAF export" })).toHaveAttribute("href", source);
-  await page.locator(".advisory-date-table").screenshot({ path: "/tmp/fortiwatch-ios-xe-catalog.png" });
+  await page.locator(".advisory-date-table").screenshot({ path: "/tmp/beacon-ios-xe-catalog.png" });
   await chooseDropdown(page.getByRole("combobox", { name: "Scope", exact: true }), "affected");
   await expect(page.getByRole("row", { name: /Synthetic IOS XE advisory/ })).toHaveCount(0);
 });
@@ -1735,7 +1735,7 @@ test("aligns Site, Team and Customer selectors and separates asset lifecycle fro
     expect(versionBox!.y).toBeCloseTo(teamBox!.y, 0);
     expect(lifecycleBox!.y).toBeGreaterThan(teamBox!.y + teamBox!.height);
     await expect(lifecycle.getByRole("button", { name: "Retire asset" })).toBeVisible();
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await page.mouse.move(10, 70);
       await page.screenshot({ path: testInfo.outputPath(`assets-open-1440-${theme}.png`), animations: "disabled" });
     }
@@ -1755,7 +1755,7 @@ test("aligns Site, Team and Customer selectors and separates asset lifecycle fro
     await expect(page.getByRole("listbox", { name: "Site", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Search sites", exact: true })).toBeFocused();
     await expect(page.getByRole("radio")).toHaveCount(0);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await page.screenshot({ path: testInfo.outputPath(`assets-site-open-${width}.png`), animations: "disabled" });
     }
     await page.keyboard.press("Escape");
@@ -1857,7 +1857,7 @@ test("shows evidence and keeps unknown distinct from affected", async ({ page })
   await expect(page.getByText("The matched RADIUS vulnerability may allow server impersonation.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open the official Fortinet advisory" }).first())
     .toHaveAttribute("href", "https://fortiguard.fortinet.com/psirt/FG-IR-26-247");
-  await page.screenshot({ path: "/tmp/fortiwatch-p1-desktop.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-p1-desktop.png", fullPage: true });
   await page.getByText("Source diagnostics").first().click();
   await expect(page.getByText("Improper access control")).toBeVisible();
   await expect(page.getByText("/vulnerabilities/2/product_status/known_affected/0")).toBeVisible();
@@ -1956,7 +1956,7 @@ test("filters and switches to scoped asset list by keyboard", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
   await expect(page.getByRole("row", { name: /manager\.example/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /manager\.example/ })).toContainText("Synthetic Site");
-  await page.screenshot({ path: "/tmp/fortiwatch-assets-desktop.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-assets-desktop.png", fullPage: true });
   await expect(page.getByRole("columnheader", { name: "Software Filter by vendor and product", exact: true })).toBeVisible();
 });
 
@@ -2139,7 +2139,7 @@ test("shows an asset assessment and opens only its findings on a phone", async (
   await expect(page.getByText("1 affected", { exact: true })).toBeVisible();
   await expect(page.getByText("2 not yet assessed", { exact: true })).toBeVisible();
   await page.getByRole("region", { name: "Assets", exact: true })
-    .screenshot({ path: "/tmp/fortiwatch-asset-assessment-progress.png" });
+    .screenshot({ path: "/tmp/beacon-asset-assessment-progress.png" });
   await page.getByRole("button", { name: "View findings" }).click();
   await expect(page.getByText("Showing advisories for")).toContainText("manager.example");
   await expect(page.getByRole("article")).toHaveCount(1);
@@ -2163,7 +2163,7 @@ test("mobile findings fit the viewport", async ({ page }) => {
   await expect(page.getByRole("article")).toHaveCount(1);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: "/tmp/fortiwatch-p1-mobile.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-p1-mobile.png", fullPage: true });
 });
 
 test("records an analyst decision with the current evidence identity", async ({ page }) => {
@@ -2199,7 +2199,7 @@ test("records an analyst decision with the current evidence identity", async ({ 
   await expect(page.locator(".workflow-history li .workflow-ticket")).toHaveText("Ticket: 1234567");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
-  await page.screenshot({ path: "/tmp/fortiwatch-decision-mobile.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-decision-mobile.png", fullPage: true });
 });
 
 test("accepts risk through a Stockholm calendar date without a time picker", async ({ page }) => {
@@ -2396,7 +2396,7 @@ test("previews and commits a synthetic CSV through the asset view", async ({ pag
   await page.getByRole("button", { name: "Preview CSV" }).click();
   await expect(page.getByText("1 row; 1 valid.")).toBeVisible();
   await expect(page.getByText(/Row 2: Move the software family/)).toBeVisible();
-  await page.locator(".import-preview").screenshot({ path: "/tmp/fortiwatch-import-warning.png" });
+  await page.locator(".import-preview").screenshot({ path: "/tmp/beacon-import-warning.png" });
   await page.getByRole("button", { name: "Commit import" }).click();
   await expect(page.getByText("1 assets imported.", { exact: false })).toBeVisible();
   expect(receivedHash).toBe("a".repeat(64));
@@ -2546,7 +2546,7 @@ test("shows customer notification delivery status", async ({ page }) => {
 
   await expect(page.getByText("Pending")).toBeVisible();
   await expect(page.getByText("Vendor guidance changed")).toBeVisible();
-  await page.screenshot({ path: "/tmp/fortiwatch-guidance-notification.png", fullPage: true });
+  await page.screenshot({ path: "/tmp/beacon-guidance-notification.png", fullPage: true });
 });
 
 test("displays vendor dates and keeps date sorts selectable across advisory scopes", async ({ page }) => {
@@ -2991,14 +2991,14 @@ test("shows current-feed status in one navigation step, above notification deliv
   await expect(cisco).toBeInViewport();
   expect((await delivery.boundingBox())!.y).toBeGreaterThan((await cisco.boundingBox())!.y);
   await expect(page.getByText("Coverage details", { exact: true })).toBeVisible();
-  await page.screenshot({ path: "/tmp/fortiwatch-system-status-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-system-status-desktop.png" });
   await page.getByRole("button", { name: "Switch to dark mode", exact: true }).click();
-  await page.screenshot({ path: "/tmp/fortiwatch-system-status-desktop-dark.png" });
+  await page.screenshot({ path: "/tmp/beacon-system-status-desktop-dark.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(cisco).toBeVisible();
   await expect(delivery).toBeVisible();
-  await page.screenshot({ path: "/tmp/fortiwatch-system-status-mobile.png" });
+  await page.screenshot({ path: "/tmp/beacon-system-status-mobile.png" });
 });
 
 test("shows missing timestamps without inferring safe coverage from a feed status", async ({ page }) => {
@@ -3062,7 +3062,7 @@ test("Sites opens the affected devices or open findings directly with workspace 
   const open = page.getByRole("link", { name: "View open findings for Remote Site in Synthetic Customer B" });
   await expect(affected).toBeVisible();
   await expect(open).toBeVisible();
-  await page.screenshot({ path: "/tmp/fortiwatch-sites-drilldown-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-sites-drilldown-desktop.png" });
   overviewRequests.length = 0;
   await affected.click();
   await expect(page.getByRole("button", { name: "By asset", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -3074,7 +3074,7 @@ test("Sites opens the affected devices or open findings directly with workspace 
   expect(affectedRequest.searchParams.get("include_unresolved")).toBe("false");
   expect(affectedRequest.searchParams.has("decision")).toBe(false);
   await expect(page.getByRole("combobox", { name: "Site for findings and asset impact" })).toHaveAttribute("data-value", siteB);
-  await page.screenshot({ path: "/tmp/fortiwatch-sites-affected-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-sites-affected-desktop.png" });
 
   await goSites();
   overviewRequests.length = 0;
@@ -3083,7 +3083,7 @@ test("Sites opens the affected devices or open findings directly with workspace 
   await expect(page.getByRole("button", { name: "By advisory", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: /Needs action/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Open affected findings", { exact: true })).toBeVisible();
-  await page.screenshot({ path: "/tmp/fortiwatch-sites-open-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-sites-open-desktop.png" });
   const openRequest = overviewRequests[0];
   expect(scoped(openRequest)).toBe(true);
   expect(openRequest.searchParams.get("decision")).toBe("OPEN");
@@ -3102,7 +3102,7 @@ test("Sites opens the affected devices or open findings directly with workspace 
   const zero = page.getByRole("link", { name: "View open findings for Empty Site in Synthetic Customer B" });
   await expect(zero).toBeVisible();
   expect((await zero.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  await page.screenshot({ path: "/tmp/fortiwatch-sites-drilldown-mobile.png" });
+  await page.screenshot({ path: "/tmp/beacon-sites-drilldown-mobile.png" });
   await zero.click();
   await expect(page.getByText("No open affected findings in this scope. This is not a safety clearance.")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Site for findings and asset impact" })).toHaveAttribute("data-value", siteA);
@@ -3141,15 +3141,15 @@ test("explains affected and unknown findings without opening technical evidence"
     await expect(details.getByText("Rule pointers", { exact: true })).toBeHidden();
   }
   await affected.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/tmp/fortiwatch-finding-assessment-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-finding-assessment-desktop.png" });
   await page.getByRole("button", { name: "Switch to dark mode", exact: true }).click();
   await affected.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/tmp/fortiwatch-finding-assessment-desktop-dark.png" });
+  await page.screenshot({ path: "/tmp/beacon-finding-assessment-desktop-dark.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(exposure(affected)).toBeVisible();
   await affected.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/tmp/fortiwatch-finding-assessment-mobile.png" });
+  await page.screenshot({ path: "/tmp/beacon-finding-assessment-mobile.png" });
 });
 
 test("Back and Forward restore site, inventory search, and the same asset's findings", async ({ page }) => {
@@ -3186,7 +3186,7 @@ test("Back and Forward restore site, inventory search, and the same asset's find
   expect(url.searchParams.get("asset")).toBe("asset-a");
   expect(url.searchParams.has("site")).toBe(false);
   expect(page.url()).not.toContain("manager.example");
-  await page.screenshot({ path: "/tmp/fortiwatch-back-to-assets-desktop.png" });
+  await page.screenshot({ path: "/tmp/beacon-back-to-assets-desktop.png" });
 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Assets", exact: true })).toBeVisible();
@@ -3287,8 +3287,8 @@ test("keeps laptop operational tables comparable across themes", async ({ page }
       await expect(cell).toHaveCSS("line-height", "20px");
       expect(await table.evaluate((e) => e.parentElement!.scrollWidth)).toBeLessThanOrEqual(
         await table.evaluate((e) => e.parentElement!.clientWidth + 1));
-      if ((process.env.BEACON_UX_SCREENSHOTS ?? process.env.FORTIWATCH_UX_SCREENSHOTS))
-        await page.screenshot({path: `/tmp/fortiwatch-ux2-${view}-${theme}.png`});
+      if ((process.env.BEACON_UX_SCREENSHOTS))
+        await page.screenshot({path: `/tmp/beacon-ux2-${view}-${theme}.png`});
     }
   }
   await navToFindings();
@@ -3965,7 +3965,7 @@ test("uses a Stockholm calendar week and lets the operator view all Audit dates"
       const box = await dates.boundingBox();
       return !!box && box.x >= 0 && box.x + box.width <= width + 0.5;
     }).toBe(true);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await page.screenshot({ path: testInfo.outputPath(`audit-dates-${width}-dark.png`), animations: "disabled" });
     }
     await page.keyboard.press("Escape");
@@ -4263,8 +4263,8 @@ test.describe("affected devices on touch screens", () => {
       await expect(device).toHaveAttribute("aria-expanded", "false");
       const closed = (await row.boundingBox())!;
       await expectNeutralDeviceSurface(row);
-      if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
-        await row.screenshot({ path: `/tmp/fortiwatch-device-surface-touch-closed-${width}.png` });
+      if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
+        await row.screenshot({ path: `/tmp/beacon-device-surface-touch-closed-${width}.png` });
       }
       await device.tap();
       await expect(device).toHaveAttribute("aria-expanded", "true");
@@ -4281,9 +4281,9 @@ test.describe("affected devices on touch screens", () => {
       await expect(panel.getByText("7.4: Upgrade to 7.4.12 or above", { exact: true })).toBeVisible();
       await expectNeutralDeviceSurface(row, panel);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+      if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
         await page.evaluate(() => scrollTo(0, 0));
-        await page.screenshot({ path: `/tmp/fortiwatch-device-surface-touch-open-${width}.png`, fullPage: true });
+        await page.screenshot({ path: `/tmp/beacon-device-surface-touch-open-${width}.png`, fullPage: true });
       }
       await device.tap();
       await expect(device).toHaveAttribute("aria-expanded", "false");
@@ -4304,8 +4304,8 @@ test("approved work queue matches the PDF structure and opens an exact action", 
   await expect(table.getByText("12 devices", { exact: true })).toBeVisible();
   await expect(table.getByText("3 Sites", { exact: true })).toBeVisible();
   await expect(table.getByText("5 verified fixed", { exact: true })).toBeVisible();
-  if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
-    await page.screenshot({ path: "/tmp/fortiwatch-approved-queue-fixture.png" });
+  if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
+    await page.screenshot({ path: "/tmp/beacon-approved-queue-fixture.png" });
   }
   const actionButton = table.getByRole("button", { name: /FortiOS upgrade/ });
   await expect(actionButton.locator(".row-navigation")).toBeVisible();
@@ -4340,8 +4340,8 @@ test("approved work queue matches the PDF structure and opens an exact action", 
         expect(Math.abs((await paragraph.boundingBox())!.x - inset)).toBeLessThan(1);
       }
     }
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
-      await page.screenshot({ path: `/tmp/fortiwatch-details-fixture-${width}.png`, fullPage: true });
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
+      await page.screenshot({ path: `/tmp/beacon-details-fixture-${width}.png`, fullPage: true });
     }
   }
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -4391,8 +4391,8 @@ test("approved work queue matches the PDF structure and opens an exact action", 
       return range.getBoundingClientRect().width;
     });
     expect((await workflowTag.boundingBox())!.width - inkWidth).toBeLessThanOrEqual(16);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
-      await expandedDetail.screenshot({ path: `/tmp/fortiwatch-device-expanded-${width}.png` });
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
+      await expandedDetail.screenshot({ path: `/tmp/beacon-device-expanded-${width}.png` });
     }
   }
   await guidance.press("Enter");
@@ -4418,8 +4418,8 @@ test("approved work queue matches the PDF structure and opens an exact action", 
     }
     const reason = form.getByRole("textbox", { name: "Comment / reason (required)" });
     expect((await reason.boundingBox())!.width).toBeGreaterThan(200);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
-      await expandedDetail.screenshot({ path: `/tmp/fortiwatch-device-evidence-and-decision-${width}.png` });
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
+      await expandedDetail.screenshot({ path: `/tmp/beacon-device-evidence-and-decision-${width}.png` });
     }
   }
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -4479,8 +4479,8 @@ test("advisory catalog keeps severity, scope counts and long product names reada
         && labelEnd <= end + 1 && end <= cell.getBoundingClientRect().right + 1;
     }), `Severity fits at ${width}px`).toBe(true);
     await expect(table.getByText("+1 more versions")).toBeVisible();
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1" && [1440, 390, 320].includes(width)) {
-      await page.screenshot({ path: `/tmp/fortiwatch-catalog-fixture-${width}.png`, fullPage: true });
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1" && [1440, 390, 320].includes(width)) {
+      await page.screenshot({ path: `/tmp/beacon-catalog-fixture-${width}.png`, fullPage: true });
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -4542,7 +4542,7 @@ test("asset assignment searches workspace choices and requires explicit entry of
     const visibleMenu = await page.getByRole("listbox", { name: "Customer", exact: true }).boundingBox();
     expect(visibleMenu!.x).toBeGreaterThanOrEqual(0);
     expect(visibleMenu!.x + visibleMenu!.width).toBeLessThanOrEqual(width);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await page.screenshot({ path: testInfo.outputPath(`asset-assignment-${width}-dark.png`), animations: "disabled" });
     }
     await search.press("Escape");

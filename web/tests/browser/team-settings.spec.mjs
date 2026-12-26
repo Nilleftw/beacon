@@ -179,7 +179,7 @@ for(const width of [1512,390,320]){
  test('Operator can delete an unused team but not one in use at '+width+'px',async({page},testInfo)=>{
   await page.setViewportSize({width,height:width===1512?982:844});
   const api=await fixture(page,{initial:[exists,longName],used:[exists]});
-  await page.addInitScript(name=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify(name)),longName);
+  await page.addInitScript(name=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify(name)),longName);
   await page.goto('/#/settings/teams');
   await expect(page.locator('html')).toHaveClass('cds--g100');
   const picker=page.getByRole('banner').getByRole('combobox',{name:/^Team(?:$|:)/});
@@ -216,7 +216,7 @@ for(const width of [1512,390,320]){
   await expect(unused).toHaveCount(0);
   if(width===1512)await expect(picker).toContainText('All teams');
   else await expect(picker).toHaveAccessibleName('Team: All teams');
-  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('fortiwatch-workspace-team-v2'))).toBe('null');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('beacon-workspace-team-v2'))).toBe('null');
   await picker.press('Enter');
   await expect(page.getByRole('option',{name:longName,exact:true})).toHaveCount(0);
   await expect(page.getByRole('option',{name:exists,exact:true})).toBeVisible();
@@ -268,7 +268,7 @@ test('unknown assignment counts do not offer deletion',async({page})=>{
 for(const width of [1512,390,320])test('Rename assigned team without losing ownership at '+width,async({page},info)=>{
  await page.setViewportSize({width,height:width===1512?950:844});
  const api=await fixture(page,{initial:[exists,longName],counts:{[exists]:{...emptyCounts,customers:3,devices:8}}});
- await page.addInitScript(name=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify(name)),exists);
+ await page.addInitScript(name=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify(name)),exists);
  await page.goto('/#/settings/teams');
  const row=name=>page.getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
  const rename=action(row(exists),'Edit team');
@@ -292,7 +292,7 @@ for(const width of [1512,390,320])test('Rename assigned team without losing owne
  await expect(row('Renamed network operations')).toContainText('8 active devices');
  await expect(action(row('Renamed network operations'),'Delete team')).toBeDisabled();
  await expect(row(exists)).toHaveCount(0);
- await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fortiwatch-workspace-team-v2')))).toBe('Renamed network operations');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('beacon-workspace-team-v2')))).toBe('Renamed network operations');
  expect(api.renames).toEqual([{name:exists,new_name:longName},{name:exists,new_name:'Renamed network operations'}]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('renamed-team.png'),animations:'disabled'});

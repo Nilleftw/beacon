@@ -3,15 +3,15 @@ services:
   db:
     image: docker.io/library/postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
     environment:
-      POSTGRES_DB: fortiwatch_source
-      POSTGRES_USER: fortiwatch_source
-      POSTGRES_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${FORTIWATCH_SOURCE_DB_PASSWORD:?Created locally by the source runner}}
+      POSTGRES_DB: beacon_source
+      POSTGRES_USER: beacon_source
+      POSTGRES_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:?Created locally by the source runner}
     ports:
-      - "127.0.0.1:${BEACON_SOURCE_DB_PORT:-${FORTIWATCH_SOURCE_DB_PORT:-55433}}:5432"
+      - "127.0.0.1:${BEACON_SOURCE_DB_PORT:-55433}:5432"
     volumes:
       - source_db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fortiwatch_source -d fortiwatch_source"]
+      test: ["CMD-SHELL", "pg_isready -U beacon_source -d beacon_source"]
       interval: 2s
       timeout: 2s
       retries: 20

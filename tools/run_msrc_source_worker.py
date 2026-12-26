@@ -45,7 +45,7 @@ def step(engine: Engine, *, auto: bool = True) -> bool:
 
 
 if __name__ == "__main__":
-    if os.environ.get("FORTIWATCH_ENABLE_MSRC_WORKER") != "1":
+    if os.environ.get("BEACON_ENABLE_MSRC_WORKER") != "1":
         raise SystemExit("MSRC worker is disabled")
     database = engine_from_env()
     while True:

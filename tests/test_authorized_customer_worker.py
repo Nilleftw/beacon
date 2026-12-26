@@ -6,16 +6,16 @@ from tools import run_prod_worker as worker
 
 def test_pilot_opt_in_does_not_change_default_scope(monkeypatch):
     for key, value in {
-        "FORTIWATCH_ENV": "production",
-        "FORTIWATCH_ENABLE_PRODUCTION_WORKER": "1",
-        "FORTIWATCH_DATABASE_URL": "postgresql+psycopg://synthetic",
-        "FORTIWATCH_WORKER_TENANT_ID": str(uuid4()),
-        "FORTIWATCH_WORKER_PRINCIPAL_ID": str(uuid4()),
+        "BEACON_ENV": "production",
+        "BEACON_ENABLE_PRODUCTION_WORKER": "1",
+        "BEACON_DATABASE_URL": "postgresql+psycopg://synthetic",
+        "BEACON_WORKER_TENANT_ID": str(uuid4()),
+        "BEACON_WORKER_PRINCIPAL_ID": str(uuid4()),
     }.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.delenv("FORTIWATCH_WORKER_ALL_AUTHORIZED_CUSTOMERS", raising=False)
+    monkeypatch.delenv("BEACON_WORKER_ALL_AUTHORIZED_CUSTOMERS", raising=False)
     assert not worker.WorkerSettings.from_env().all_authorized_customers
-    monkeypatch.setenv("FORTIWATCH_WORKER_ALL_AUTHORIZED_CUSTOMERS", "1")
+    monkeypatch.setenv("BEACON_WORKER_ALL_AUTHORIZED_CUSTOMERS", "1")
     assert worker.WorkerSettings.from_env().all_authorized_customers
 
 

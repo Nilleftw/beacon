@@ -153,7 +153,7 @@ def _ready(engine: Engine, origin: str) -> bool:
 def managed_recovery_ready(engine: Engine, origin: str | None) -> bool:
     if origin is None:
         return False
-    if os.environ.get("FW_LOCAL_RECOVERY_ENABLED") == "auto":
+    if os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED") == "auto":
         try:
             if load_gui_smtp_settings(os.environ) is None:
                 return False
@@ -206,7 +206,7 @@ def register_recovery_http(
         # Auto recovery uses the same Operator-managed relay as Settings → SMTP.
         # Disabled or unusable relay configuration must suppress recovery immediately,
         # even while a previous worker readiness signal is still fresh.
-        if os.environ.get("FW_LOCAL_RECOVERY_ENABLED") == "auto":
+        if os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED") == "auto":
             try:
                 if load_gui_smtp_settings(os.environ) is None:
                     return False, False

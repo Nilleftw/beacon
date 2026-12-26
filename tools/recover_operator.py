@@ -55,10 +55,12 @@ def main() -> None:
         password = getpass.getpass("New Operator password (16 or more characters): ")
         if password != getpass.getpass("Confirm password: "):
             sys.exit("Passwords differ.")
-        engine = create_engine(db_url(OWNER, values["FW_OWNER_DB_PASSWORD"]), hide_parameters=True)
+        engine = create_engine(
+            db_url(OWNER, values["BEACON_RUNTIME_OWNER_DB_PASSWORD"]), hide_parameters=True
+        )
         with engine.begin() as conn:
-            replace_disabled(conn, values["FW_OPERATOR_ID"], values["FW_TENANT_ID"],
-                             values["FW_OPERATOR_HASH"], password)
+            replace_disabled(conn, values["BEACON_RUNTIME_OPERATOR_ID"], values["BEACON_RUNTIME_TENANT_ID"],
+                             values["BEACON_RUNTIME_OPERATOR_HASH"], password)
     except Exception:
         sys.exit("Recovery failed. Check the disabled account, installation and password policy.")
     print("Operator password replaced. Sign in with the new password.")

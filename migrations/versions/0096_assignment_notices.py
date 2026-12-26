@@ -33,7 +33,7 @@ CREATE FUNCTION public.known_entra_assignment_targets(p_directory uuid,p_activat
 RETURNS TABLE(person uuid,display_name text,account_handle text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
-  PERFORM set_config('fortiwatch.entra_profile_tenant_id',p_directory::text,true);
+  PERFORM set_config('beacon.entra_profile_tenant_id',p_directory::text,true);
   RETURN QUERY SELECT p.principal_id,p.display_name::text,p.account_handle::text
     FROM public.entra_assignment_profiles p JOIN public.entra_advisory_accounts a
     ON a.directory=p.entra_tenant_id AND a.object_id=p.principal_id
@@ -88,7 +88,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_tem
 DECLARE e public.finding_assignment_events%ROWTYPE;
 DECLARE stamp timestamptz;
 BEGIN
-  IF p_tenant IS DISTINCT FROM nullif(current_setting('fortiwatch.tenant_id',true),'')::uuid THEN
+  IF p_tenant IS DISTINCT FROM nullif(current_setting('beacon.tenant_id',true),'')::uuid THEN
     RAISE EXCEPTION 'Invalid assignment scope';
   END IF;
   SELECT * INTO STRICT e FROM public.finding_assignment_events WHERE tenant_id=p_tenant AND id=p_event;

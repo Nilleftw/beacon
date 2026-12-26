@@ -51,7 +51,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE notification_outbox ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE notification_outbox FORCE ROW LEVEL SECURITY")
-    predicate = "tenant_id = NULLIF(current_setting('fortiwatch.tenant_id', true), '')::uuid"
+    predicate = "tenant_id = NULLIF(current_setting('beacon.tenant_id', true), '')::uuid"
     op.execute("CREATE POLICY notification_outbox_tenant_scope ON notification_outbox "
                f"USING ({predicate}) WITH CHECK ({predicate})")
 

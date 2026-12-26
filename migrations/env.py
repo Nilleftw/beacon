@@ -14,9 +14,9 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
-    url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    url = os.environ.get("BEACON_DATABASE_URL")
     if not url or not url.startswith("postgresql+psycopg://"):
-        raise RuntimeError("FORTIWATCH_DATABASE_URL must use postgresql+psycopg")
+        raise RuntimeError("BEACON_DATABASE_URL must use postgresql+psycopg")
     return url
 
 

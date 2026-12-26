@@ -244,9 +244,9 @@ def source_fix(
 
 
 def cache_dir() -> Path:
-    if directory := os.getenv("FW_CISCO_CHECKER_CACHE"):
+    if directory := os.getenv("BEACON_RUNTIME_CISCO_CHECKER_CACHE"):
         return Path(directory)
-    return Path.home() / ".local/state/fortiwatch/cisco-fixes"
+    return Path.home() / ".local/state/beacon/cisco-fixes"
 
 
 def cached(scope: Scope) -> tuple[str | None, bool]:

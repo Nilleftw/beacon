@@ -13,8 +13,8 @@ RUN pnpm --dir web build
 FROM docker.io/library/python:3.12-slim-trixie
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
  && rm -rf /var/lib/apt/lists/* \
- && install -d -o 10001 -g 10001 -m 0700 /run/fortiwatch/backup \
- && touch /run/fortiwatch/backup/.volume
+ && install -d -o 10001 -g 10001 -m 0700 /run/beacon/backup \
+ && touch /run/beacon/backup/.volume
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/app/.venv/bin:$PATH
 COPY pyproject.toml uv.lock ./
@@ -22,30 +22,28 @@ RUN pip install --no-cache-dir uv==0.13.10 \
  && uv sync --locked --no-dev --no-install-project --no-cache \
  && groupadd --system --gid 10001 beacon \
  && useradd --system --uid 10001 --gid 10001 --no-create-home beacon \
- && install -d -o 10001 -g 10001 -m 0700 /run/fortiwatch/tls /var/lib/fortiwatch/tls /var/lib/fortiwatch/sources \
- && install -d -o 10001 -g 10001 -m 0700 /var/lib/fortiwatch/fortios /var/lib/fortiwatch/fortios-sync /var/lib/fortiwatch/kev-sync /var/lib/fortiwatch/checker /var/lib/fortiwatch/plan \
- && install -d -o 10001 -g 10001 -m 0700 /var/lib/fortiwatch/lifecycle-fortinet /var/lib/fortiwatch/lifecycle-cisco \
- && install -d -o 10001 -g 10001 -m 0700 /var/lib/fortiwatch/checker-control /var/lib/fortiwatch/checker-credentials /var/lib/fortiwatch/smtp-settings /var/lib/fortiwatch/smtp-heartbeat /var/lib/fortiwatch/entra-settings /var/lib/fortiwatch/maintenance /var/lib/fortiwatch/maintenance-requests \
- && touch /var/lib/fortiwatch/checker/.volume /var/lib/fortiwatch/plan/.volume /var/lib/fortiwatch/checker-control/.volume /var/lib/fortiwatch/checker-credentials/.volume /var/lib/fortiwatch/smtp-heartbeat/.volume /var/lib/fortiwatch/smtp-settings/.volume /var/lib/fortiwatch/entra-settings/.volume /var/lib/fortiwatch/maintenance/.volume /var/lib/fortiwatch/maintenance-requests/.volume \
- && install -d -m 0755 /app/fortiwatch-secrets \
- && touch /app/fortiwatch-secrets/entra-client \
- && touch /var/lib/fortiwatch/tls/.volume /run/fortiwatch/tls/.volume /var/lib/fortiwatch/sources/.volume /var/lib/fortiwatch/fortios/.volume \
-          /var/lib/fortiwatch/fortios-sync/.volume /var/lib/fortiwatch/kev-sync/.volume \
-          /var/lib/fortiwatch/lifecycle-fortinet/.volume /var/lib/fortiwatch/lifecycle-cisco/.volume
+ && install -d -o 10001 -g 10001 -m 0700 /run/beacon/tls /var/lib/beacon/tls /var/lib/beacon/sources \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/fortios /var/lib/beacon/fortios-sync /var/lib/beacon/kev-sync /var/lib/beacon/checker /var/lib/beacon/plan \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/lifecycle-fortinet /var/lib/beacon/lifecycle-cisco \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/checker-control /var/lib/beacon/checker-credentials /var/lib/beacon/smtp-settings /var/lib/beacon/smtp-heartbeat /var/lib/beacon/entra-settings /var/lib/beacon/maintenance /var/lib/beacon/maintenance-requests \
+ && touch /var/lib/beacon/checker/.volume /var/lib/beacon/plan/.volume /var/lib/beacon/checker-control/.volume /var/lib/beacon/checker-credentials/.volume /var/lib/beacon/smtp-heartbeat/.volume /var/lib/beacon/smtp-settings/.volume /var/lib/beacon/entra-settings/.volume /var/lib/beacon/maintenance/.volume /var/lib/beacon/maintenance-requests/.volume \
+ && install -d -m 0755 /app/beacon-secrets \
+ && touch /app/beacon-secrets/entra-client \
+ && touch /var/lib/beacon/tls/.volume /run/beacon/tls/.volume /var/lib/beacon/sources/.volume /var/lib/beacon/fortios/.volume \
+          /var/lib/beacon/fortios-sync/.volume /var/lib/beacon/kev-sync/.volume \
+          /var/lib/beacon/lifecycle-fortinet/.volume /var/lib/beacon/lifecycle-cisco/.volume
 # Keep optional runtime volume preparation independent of locked dependency installation.
-RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/fortiwatch/entra-graph-settings \
- && touch /var/lib/fortiwatch/entra-graph-settings/.volume
+RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/entra-graph-settings \
+ && touch /var/lib/beacon/entra-graph-settings/.volume
 COPY LICENSE NOTICE ./
 COPY alembic.ini ./
 COPY beacon/ ./beacon/
-# Compatibility for pre-v0.1.2 Compose inline imports; new code uses beacon.
-RUN ln -s beacon /app/fortiwatch
 COPY migrations/ ./migrations/
 COPY tools/ ./tools/
-ARG FW_BUILD_REVISION
+ARG BEACON_RUNTIME_BUILD_REVISION
 ARG BEACON_BUILD_REVISION
-RUN FW_BUILD_REVISION="${BEACON_BUILD_REVISION:-$FW_BUILD_REVISION}"; if [ -n "$FW_BUILD_REVISION" ]; then \
-      printf '%s\n' "$FW_BUILD_REVISION" | grep -Ex '[0-9a-f]{40}' > /app/beacon/_build_revision; \
+RUN BEACON_RUNTIME_BUILD_REVISION="${BEACON_BUILD_REVISION:-$BEACON_RUNTIME_BUILD_REVISION}"; if [ -n "$BEACON_RUNTIME_BUILD_REVISION" ]; then \
+      printf '%s\n' "$BEACON_RUNTIME_BUILD_REVISION" | grep -Ex '[0-9a-f]{40}' > /app/beacon/_build_revision; \
     fi
 COPY --from=build-web /app/web/dist/ ./web/dist/
 RUN chmod -R a+rX /app/beacon /app/migrations /app/tools /app/web /app/alembic.ini /app/pyproject.toml

@@ -3,7 +3,7 @@ import {api} from './live-api.mjs';
 // Bind events to the session that mounted this view. A later sign-in in
 // another tab must never lend its CSRF token to this page's old events.
 export function watchLocalActivity(invalidate,{entra=false,role=null}={}){
- const token=()=>document.cookie.split('; ').find(x=>x.startsWith('__Host-fortiwatch-csrf='))?.split('=')[1];
+ const token=()=>document.cookie.split('; ').find(x=>x.startsWith('__Host-beacon-csrf='))?.split('=')[1];
  const initial=token();
  if(!initial)return;
  const controller=new AbortController(),{signal}=controller;
@@ -31,7 +31,7 @@ export function watchLocalActivity(invalidate,{entra=false,role=null}={}){
    const result=await api(entra?'/auth/entra/activity':'/auth/local/activity',{method:'POST',json:{},signal,
     headers:{'X-CSRF-Token':decodeURIComponent(initial)}});
    if(entra&&result?.role_changed){
-    try{localStorage.setItem('fortiwatch-session-change',crypto.randomUUID());}catch{}
+    try{localStorage.setItem('beacon-session-change',crypto.randomUUID());}catch{}
     expired();
    }
   }catch(error){

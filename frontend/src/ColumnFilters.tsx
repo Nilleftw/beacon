@@ -109,7 +109,7 @@ export default function ColumnFilters({ label, fields, compact = false, compactL
     }
     close();
   }
-  return <span className={compact ? "column-filter-compact fw-carbon-filter-theme" : "column-filter-slot fw-carbon-filter-theme"}>
+  return <span className={compact ? "column-filter-compact beacon-carbon-filter-theme" : "column-filter-slot beacon-carbon-filter-theme"}>
     <Button ref={button} kind="ghost" size="sm" type="button" className="column-filter-trigger" data-filter-active={active}
       aria-label={name} aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? id + "-panel" : undefined}
       aria-describedby={active ? id + "-active" : undefined} onClick={() => {
@@ -122,7 +122,7 @@ export default function ColumnFilters({ label, fields, compact = false, compactL
     {active && <span id={id + "-active"} className="visually-hidden">{count} filter values active</span>}
     {createPortal(<SidePanel id={id + "-panel"} title={name} size="md" placement="right"
       {...{ role: "dialog", "aria-modal": true }} includeOverlay condensedActions animateTitle={false} launcherButtonRef={button}
-      className="fw-carbon-filter-panel fw-carbon-filter-theme" open={open} onRequestClose={close}
+      className="beacon-carbon-filter-panel beacon-carbon-filter-theme" open={open} onRequestClose={close}
       actions={[
         { label: "Reset", "aria-label": "Reset filters", kind: "secondary", onClick: () => apply(true) },
         { label: "Apply filters", kind: "primary", onClick: () => apply(false) },

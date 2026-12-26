@@ -17,8 +17,8 @@ from beacon.auth_claims import EntraIdentity, beacon_app_role
 from beacon.db import AuthSession
 from beacon.entra_refresh_crypto import RefreshBinding, RefreshMaterial, seal_refresh
 
-COOKIE_NAME = "__Host-fortiwatch"
-CSRF_COOKIE_NAME = "__Host-fortiwatch-csrf"
+COOKIE_NAME = "__Host-beacon"
+CSRF_COOKIE_NAME = "__Host-beacon-csrf"
 SESSION_MINUTES = 30
 ENTRA_ROLE_MAX = timedelta(minutes=30)
 ENTRA_RENEW_BEFORE = timedelta(minutes=10)
@@ -318,7 +318,7 @@ def revoke_session(engine: Engine, key: str, cookie: str) -> None:
             from beacon.audit import record_audit
 
             connection.execute(select(func.set_config(
-                "fortiwatch.tenant_id", str(row.selected_customer_tenant_id), True,
+                "beacon.tenant_id", str(row.selected_customer_tenant_id), True,
             )))
             record_audit(connection, row.selected_customer_tenant_id, row.principal_id,
                          "LOGOUT_SUCCEEDED", row.principal_id)

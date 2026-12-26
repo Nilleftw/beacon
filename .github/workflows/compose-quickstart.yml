@@ -49,7 +49,7 @@ jobs:
           docker compose config --quiet
           docker compose pull db
           docker compose run --rm --no-deps initialize > "$RUNNER_TEMP/empty.log" 2>&1
-          docker compose run --rm --no-deps initialize python -c 'import json; from pathlib import Path; p=Path("/bootstrap/installation.json"); assert p.stat().st_mode & 0o777 == 0o600 and "FW_INITIAL_KEY" in json.loads(p.read_text())'
+          docker compose run --rm --no-deps initialize python -c 'import json; from pathlib import Path; p=Path("/bootstrap/installation.json"); assert p.stat().st_mode & 0o777 == 0o600 and "BEACON_RUNTIME_INITIAL_KEY" in json.loads(p.read_text())'
           docker compose down -v
           if BEACON_BIND_ADDRESS=0.0.0.0 BEACON_INITIAL_OPERATOR_PASSWORD=synthetic-ci-only-password docker compose run --rm --no-deps initialize > "$RUNNER_TEMP/bind.log" 2>&1; then
             echo "Setup accepted a wildcard bind address"; exit 1
@@ -59,12 +59,12 @@ jobs:
           echo "::add-mask::$PASSWORD"
           printf "BEACON_INITIAL_OPERATOR_PASSWORD='%s'\n" "$PASSWORD" > .env
           docker compose up -d --wait --wait-timeout 90
-          docker compose exec -T web cat /run/fortiwatch/tls/server.crt > "$RUNNER_TEMP/test.crt"
-          docker compose exec -T web python -c 'import json; d=json.load(open("/run/fortiwatch/config/service.json")); assert set(d) == {"FW_APP_DB_PASSWORD","FW_TENANT_ID","FW_OPERATOR_ID","FW_OPERATOR_HASH","FW_SESSION_KEY","FW_CHANGE_KEY","FW_BOOTSTRAP_DATABASE_CREDENTIAL"}'
-          docker compose exec -T evaluator python -c 'import json; d=json.load(open("/run/fortiwatch/config/service.json")); assert set(d) == {"FW_APP_DB_PASSWORD","FW_TENANT_ID","FW_EVALUATOR_ID"}'
-          docker compose exec -T recovery-cleanup python -c 'import json; d=json.load(open("/run/fortiwatch/recovery-config/service.json")); assert set(d) == {"FW_RECOVERY_CLEANUP_DB_PASSWORD"}'
-          docker compose run --rm --no-deps --entrypoint python recovery-mail -c 'import json; d=json.load(open("/run/fortiwatch/recovery-config/service.json")); assert set(d) == {"FW_RECOVERY_MAIL_DB_PASSWORD"}'
-          docker compose run --rm --no-deps --entrypoint python smtp -c 'import json; d=json.load(open("/run/fortiwatch/smtp-config/service.json")); assert set(d) == {"FW_SMTP_DB_PASSWORD"}'
+          docker compose exec -T web cat /run/beacon/tls/server.crt > "$RUNNER_TEMP/test.crt"
+          docker compose exec -T web python -c 'import json; d=json.load(open("/run/beacon/config/service.json")); assert set(d) == {"BEACON_RUNTIME_APP_DB_PASSWORD","BEACON_RUNTIME_TENANT_ID","BEACON_RUNTIME_OPERATOR_ID","BEACON_RUNTIME_OPERATOR_HASH","BEACON_RUNTIME_SESSION_KEY","BEACON_RUNTIME_CHANGE_KEY","BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL"}'
+          docker compose exec -T evaluator python -c 'import json; d=json.load(open("/run/beacon/config/service.json")); assert set(d) == {"BEACON_RUNTIME_APP_DB_PASSWORD","BEACON_RUNTIME_TENANT_ID","BEACON_RUNTIME_EVALUATOR_ID"}'
+          docker compose exec -T recovery-cleanup python -c 'import json; d=json.load(open("/run/beacon/recovery-config/service.json")); assert set(d) == {"BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD"}'
+          docker compose run --rm --no-deps --entrypoint python recovery-mail -c 'import json; d=json.load(open("/run/beacon/recovery-config/service.json")); assert set(d) == {"BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD"}'
+          docker compose run --rm --no-deps --entrypoint python smtp -c 'import json; d=json.load(open("/run/beacon/smtp-config/service.json")); assert set(d) == {"BEACON_RUNTIME_SMTP_DB_PASSWORD"}'
           test -z "$(docker compose port db 5432 2>/dev/null || true)"
           test_login() {
             local code
@@ -72,12 +72,12 @@ jobs:
             test "$code" = 204
           }
           test_login
-          before=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          before=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/beacon/config/service.json","rb").read()).hexdigest())')
           docker compose down
           : > .env
           docker compose up -d --wait --wait-timeout 90
           test_login
-          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/beacon/config/service.json","rb").read()).hexdigest())')
           test "$before" = "$after"
           echo "Two-file installation, TLS, Operator login, private DB port and persisted credentials verified."
 
@@ -86,7 +86,7 @@ jobs:
           docker compose down -v
           cp ../../tests/fixtures/legacy-compose/compose.yaml previous-compose.yaml
           cp ../../tests/fixtures/legacy-compose/compose.offline.yaml previous-offline.yaml
-          export COMPOSE_PROJECT_NAME=fortiwatch-quickstart
+          export COMPOSE_PROJECT_NAME=beacon-quickstart
           use_local_image previous-compose.yaml
           # Modern configure yields mail secrets; remove only those from the
           # prior initializer's generated master record to model old installs.
@@ -96,18 +96,18 @@ jobs:
           source = path.read_text()
           pin = "                put(master, json.dumps(values), 0o600)"
           assert source.count(pin) == 1
-          drop = '                for obsolete in ("FW_SMTP_DB_PASSWORD", "FW_RECOVERY_MAIL_DB_PASSWORD", "FW_RECOVERY_CLEANUP_DB_PASSWORD"):\n                    values.pop(obsolete, None)'
+          drop = '                for obsolete in ("BEACON_RUNTIME_SMTP_DB_PASSWORD", "BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD", "BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD"):\n                    values.pop(obsolete, None)'
           path.write_text(source.replace(pin, drop + "\n" + pin))
           PYTHON
-          printf "FW_INITIAL_OPERATOR_PASSWORD='%s'\n" "$PASSWORD" > .env
+          printf "BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD='%s'\n" "$PASSWORD" > .env
           docker compose -f previous-compose.yaml -f previous-offline.yaml up -d --wait --wait-timeout 90
-          docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web cat /run/fortiwatch/tls/server.crt > "$RUNNER_TEMP/test.crt"
+          docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web cat /run/beacon/tls/server.crt > "$RUNNER_TEMP/test.crt"
           test_login
-          before=$(docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          before=$(docker compose -f previous-compose.yaml -f previous-offline.yaml exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/beacon/config/service.json","rb").read()).hexdigest())')
           : > .env
           docker compose up -d --wait --wait-timeout 90
           test_login
-          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/fortiwatch/config/service.json","rb").read()).hexdigest())')
+          after=$(docker compose exec -T web python -c 'import hashlib; print(hashlib.sha256(open("/run/beacon/config/service.json","rb").read()).hexdigest())')
           test "$before" = "$after"
           revision=$(git rev-parse HEAD)
           docker compose exec -T web python -c 'from beacon.build_info import running_revision; import sys; assert running_revision() == sys.argv[1]' "$revision"

@@ -46,8 +46,8 @@ from beacon.sessions import (
 )
 
 SETTINGS_PATH = "/api/settings/entra"
-FLOW_COOKIE = "__Host-fortiwatch-entra-flow"
-ACTIVATION_COOKIE = "__Host-fortiwatch-entra-activation"
+FLOW_COOKIE = "__Host-beacon-entra-flow"
+ACTIVATION_COOKIE = "__Host-beacon-entra-activation"
 
 
 def redirect_origin(local: LocalAuthSettings) -> str | None:
@@ -220,7 +220,7 @@ def install_managed_routes(app: FastAPI, engine: Engine, local: LocalAuthSetting
                 "draft": state["draft"], "active_config": state["active"], "advisory_sync": sync_status}
 
     graph_path = SETTINGS_PATH + "/advisory-sync"
-    graph_dir = os.environ.get("FW_ENTRA_GRAPH_SETTINGS_DIR")
+    graph_dir = os.environ.get("BEACON_RUNTIME_ENTRA_GRAPH_SETTINGS_DIR")
     graph = EntraStore(Path(graph_dir) if graph_dir else None,
                        installation_managed=os.environ.get("BEACON_ENTRA_SYNC_AVAILABLE") != "1")
 

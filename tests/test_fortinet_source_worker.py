@@ -46,10 +46,10 @@ def test_worker_is_opt_in_and_reports_source_error_without_detail(monkeypatch, c
 
     engine = FakeEngine()
     monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), "--once"])
-    monkeypatch.delenv("FORTIWATCH_ENABLE_SOURCE_WORKER", raising=False)
+    monkeypatch.delenv("BEACON_ENABLE_SOURCE_WORKER", raising=False)
     with pytest.raises(SystemExit):
         worker.main()
-    monkeypatch.setenv("FORTIWATCH_ENABLE_SOURCE_WORKER", "1")
+    monkeypatch.setenv("BEACON_ENABLE_SOURCE_WORKER", "1")
     monkeypatch.setattr(worker, "engine_from_env", lambda: engine)
 
     def failed_sync(_engine, _archive, *, newest_first):

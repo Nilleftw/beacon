@@ -14,24 +14,24 @@
 @use '@carbon/react/scss/components/tooltip';
 @use '@carbon/ibm-products/scss/components/SidePanel';
 
-.fw-carbon-kev-theme {
+.beacon-carbon-kev-theme {
   @include theme.theme(themes.$white);
   display: inline-flex;
   vertical-align: middle;
 }
-:root[data-theme='dark'] .fw-carbon-kev-theme {
+:root[data-theme='dark'] .beacon-carbon-kev-theme {
   @include theme.theme(themes.$g100);
 }
-.fw-carbon-kev-theme .cds--tag { margin: 0; white-space: nowrap; }
+.beacon-carbon-kev-theme .cds--tag { margin: 0; white-space: nowrap; }
 
-.fw-carbon-filter-theme {
+.beacon-carbon-filter-theme {
   @include theme.theme(themes.$white);
 }
-:root[data-theme='dark'] .fw-carbon-filter-theme {
+:root[data-theme='dark'] .beacon-carbon-filter-theme {
   @include theme.theme(themes.$g100);
 }
 // Map Carbon component roles to Beacon's existing palette, locally only.
-:root:is([data-theme], :not([data-theme])) .fw-carbon-filter-theme {
+:root:is([data-theme], :not([data-theme])) .beacon-carbon-filter-theme {
   --cds-background: var(--surface);
   --cds-layer: var(--surface);
   --cds-layer-01: var(--surface);
@@ -60,12 +60,12 @@
   --cds-text-on-color-disabled: var(--text-secondary);
   --cds-link-primary: var(--text);
 }
-.fw-carbon-filter-panel .cds--btn--secondary { color: var(--text); }
-.fw-carbon-filter-panel .column-filter-fields {
+.beacon-carbon-filter-panel .cds--btn--secondary { color: var(--text); }
+.beacon-carbon-filter-panel .column-filter-fields {
   display: grid;
   gap: var(--space-16);
   min-inline-size: 0;
 }
-.fw-carbon-filter-panel .cds--form-item { min-inline-size: 0; }
-.fw-carbon-filter-panel .cds--checkbox-label-text { overflow-wrap: anywhere; }
-.fw-carbon-filter-panel .column-filter-options { margin-block-start: var(--space-08); }
+.beacon-carbon-filter-panel .cds--form-item { min-inline-size: 0; }
+.beacon-carbon-filter-panel .cds--checkbox-label-text { overflow-wrap: anywhere; }
+.beacon-carbon-filter-panel .column-filter-options { margin-block-start: var(--space-08); }

@@ -557,7 +557,7 @@ const {chromium,expect}=require('@playwright/test');
  compact.setDefaultTimeout(5000);
  compact.on('pageerror',err=>errors.push(err.message));
  await compact.goto(process.env.REVIEW_URL||'http://127.0.0.1:4173/');
- const compactNav=compact.locator('#fortiwatch-navigation');
+ const compactNav=compact.locator('#beacon-navigation');
  const menu=compact.getByRole('button',{name:'Open navigation',exact:true});
  const activeMenu=compact.getByRole('button',{name:'Close navigation',exact:true});
  const breadcrumbs=compact.getByRole('navigation',{name:'Breadcrumb',exact:true});
@@ -571,7 +571,7 @@ const {chromium,expect}=require('@playwright/test');
 
  await menu.press('Enter');
  await expect(activeMenu).toHaveAttribute('aria-expanded','true');
- await expect(activeMenu).toHaveAttribute('aria-controls','fortiwatch-navigation');
+ await expect(activeMenu).toHaveAttribute('aria-controls','beacon-navigation');
  await activeMenu.press('Tab');
  expect(await compactNav.evaluate(nav=>nav.contains(document.activeElement))).toBe(true);
  await compact.keyboard.press('Escape');

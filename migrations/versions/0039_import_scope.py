@@ -8,7 +8,7 @@ down_revision = "0038_customer_import_identity"
 branch_labels = None
 depends_on = None
 
-PRINCIPAL = "NULLIF(current_setting('fortiwatch.directory_principal_id', true), '')::uuid"
+PRINCIPAL = "NULLIF(current_setting('beacon.directory_principal_id', true), '')::uuid"
 
 
 def upgrade() -> None:

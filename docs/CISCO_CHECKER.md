@@ -90,7 +90,7 @@ finding only. A change to Fixed requires independent assessment evidence.
    same command to rotate the credential. Never put these values in Git, a
    database, a frontend build, command arguments, or log output.
 3. Put the existing restricted evaluation worker settings in the service
-   user's `~/.config/fortiwatch/worker.env` with mode 0600. The checker uses
+   user's `~/.config/beacon/worker.env` with mode 0600. The checker uses
    the same restricted PostgreSQL role and evaluation principal; it does not
    need administrator credentials. The file supplies `BEACON_ENV=production`,
    `BEACON_ENABLE_PRODUCTION_WORKER=1`, `BEACON_DATABASE_URL`,

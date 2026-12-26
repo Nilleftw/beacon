@@ -15,7 +15,7 @@ FIXTURES = ROOT / "tests/fixtures"
 
 def envelope():
     return {
-        "schema": "fortiwatch.manual-evidence.v1", "advisory_id": "FG-IR-99-001",
+        "schema": "beacon.manual-evidence.v1", "advisory_id": "FG-IR-99-001",
         "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-99-001",
         "observed_at": "2026-11-25T00:00:00Z", "provenance": "synthetic",
         "evidence": {"rows": [["FortiOS 7.4", "7.4.0 through 7.4.9", "Upgrade to 7.4.10 or above"]],

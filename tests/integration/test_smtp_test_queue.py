@@ -18,8 +18,8 @@ _ADDRESS = "recipient@example.test"
 
 @pytest.fixture
 def queue():
-    worker_url = os.environ.get("FORTIWATCH_DISPOSABLE_SMTP_WORKER_DATABASE_URL")
-    owner_url = os.environ.get("FORTIWATCH_DISPOSABLE_SMTP_OWNER_DATABASE_URL")
+    worker_url = os.environ.get("BEACON_DISPOSABLE_SMTP_WORKER_DATABASE_URL")
+    owner_url = os.environ.get("BEACON_DISPOSABLE_SMTP_OWNER_DATABASE_URL")
     if not worker_url or not owner_url:
         pytest.skip("disposable SMTP PostgreSQL and restricted worker role not configured")
     owner = create_engine(owner_url)

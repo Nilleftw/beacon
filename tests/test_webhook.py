@@ -50,10 +50,10 @@ def test_webhook_signs_exact_bounded_payload_and_rejects_other_tenant():
             ), destination)
     assert len(requests) == 1
     request = requests[0]
-    assert request.headers["X-FortiWatch-Event-ID"] == str(event.event_id)
+    assert request.headers["X-Beacon-Event-ID"] == str(event.event_id)
     assert json.loads(request.content)["tenant_id"] == str(event.tenant_id)
     expected = hmac.new(destination.secret.encode(), request.content, hashlib.sha256).hexdigest()
-    assert request.headers["X-FortiWatch-Signature"] == f"sha256={expected}"
+    assert request.headers["X-Beacon-Signature"] == f"sha256={expected}"
     assert destination.secret.encode() not in request.content
 
 

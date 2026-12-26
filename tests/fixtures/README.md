@@ -10,4 +10,4 @@ Their hashes describe the fixture bytes, not a vendor publication.
 The source URLs, identifiers and technical version facts refer to the relevant
 public vendor sources, but the fixtures do not establish device exposure or
 remediation advice. Current advisories must be fetched and verified at runtime.
-The `legacy-compose` files are application-owned compatibility test fixtures.
+The `legacy-compose` files simulate an earlier volume/projection layout using the canonical namespace. They are application-owned compatibility fixtures, not a released Compose file.

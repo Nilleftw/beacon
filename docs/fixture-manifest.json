@@ -2,7 +2,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-19-060.json",
     "provenance": "synthetic",
-    "raw_sha256": "46e80b755bb4bd8999158476d25f20a6a40dc480de1ced999abbd0bfa0ddd005",
+    "raw_sha256": "20edf4efca77de40c8a75df099c04891a10073d208c8dfc7919ca0d270a7bb29",
     "revision_sha256": "bbd5dab77c437ebff1e28c13ed13a3404fb3d5c3d6dfe9e3dd35ba11d09b19b9",
     "rule_statuses": [],
     "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-19-060"
@@ -10,7 +10,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-21-173.json",
     "provenance": "synthetic",
-    "raw_sha256": "0ba0be9d81e115f656b1744d2a8597cbadf411da1fb39f45d4aac4d17f11aaa4",
+    "raw_sha256": "374d98a26da010ac02099afc1f510b6b16d13e458ed83148e3a0ea8dc5831288",
     "revision_sha256": "b34724a3d3bdeb7278019f6a1941afe06e0e307b77d10ba1ba71808c2621588e",
     "rule_statuses": [
       "PARSED"
@@ -20,7 +20,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-22-230.json",
     "provenance": "synthetic",
-    "raw_sha256": "3afea05e1e574fc7b48aae787bb78e1e2d434d5b44818bc01b723591ba1f512e",
+    "raw_sha256": "8d53bf98d57334eb19548635e319b7b8fb9885084ab2be2238d3c929447e1585",
     "revision_sha256": "172da594fefd9055e8035b4254cbe5131ebabf0c06f52448b0e290544a61f3fd",
     "rule_statuses": [
       "PARSED",
@@ -31,7 +31,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-23-001.json",
     "provenance": "synthetic",
-    "raw_sha256": "a2c535721877a196b6425b7d85cf0b74a63fa17d6e58749e595f9d4c7093c8fd",
+    "raw_sha256": "e063120ad60d314d183ae281e7f65e59bf0f93ab72a88519be234c62bb70accf",
     "revision_sha256": "f276057ca6731110d29340ba668dffcccc546bc6756af49a2e4688eced8af770",
     "rule_statuses": [
       "UNKNOWN"
@@ -41,7 +41,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-24-032.json",
     "provenance": "synthetic",
-    "raw_sha256": "8486587a64b7ce5a83b110a3356c9bdeb2836207c6ebd8f9d1cdd0d98df5f243",
+    "raw_sha256": "5d86798081724346d3a4716091c5e7a8da73dd2748c5f2323ac9c733c4c8b5f1",
     "revision_sha256": "2c6dfe06603b230986f99c6246d5d4c18a20cf1bbb32d9f654a81e1cbe47560d",
     "rule_statuses": [
       "PARSED"
@@ -51,7 +51,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-24-423.json",
     "provenance": "synthetic",
-    "raw_sha256": "1ed5c902c65608fcfb48dd7db591af79d43a37a99be84f6aeacff9e63a67946d",
+    "raw_sha256": "be847f97728e2b759500af37f27af7478ca2aeb2c44518a80ec7c5dbb59a734d",
     "revision_sha256": "90bb59825432c8ca26939abfd1b64c8f362b34829ab3763a87a2b49fb6bc3c9a",
     "rule_statuses": [],
     "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-423"
@@ -59,7 +59,7 @@
   {
     "path": "tests/fixtures/official/fg-ir-24-535.json",
     "provenance": "synthetic",
-    "raw_sha256": "6e116c2548a349cebccefb2263bff81d25b19d9be658901a5d091006ef638560",
+    "raw_sha256": "65b10ea723a2596174bddfd8b1909775710589034103634828ff24c5fcb7a110",
     "revision_sha256": "7db421fe68373b2829eb08a57fbea48ca3cd10afe1db475aecb69b2fede7c5cf",
     "rule_statuses": [
       "PARSED",

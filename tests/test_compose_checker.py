@@ -22,40 +22,40 @@ def test_default_worker_isolation(file):
     plan, client = services["checker-plan"], services["checker"]
     assert "profiles" not in plan and "profiles" not in client
     assert plan["networks"] == ["database"] and client["networks"] == ["egress"]
-    control, credentials = "/var/lib/fortiwatch/checker-control", "/var/lib/fortiwatch/checker-credentials"
+    control, credentials = "/var/lib/beacon/checker-control", "/var/lib/beacon/checker-credentials"
     assert client["environment"] == {
-        "FW_CISCO_CHECKER_CACHE": "/var/lib/fortiwatch/checker",
-        "FW_CISCO_CHECKER_DIR": control,
-        "FW_CISCO_CHECKER_CREDENTIALS_DIR": credentials,
+        "BEACON_RUNTIME_CISCO_CHECKER_CACHE": "/var/lib/beacon/checker",
+        "BEACON_RUNTIME_CISCO_CHECKER_DIR": control,
+        "BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR": credentials,
     }
-    assert plan["environment"]["FW_CISCO_CHECKER_DIR"] == control
-    assert "FW_CISCO_CHECKER_CREDENTIALS_DIR" not in plan["environment"]
+    assert plan["environment"]["BEACON_RUNTIME_CISCO_CHECKER_DIR"] == control
+    assert "BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR" not in plan["environment"]
     assert f"checker_control:{control}:ro" in plan["volumes"]
     assert f"checker_control:{control}:ro" in client["volumes"]
     assert f"checker_credentials:{credentials}:ro" in client["volumes"]
     assert all("checker_credentials" not in str(v) for v in plan["volumes"])
     assert f"checker_control:{control}" in services["web"]["volumes"]
     assert f"checker_credentials:{credentials}" in services["web"]["volumes"]
-    assert "checker_cache:/var/lib/fortiwatch/checker:ro" in services["web"]["volumes"]
-    assert "checker_plan:/var/lib/fortiwatch/plan:ro" in client["volumes"]
+    assert "checker_cache:/var/lib/beacon/checker:ro" in services["web"]["volumes"]
+    assert "checker_plan:/var/lib/beacon/plan:ro" in client["volumes"]
     assert client["read_only"] and client["cap_drop"] == ["ALL"]
     secret, = [v for v in client["volumes"] if isinstance(v, dict)]
     assert secret["target"] == str(worker.SECRET) and secret["read_only"]
     assert not secret["bind"]["create_host_path"]
     for name, service in services.items():
         if name != "checker":
-            assert "FW_CISCO_CHECKER_FILE" not in str(service)
+            assert "BEACON_RUNTIME_CISCO_CHECKER_FILE" not in str(service)
     assert "checker" not in str(services["cisco"])
 
 
 def test_checkpoint_and_status(monkeypatch, tmp_path):
     root = tmp_path / "cache"
     root.mkdir(mode=0o700)
-    monkeypatch.setenv("FW_CISCO_CHECKER_CACHE", str(root))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_CACHE", str(root))
     control = tmp_path / "control"
     control.mkdir(mode=0o700)
-    monkeypatch.setenv("FW_CISCO_CHECKER_DIR", str(control))
-    monkeypatch.delenv("FW_CISCO_CHECKER_CREDENTIALS_DIR", raising=False)
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_DIR", str(control))
+    monkeypatch.delenv("BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR", raising=False)
     monkeypatch.setattr(worker, "PLAN", tmp_path / "plan")
     monkeypatch.setattr(worker, "SECRET", tmp_path / "credential")
     now = 1800000000

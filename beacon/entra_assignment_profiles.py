@@ -10,7 +10,7 @@ from beacon.db import EntraAssignmentProfile
 
 
 def profile_scope(connection: Connection, tenant: UUID) -> None:
-    connection.execute(select(func.set_config("fortiwatch.entra_profile_tenant_id", str(tenant), True)))
+    connection.execute(select(func.set_config("beacon.entra_profile_tenant_id", str(tenant), True)))
 
 
 def record_verified_profile(connection: Connection, identity: EntraIdentity, *,

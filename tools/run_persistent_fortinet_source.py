@@ -16,7 +16,7 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "data" / "fortinet-source"
-PROJECT = "fortiwatch-source"
+PROJECT = "beacon-source"
 
 
 def _password() -> str:
@@ -43,7 +43,7 @@ def _password() -> str:
 
 
 def _port() -> int:
-    value = os.environ.get("BEACON_SOURCE_DB_PORT", os.environ.get("FORTIWATCH_SOURCE_DB_PORT", "55433"))
+    value = os.environ.get("BEACON_SOURCE_DB_PORT", os.environ.get("BEACON_SOURCE_DB_PORT", "55433"))
     try:
         port = int(value)
     except ValueError as exc:
@@ -72,8 +72,8 @@ def _ready(password: str, port: int) -> None:
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         try:
-            with psycopg.connect(host="127.0.0.1", port=port, dbname="fortiwatch_source",
-                                user="fortiwatch_source", password=password, connect_timeout=2):
+            with psycopg.connect(host="127.0.0.1", port=port, dbname="beacon_source",
+                                user="beacon_source", password=password, connect_timeout=2):
                 return
         except psycopg.OperationalError:
             time.sleep(0.5)
@@ -104,15 +104,15 @@ def main() -> int:
             return 0
         _compose(env, "up")
         _ready(password, port)
-        env["FORTIWATCH_DATABASE_URL"] = (
-            f"postgresql+psycopg://fortiwatch_source:{quote(password, safe='')}"
-            f"@127.0.0.1:{port}/fortiwatch_source"
+        env["BEACON_DATABASE_URL"] = (
+            f"postgresql+psycopg://beacon_source:{quote(password, safe='')}"
+            f"@127.0.0.1:{port}/beacon_source"
         )
         migrated = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "alembic",
                                    "upgrade", "head"], cwd=ROOT, env=env, check=False)
         if migrated.returncode:
             return migrated.returncode
-        env["FORTIWATCH_ENABLE_SOURCE_WORKER"] = "1"
+        env["BEACON_ENABLE_SOURCE_WORKER"] = "1"
         command = [str(ROOT / ".venv/bin/python"), "-m",
                    "tools.run_fortinet_source_worker", str(STORE / "archive")]
         if args.action == "once":

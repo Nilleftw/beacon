@@ -26,30 +26,30 @@ class NotificationWorkerSettings:
 
     @classmethod
     def from_env(cls) -> NotificationWorkerSettings:
-        if (os.environ.get("FORTIWATCH_ENV") != "production"
-            or os.environ.get("FORTIWATCH_DEV_AUTH") == "1"
-            or os.environ.get("FORTIWATCH_ENABLE_NOTIFICATION_WORKER") != "1"):
+        if (os.environ.get("BEACON_ENV") != "production"
+            or os.environ.get("BEACON_DEV_AUTH") == "1"
+            or os.environ.get("BEACON_ENABLE_NOTIFICATION_WORKER") != "1"):
             raise RuntimeError("production notification worker is disabled")
-        database_url = os.environ.get("FORTIWATCH_DATABASE_URL", "")
+        database_url = os.environ.get("BEACON_DATABASE_URL", "")
         if not database_url.startswith("postgresql+psycopg://"):
             raise RuntimeError("notification worker requires PostgreSQL")
         try:
-            tenant_id = UUID(os.environ["FORTIWATCH_NOTIFICATION_TENANT_ID"])
-            principal_id = UUID(os.environ["FORTIWATCH_NOTIFICATION_PRINCIPAL_ID"])
-            mode = os.environ["FORTIWATCH_NOTIFICATION_MODE"]
+            tenant_id = UUID(os.environ["BEACON_NOTIFICATION_TENANT_ID"])
+            principal_id = UUID(os.environ["BEACON_NOTIFICATION_PRINCIPAL_ID"])
+            mode = os.environ["BEACON_NOTIFICATION_MODE"]
             if mode == "webhook":
                 destination: WebhookDestination | EmailDestination = WebhookDestination(
-                    tenant_id, os.environ["FORTIWATCH_WEBHOOK_URL"],
-                    os.environ["FORTIWATCH_WEBHOOK_ALLOWED_HOST"],
-                    os.environ["FORTIWATCH_WEBHOOK_SECRET"],
+                    tenant_id, os.environ["BEACON_WEBHOOK_URL"],
+                    os.environ["BEACON_WEBHOOK_ALLOWED_HOST"],
+                    os.environ["BEACON_WEBHOOK_SECRET"],
                 )
             elif mode == "email":
                 destination = EmailDestination(
-                    tenant_id, os.environ["FORTIWATCH_SMTP_HOST"],
-                    os.environ["FORTIWATCH_EMAIL_SENDER"],
-                    os.environ["FORTIWATCH_EMAIL_RECIPIENT"],
-                    os.environ["FORTIWATCH_SMTP_USERNAME"],
-                    os.environ["FORTIWATCH_SMTP_PASSWORD"],
+                    tenant_id, os.environ["BEACON_SMTP_HOST"],
+                    os.environ["BEACON_EMAIL_SENDER"],
+                    os.environ["BEACON_EMAIL_RECIPIENT"],
+                    os.environ["BEACON_SMTP_USERNAME"],
+                    os.environ["BEACON_SMTP_PASSWORD"],
                 )
             else:
                 raise RuntimeError("notification mode invalid")

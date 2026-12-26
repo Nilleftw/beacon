@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Button, Column, DismissibleTag, FilterableMultiSelect, Grid, Link, MultiSelect} from '@carbon/react';
 import {Filter} from '@carbon/react/icons';
 
-const scopeKey='fortiwatch-scenario-overview-v1';
+const scopeKey='beacon-scenario-overview-v1';
 const empty=()=>({customer:[],product:[],severity:[],applicability:[],kev:[]});
 const axes={
  customer:'Customer',

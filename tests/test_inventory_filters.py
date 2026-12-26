@@ -15,8 +15,8 @@ from beacon.inventory import TrustedPrincipal, list_asset_page
 
 @pytest.mark.integration
 def test_inventory_search_and_sort_are_tenant_scoped_before_pagination() -> None:
-    admin_url = os.environ.get("FORTIWATCH_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_APP_DATABASE_URL")
+    admin_url = os.environ.get("BEACON_DATABASE_URL")
+    app_url = os.environ.get("BEACON_APP_DATABASE_URL")
     if not admin_url or not app_url:
         pytest.skip("requires the isolated PostgreSQL integration environment")
     admin = create_engine(admin_url)

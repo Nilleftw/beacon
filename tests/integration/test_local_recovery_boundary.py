@@ -21,13 +21,13 @@ from beacon.local_recovery import (
 pytestmark = pytest.mark.integration
 OLD = "disposable-original-password"
 NEW = "disposable-different-password"
-ORIGIN = "https://fortiwatch.example.test"
+ORIGIN = "https://beacon.example.test"
 ADDRESS = "recovery@example.test"
 
 
 @pytest.fixture
 def accounts():
-    url = os.environ.get("FORTIWATCH_DISPOSABLE_RECOVERY_DATABASE_URL")
+    url = os.environ.get("BEACON_DISPOSABLE_RECOVERY_DATABASE_URL")
     if not url:
         pytest.skip("disposable recovery PostgreSQL not configured")
     engine = create_engine(url, hide_parameters=True)

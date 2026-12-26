@@ -147,7 +147,7 @@ def test_bad_hardware_preserves_previous(snapshot, rows):
 
 def test_refresh_and_consumer_agree_on_compose_path(tmp_path, monkeypatch):
     destination = tmp_path / "shared" / "lifecycle.json"
-    monkeypatch.setenv("FW_FORTINET_LIFECYCLE_PATH", str(destination))
+    monkeypatch.setenv("BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH", str(destination))
     destination.parent.mkdir()
     destination.write_text('{"hardware":{},"software":{}}')
 

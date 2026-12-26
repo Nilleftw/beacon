@@ -25,7 +25,7 @@ ORIGIN_HEADER = {"Origin": ORIGIN}
 @pytest.fixture
 def http_setup(recovery_accounts):  # noqa: F811
     owner, tenant, principal, other, _, username = recovery_accounts
-    app_url = os.environ.get("FORTIWATCH_DISPOSABLE_RECOVERY_APP_DATABASE_URL")
+    app_url = os.environ.get("BEACON_DISPOSABLE_RECOVERY_APP_DATABASE_URL")
     if not app_url:
         pytest.skip("disposable recovery HTTP role not configured")
     app_engine = create_engine(app_url, hide_parameters=True)
@@ -118,8 +118,8 @@ def test_http_enroll_verify_and_reset_with_tls(http_setup, worker, relay_module,
     owner, app_engine, app, auth, tenant, principal, _, username = http_setup
     from beacon.smtp_settings import _write, load_gui_smtp_settings
 
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ENABLED", "auto")
-    monkeypatch.setenv("FW_SMTP_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "auto")
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_SETTINGS_DIR", str(tmp_path))
     _signal(worker)
     config = {
         "enabled": True,
@@ -196,7 +196,7 @@ def test_http_enroll_verify_and_reset_with_tls(http_setup, worker, relay_module,
                         json={"username": username},
                         headers={
                             "Origin": "https://other.example.test",
-                            "X-Forwarded-Host": "fortiwatch.example.test",
+                            "X-Forwarded-Host": "beacon.example.test",
                         },
                     ).status_code
                     == 403
@@ -368,9 +368,9 @@ def test_managed_password_change_rotates_only_own_local_sessions(http_setup, wor
     with (TestClient(app, base_url=ORIGIN) as user,
           TestClient(app, base_url=ORIGIN) as other,
           TestClient(app, base_url=ORIGIN) as admin):
-        user.cookies.set(COOKIE_NAME, first.cookie, domain="fortiwatch.example.test", path="/")
-        other.cookies.set(COOKIE_NAME, second.cookie, domain="fortiwatch.example.test", path="/")
-        admin.cookies.set(COOKIE_NAME, operator.cookie, domain="fortiwatch.example.test", path="/")
+        user.cookies.set(COOKIE_NAME, first.cookie, domain="beacon.example.test", path="/")
+        other.cookies.set(COOKIE_NAME, second.cookie, domain="beacon.example.test", path="/")
+        admin.cookies.set(COOKIE_NAME, operator.cookie, domain="beacon.example.test", path="/")
         assert user.get("/auth/session").json()["can_change_password"] is True
         headers = {**ORIGIN_HEADER, "X-CSRF-Token": first.csrf}
         body = {"password": OLD, "new_password": NEW}

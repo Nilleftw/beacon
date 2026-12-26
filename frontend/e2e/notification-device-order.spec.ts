@@ -41,9 +41,9 @@ test("notification delivery leads with the device at desktop and compact sizes",
       .evaluateAll(rows => rows.map(row => getComputedStyle(row).backgroundColor));
     expect(colors[0]).toBe(colors[1]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if ((process.env.BEACON_DESIGN_CAPTURE ?? process.env.FORTIWATCH_DESIGN_CAPTURE) === "1") {
+    if ((process.env.BEACON_DESIGN_CAPTURE) === "1") {
       await control.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/tmp/fortiwatch-delivery-expanded-${width}.png`, animations: "disabled" });
+      await page.screenshot({ path: `/tmp/beacon-delivery-expanded-${width}.png`, animations: "disabled" });
     }
     await advisory.click();
     await expect(control).toHaveAttribute("aria-expanded", "false");

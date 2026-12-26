@@ -25,9 +25,9 @@ def create_production_app(
 ) -> FastAPI:
     settings = settings or ProductionApiSettings.from_env()
     data_app = create_app(settings)
-    recovery_enabled = (os.environ.get("FW_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
-                        and os.environ.get("FORTIWATCH_RECOVERY_SOCKET_PEER") == "1")
-    recovery_origin = os.environ.get("FW_LOCAL_RECOVERY_ORIGIN") if recovery_enabled else None
+    recovery_enabled = (os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
+                        and os.environ.get("BEACON_RECOVERY_SOCKET_PEER") == "1")
+    recovery_origin = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN") if recovery_enabled else None
     if isinstance(settings.oidc, LocalAuthSettings):
         auth_app = create_local_auth_app(
             LocalAuthApiSettings(settings.database_url, settings.oidc, recovery_origin), client_factory,

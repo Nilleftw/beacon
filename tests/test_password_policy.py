@@ -30,7 +30,7 @@ def test_ranked_list_has_policy_length_coverage_and_exact_membership():
 def test_context_predictable_full_variants_but_not_substrings():
     context = origin_context("https://exampletenant.local.test:19444")
     for candidate in (
-        "BeaconPassword2026", "FortiWatch!!20261223", "OperatorOperatorOperator",
+        "BeaconPassword2026", "Beacon!!20261223", "OperatorOperatorOperator",
         "Synthetic-Username2026", "exampletenant202612",
     ):
         with pytest.raises(PasswordPolicyError) as error:
@@ -74,5 +74,5 @@ def test_explicit_install_password_rejected_before_credentials_generated():
     assert weak.returncode != 0 and not weak.stdout and "PASSWORD_BLOCKED" in weak.stderr
     assert "1234567890123456" not in weak.stderr
     valid = subprocess.run(cmd, input="synthetic-novel-install-password\n", text=True, capture_output=True)
-    assert valid.returncode == 0 and "FW_OPERATOR_HASH=" in valid.stdout
+    assert valid.returncode == 0 and "BEACON_RUNTIME_OPERATOR_HASH=" in valid.stdout
     assert "synthetic-novel-install-password" not in valid.stdout + valid.stderr

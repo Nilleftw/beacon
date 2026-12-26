@@ -52,7 +52,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE evaluation_jobs ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE evaluation_jobs FORCE ROW LEVEL SECURITY")
-    predicate = "tenant_id = NULLIF(current_setting('fortiwatch.tenant_id', true), '')::uuid"
+    predicate = "tenant_id = NULLIF(current_setting('beacon.tenant_id', true), '')::uuid"
     op.execute("CREATE POLICY evaluation_jobs_tenant_scope ON evaluation_jobs "
                f"USING ({predicate}) WITH CHECK ({predicate})")
 

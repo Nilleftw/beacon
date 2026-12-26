@@ -1,5 +1,5 @@
 {
-  "schema": "fortiwatch.manual-evidence.v1",
+  "schema": "beacon.manual-evidence.v1",
   "advisory_id": "FG-IR-24-423",
   "source_url": "https://fortiguard.fortinet.com/psirt/FG-IR-24-423",
   "observed_at": "2026-11-25T21:23:36.553137+00:00",

@@ -3,9 +3,9 @@ import {expect,test} from '@playwright/test';
 for(const width of [1440,1056,390,320])for(const overview of [true,false]){
  test((overview?'Overview':'Advisories')+' preserves the reader during status refresh at '+width,async({page},testInfo)=>{
   await page.setViewportSize({width,height:width<1056?720:760});
-  if(width<1056)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
+  if(width<1056)await page.addInitScript(()=>localStorage.setItem('beacon-theme','light'));
   const team='Synthetic network operations and customer incident coordination';
-  await page.addInitScript(name=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify(name)),team);
+  await page.addInitScript(name=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify(name)),team);
   const catalog=Array.from({length:45},(_,i)=>({vendor:'fortinet',advisory_id:'FG-IR-26-'+(900+i),
    title:'Synthetic advisory '+(900+i)+' affecting multiple remote access and network management products',advisory_severity:'HIGH'}));
   const items=rows=>({items:rows,has_more:false});

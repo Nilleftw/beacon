@@ -48,8 +48,8 @@ class AuthApiSettings:
 
     @classmethod
     def from_env(cls) -> AuthApiSettings:
-        return cls(os.environ.get("FORTIWATCH_ENV", ""),
-                   os.environ.get("FORTIWATCH_DATABASE_URL", ""), OidcSettings.from_env())
+        return cls(os.environ.get("BEACON_ENV", ""),
+                   os.environ.get("BEACON_DATABASE_URL", ""), OidcSettings.from_env())
 
 
 def create_auth_app(
@@ -57,7 +57,7 @@ def create_auth_app(
     client_factory: Callable[[], httpx.Client] = httpx.Client,
 ) -> FastAPI:
     settings = settings or AuthApiSettings.from_env()
-    if settings.environment != "production" or os.environ.get("FORTIWATCH_DEV_AUTH") == "1":
+    if settings.environment != "production" or os.environ.get("BEACON_DEV_AUTH") == "1":
         raise RuntimeError("production authentication forbids development auth")
     if not settings.database_url.startswith("postgresql+psycopg://"):
         raise RuntimeError("production authentication requires PostgreSQL")

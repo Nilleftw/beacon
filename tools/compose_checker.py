@@ -28,8 +28,8 @@ from beacon.production_guard import verify_production_database
 from tools.run_cisco_checker import authorized_pending, consume, save
 from tools.run_prod_worker import WorkerSettings
 
-PLAN = Path("/var/lib/fortiwatch/plan/scopes")
-SECRET = Path("/run/fortiwatch/fw-cisco")
+PLAN = Path("/var/lib/beacon/plan/scopes")
+SECRET = Path("/run/beacon/beacon-cisco")
 INTERVAL = 300
 
 

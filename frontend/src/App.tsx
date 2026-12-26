@@ -121,7 +121,7 @@ export default function App() {
   const [localAuth, setLocalAuth] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [navCollapsed, setNavCollapsed] = useState(() => {
-    try { return window.localStorage.getItem("fortiwatch-nav-collapsed") === "true"; }
+    try { return window.localStorage.getItem("beacon-nav-collapsed") === "true"; }
     catch { return false; }
   });
   const [loginName, setLoginName] = useState("");
@@ -298,12 +298,12 @@ export default function App() {
       token: String(performance.timeOrigin), current: 0, next: 1, entries: new Map<number, EntrySnapshot>(),
     };
     browserHistory.current = history;
-    window.history.replaceState({ fortiwatch: history.token, entry: history.current }, "");
+    window.history.replaceState({ beacon: history.token, entry: history.current }, "");
     function onPop(event: PopStateEvent) {
-      const known = event.state?.fortiwatch === history.token && Number.isSafeInteger(event.state.entry);
+      const known = event.state?.beacon === history.token && Number.isSafeInteger(event.state.entry);
       const current = known ? event.state.entry as number : history.next++;
       history.current = current;
-      if (!known) window.history.replaceState({ fortiwatch: history.token, entry: current }, "");
+      if (!known) window.history.replaceState({ beacon: history.token, entry: current }, "");
       focusRoute.current = true;
       restoreEntry(readViewRoute(), history.entries.get(current) ?? defaultEntry);
     }
@@ -356,7 +356,7 @@ export default function App() {
   }, []);
 
   const teamPreferenceKey = context?.tenant_id && username
-    ? `fortiwatch-team:${context.tenant_id}:${username}` : null;
+    ? `beacon-team:${context.tenant_id}:${username}` : null;
   useEffect(() => {
     if (authMode === "checking" || authMode === "signed-out") return;
     return pollReads((signal) => readJson<{ items: string[]; truncated: boolean }>("/api/teams", signal), (data) => {
@@ -392,7 +392,7 @@ export default function App() {
         : Promise.resolve(null),
     ]), ([current, found, siteList, device]) => {
       setDeviceIdentity(device);
-      const key = current.tenant_id && username ? `fortiwatch-team:${current.tenant_id}:${username}` : null;
+      const key = current.tenant_id && username ? `beacon-team:${current.tenant_id}:${username}` : null;
       if (key !== loadedTeamPreferenceKey.current) {
         loadedTeamPreferenceKey.current = key;
         let remembered: string | null = null;
@@ -628,7 +628,7 @@ export default function App() {
       }
       history.current = history.next++;
       history.entries.set(history.current, incoming);
-      window.history.pushState({ fortiwatch: history.token, entry: history.current }, "", viewHref(next));
+      window.history.pushState({ beacon: history.token, entry: history.current }, "", viewHref(next));
     }
     focusRoute.current = true;
     restoreEntry(next, incoming);
@@ -731,7 +731,7 @@ export default function App() {
   function toggleNavigation() {
     const next = !navCollapsed;
     setNavCollapsed(next);
-    try { window.localStorage.setItem("fortiwatch-nav-collapsed", String(next)); }
+    try { window.localStorage.setItem("beacon-nav-collapsed", String(next)); }
     catch { /* The preference remains active for the current page. */ }
   }
 

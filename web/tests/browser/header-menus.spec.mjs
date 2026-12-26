@@ -296,7 +296,7 @@ for(const width of [1512,390,320])test('team picker stays in the header across s
   await expect(page.getByRole('heading',{name:title,level:1,exact:true})).toBeVisible();
   await expect(team).toBeVisible();
   expect((await team.boundingBox()).y).toBe(top);
-  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('fortiwatch-workspace-team-v2')))).toBe('Synthetic network team');
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('beacon-workspace-team-v2')))).toBe('Synthetic network team');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   if(hash==='#/assets/models')await expect(page.getByRole('tab',{name:'Models',exact:true})).toHaveAttribute('aria-selected','true');
   if(hash==='#/settings'||hash==='#/assets/models')await page.screenshot({path:info.outputPath(title+'.png')});
@@ -309,7 +309,7 @@ for(const width of [1512,390,320])test('team picker stays in the header across s
 
 test('missing team preferences do not block global Settings',async({page})=>{
  await sessionFixture(page,{authenticated:true,auth_mode:'local',can_manage_accounts:true});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('Offline team')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('Offline team')));
  await page.route('**/api/teams?all_workspaces=true',r=>r.fulfill({status:503,json:{}}));
  await page.goto('/#/settings');
  await expect(page.getByRole('heading',{name:'Settings',level:1,exact:true})).toBeVisible();

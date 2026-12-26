@@ -40,7 +40,7 @@ def token_digest(token: str) -> str:
 
 
 def configured_origin() -> str:
-    return _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
+    return _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
 
 
 def cancel_jobs(conn: Connection, tenant: UUID, contact: UUID) -> None:

@@ -133,11 +133,11 @@ def parse_final_asa_trains(html: str) -> dict[str, str]:
 
 
 def _cache() -> Path:
-    if configured := os.environ.get("FW_CISCO_LIFECYCLE_PATH"):
+    if configured := os.environ.get("BEACON_RUNTIME_CISCO_LIFECYCLE_PATH"):
         return Path(configured)
     return (
         Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
-        / "fortiwatch"
+        / "beacon"
         / "cisco-asa-lifecycle.json"
     )
 

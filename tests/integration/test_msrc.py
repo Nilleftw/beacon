@@ -50,7 +50,7 @@ def test_msrc_catalog_correction_rechecks_fixed_findings_and_never_treats_stale_
     from beacon.api import ApiSettings, create_app
 
     settings = ApiSettings(
-        "development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant_a, principal_a.id,
+        "development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant_a, principal_a.id,
     )
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/advisories", params={"area": "servers"})
@@ -395,7 +395,7 @@ def test_windows_status_groups_only_equivalent_evidence(tenant_context):
 
     from beacon.api import ApiSettings, create_app
 
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], tenant, viewer.id)
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], tenant, viewer.id)
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/server-updates").status_code == 404
         response = client.get("/api/server-updates", params={"area": "servers", "limit": 1})
@@ -463,7 +463,7 @@ def test_windows_catalog_large_pages_are_bounded_and_impact_free(tenant_context)
     } for key in reversed(keys)}
     with owner.begin() as conn:
         store(conn, "2025-Mar", docs, {})
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
         path = "/api/advisories?area=servers&include_asset_impact=false"

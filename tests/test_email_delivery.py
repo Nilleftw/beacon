@@ -49,7 +49,7 @@ def test_smtp_delivery_uses_tls_and_one_recipient():
 
         def send_message(self, message, from_addr, to_addrs):
             assert from_addr == destination.sender and to_addrs == [destination.recipient]
-            assert message["X-FortiWatch-Event-ID"] == str(event.event_id)
+            assert message["X-Beacon-Event-ID"] == str(event.event_id)
             assert message["Subject"] == "Beacon vendor guidance changed"
             assert "Event type: VENDOR_GUIDANCE_CHANGED" in message.get_content()
             message_ids.append(message["Message-ID"])
@@ -59,7 +59,7 @@ def test_smtp_delivery_uses_tls_and_one_recipient():
 
     deliver_email(event, destination, FakeSMTP)
     deliver_email(event, destination, FakeSMTP)
-    assert message_ids == [f"<fortiwatch.{event.event_id}@example.test>"] * 2
+    assert message_ids == [f"<beacon.{event.event_id}@example.test>"] * 2
     assert calls[0][:3] == ("mail.example.test", 465, 5)
     assert calls[0][4] is True
 

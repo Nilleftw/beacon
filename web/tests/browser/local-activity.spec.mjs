@@ -6,7 +6,7 @@ test('only visible user input renews the current local session',async({page,base
  const touches=[];
  await page.clock.install();
  await page.addInitScript(()=>{
-  Object.defineProperty(document,'cookie',{get:()=>'__Host-fortiwatch-csrf=synthetic-token'});
+  Object.defineProperty(document,'cookie',{get:()=>'__Host-beacon-csrf=synthetic-token'});
  });
  await page.route('**/*',route=>{
   const request=route.request(),url=new URL(request.url());

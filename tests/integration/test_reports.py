@@ -68,7 +68,7 @@ def test_windows_report_authorized_scope_kev_fixes_stale_and_customer_aggregatio
     ))
 
     def call(principal, path, *, area="servers"):
-        settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                                first, principal.id)
         with TestClient(create_app(settings)) as client:
             return client.get(path, params={"vendor": "microsoft", "advisory_id": cve, "area": area})

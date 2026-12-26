@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, text
 
-EXPECTED_MIGRATION = "0106_login_protection"
+EXPECTED_MIGRATION = "0107_beacon_namespace"
 TENANT_TABLES = (
     "tenants", "principal_grants", "sites", "assets", "findings", "evaluation_history",
     "workflow_events", "notification_outbox", "evaluation_jobs", "audit_events",

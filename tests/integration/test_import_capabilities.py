@@ -30,7 +30,7 @@ def test_preflight42_matches_production_csv_gates(tenant_context, monkeypatch):
     owner, app, own, other, operator, (_, observer) = tenant_context
     tech, managed_viewer = uuid4(), uuid4()
     site = create_site(app, operator, own, "Synthetic lab", site_code="LAB1")
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     pw = "synthetic-42-role-test-xy1234"
     hashed = hash_password(pw)
     with owner.begin() as conn:
@@ -62,14 +62,14 @@ def test_preflight42_matches_production_csv_gates(tenant_context, monkeypatch):
         own,
         observer=LocalObserver("synthetic-42-observer", hashed, observer.id),
     )
-    app_url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    app_url = os.environ["BEACON_APP_DATABASE_URL"]
     config = ProductionApiSettings("production", app_url, auth, True)
     source = (
         "customer_code,site_name,hostname,vendor,product,version\n"
         "LAB,LAB1 - Synthetic lab,dir.example.test,fortinet,fortios,7.4.13\n"
     )
     scoped = csv_rows(site, "fw42.example.test")
-    monkeypatch.delenv("FORTIWATCH_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
+    monkeypatch.delenv("BEACON_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
     for username, expected_single, expected_dir, pilot in [
         ("synthetic-42-operator", True, True, None),
         ("synthetic-42-tech", True, True, None),
@@ -78,9 +78,9 @@ def test_preflight42_matches_production_csv_gates(tenant_context, monkeypatch):
         ("synthetic-42-viewer", False, False, managed_viewer),
     ]:
         if pilot is None:
-            monkeypatch.delenv("FORTIWATCH_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
+            monkeypatch.delenv("BEACON_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
         else:
-            monkeypatch.setenv("FORTIWATCH_PILOT_IMPORT_PRINCIPAL_ID", str(pilot))
+            monkeypatch.setenv("BEACON_PILOT_IMPORT_PRINCIPAL_ID", str(pilot))
         with TestClient(create_production_app(config), base_url=origin) as client:
             assert client.get(cap).status_code == 403
             login = client.post(
@@ -120,7 +120,7 @@ def test_preflight42_keeps_tenant_grant_check(tenant_context):
     owner, app, own, other, operator, _ = tenant_context
     site = create_site(app, operator, own, "Synthetic lab")
     csv = csv_rows(site, "isolated.example.test")
-    settings = ApiSettings("development", True, os.environ["FORTIWATCH_APP_DATABASE_URL"], own, operator.id)
+    settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], own, operator.id)
     with TestClient(create_app(settings)) as client:
         assert client.get(cap).json() == {"single_customer": True, "directory": False}
         assert client.post(single, content=csv).status_code == 200
@@ -139,13 +139,13 @@ def test_technician42_creates_customers_and_imports_only_approved_destinations(t
 
     owner, app, own, other, operator, _ = tenant_context
     tech, custom = uuid4(), uuid4()
-    origin = "https://fortiwatch.example"
+    origin = "https://beacon.example"
     pw = "synthetic-42-directory-test-x1y2z3"
     hashed = hash_password(pw)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
     create_site(app, operator, other, "Existing remote site", site_code="REMOTE")
-    app_url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    app_url = os.environ["BEACON_APP_DATABASE_URL"]
     app_role = app.dialect.identifier_preparer.quote(make_url(app_url).username)
     with owner.begin() as conn:
         conn.exec_driver_sql(f"GRANT INSERT (id, name, customer_code, cmdb_id) ON tenants TO {app_role}")
@@ -172,7 +172,7 @@ def test_technician42_creates_customers_and_imports_only_approved_destinations(t
                 },
             ],
         )
-    monkeypatch.delenv("FORTIWATCH_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
+    monkeypatch.delenv("BEACON_PILOT_IMPORT_PRINCIPAL_ID", raising=False)
     auth = LocalAuthSettings(
         origin, "synthetic-session-key-directory-42-safe", "synthetic-42-operator", hashed, operator.id, own
     )

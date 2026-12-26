@@ -1,5 +1,6 @@
 """Offline recovery into a newly initialized, otherwise unused prebuilt cluster."""
 
+import argparse
 import getpass
 import hashlib
 import json
@@ -12,15 +13,16 @@ import psycopg
 from psycopg import sql
 
 from beacon.global_advisory_recipients import QUARANTINE as GLOBAL_QUARANTINE
+from tools.namespace_restore import finish_namespace_migration, restore_namespace_dump
 from tools.online_backup import MAX_PACKAGE, SCHEMA, unpack
 
 ROLES = {
-    "fortiwatch_app": "APP",
-    "fortiwatch_ingest": "SOURCE",
-    "fortiwatch_smtp": "SMTP",
-    "fortiwatch_recovery_mail": "RECOVERY_MAIL",
-    "fortiwatch_recovery_cleanup": "RECOVERY_CLEANUP",
-    "fortiwatch_entra_sync": "ENTRA_SYNC",
+    "beacon_app": "APP",
+    "beacon_ingest": "SOURCE",
+    "beacon_smtp": "SMTP",
+    "beacon_recovery_mail": "RECOVERY_MAIL",
+    "beacon_recovery_cleanup": "RECOVERY_CLEANUP",
+    "beacon_entra_sync": "ENTRA_SYNC",
     "beacon_backup": "BACKUP",
 }
 
@@ -57,19 +59,19 @@ UPDATE entra_advisory_accounts SET approved=false, eligible=false, sync_requeste
 """ + GLOBAL_QUARANTINE
 
 
-def recover(blob, password, master, review, host="db", port=5432):
-    ids, parts = unpack(blob, password)
+def recover(blob, password, master, review, host="db", port=5432, *, source_namespace=None):
+    ids, parts = unpack(blob, password, namespace_migration=source_namespace is not None)
     values = json.loads(master.read_text())
     values.update(ids)
     if any(review.iterdir()):
         raise ValueError
-    owner = values["FW_OWNER_DB_PASSWORD"]
+    owner = values["BEACON_RUNTIME_OWNER_DB_PASSWORD"]
     with psycopg.connect(
         host=host,
         port=port,
-        user="fortiwatch_owner",
+        user="beacon_owner",
         password=owner,
-        dbname="fortiwatch",
+        dbname="beacon",
         connect_timeout=5,
         autocommit=True,
     ) as conn:
@@ -82,28 +84,26 @@ def recover(blob, password, master, review, host="db", port=5432):
           UNION ALL SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace
           UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace
           UNION ALL SELECT 1 FROM pg_database
-            WHERE datname NOT IN ('postgres','fortiwatch','template0','template1')
+            WHERE datname NOT IN ('postgres','beacon','template0','template1')
         """).fetchone()
         ):
             raise ValueError
         with conn.transaction():
             for role in ROLES:
                 conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT").format(sql.Identifier(role)))
-        subprocess.run(
-            ["pg_restore", "-w", "--single-transaction", "--exit-on-error", "-d", "fortiwatch"],
-            env=dict(
-                PATH=os.environ["PATH"],
-                PGHOST=host,
-                PGPORT=str(port),
-                PGUSER="fortiwatch_owner",
-                PGPASSWORD=owner,
-            ),
-            input=parts.pop("database.dump"),
-            capture_output=True,
-            timeout=600,
-            check=True,
-        )
+        env = dict(PATH=os.environ["PATH"], PGHOST=host, PGPORT=str(port),
+                   PGUSER="beacon_owner", PGPASSWORD=owner)
+        archive = parts.pop("database.dump")
+        if source_namespace is None:
+            subprocess.run(
+                ["pg_restore", "-w", "--single-transaction", "--exit-on-error", "-d", "beacon"],
+                env=env, input=archive, capture_output=True, timeout=600, check=True,
+            )
+        else:
+            restore_namespace_dump(archive, source_namespace, env)
         with conn.transaction():
+            if source_namespace is not None:
+                finish_namespace_migration(conn)
             if conn.execute("SELECT version_num FROM alembic_version").fetchall() != [(SCHEMA,)]:
                 raise ValueError
             row = conn.execute(
@@ -111,17 +111,17 @@ def recover(blob, password, master, review, host="db", port=5432):
                WHERE principal_id=%s AND workspace_id=%s AND state='ACTIVE' AND auth_mode='local'
                AND initial_hash IS DISTINCT FROM password_hash RETURNING principal_id""",
                 (
-                    values["FW_OPERATOR_HASH"],
-                    hashlib.sha256(values["FW_CHANGE_KEY"].encode()).digest(),
-                    ids["FW_OPERATOR_ID"],
-                    ids["FW_TENANT_ID"],
+                    values["BEACON_RUNTIME_OPERATOR_HASH"],
+                    hashlib.sha256(values["BEACON_RUNTIME_CHANGE_KEY"].encode()).digest(),
+                    ids["BEACON_RUNTIME_OPERATOR_ID"],
+                    ids["BEACON_RUNTIME_TENANT_ID"],
                 ),
             ).fetchone()
             if (
                 not row
                 or not conn.execute(
                     "SELECT 1 FROM msp_grants WHERE principal_id=%s AND role='analyst'",
-                    (ids["FW_EVALUATOR_ID"],),
+                    (ids["BEACON_RUNTIME_EVALUATOR_ID"],),
                 ).fetchone()
             ):
                 raise ValueError
@@ -139,13 +139,18 @@ def recover(blob, password, master, review, host="db", port=5432):
                 options = " BYPASSRLS CONNECTION LIMIT 2" if key == "BACKUP" else ""
                 conn.execute(
                     sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}" + options).format(
-                        sql.Identifier(role), sql.Literal(values["FW_" + key + "_DB_PASSWORD"])
+                        sql.Identifier(role), sql.Literal(values["BEACON_RUNTIME_" + key + "_DB_PASSWORD"])
                     )
                 )
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source-namespace", help="Database name from the previous release, for explicit migration"
+    )
+    args = parser.parse_args()
     if (
         not sys.stdin.isatty()
         or input("Type RESTORE NEW to confirm an isolated, empty project: ") != "RESTORE NEW"
@@ -158,6 +163,7 @@ if __name__ == "__main__":
                 getpass.getpass("Backup passphrase: "),
                 Path("/bootstrap/installation.json"),
                 Path("/review"),
+                source_namespace=args.source_namespace,
             )
     except Exception:
         sys.exit(

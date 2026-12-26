@@ -30,14 +30,14 @@ from beacon.password_policy import PasswordPolicyError, validate_new_password
 from beacon.personal_advisories import SCOPE_GRANTS
 from beacon.production_guard import verify_production_database
 
-TLS = Path("/run/fortiwatch/tls")
-SOURCE_DIR = "/var/lib/fortiwatch/sources"
-ENTRA_SECRET = Path("/app/fortiwatch-secrets/entra-client")
-DB_NAME = "fortiwatch"
-OWNER = "fortiwatch_owner"
-APP = "fortiwatch_app"
-SOURCE = "fortiwatch_ingest"
-ENTRA_SYNC = "fortiwatch_entra_sync"
+TLS = Path("/run/beacon/tls")
+SOURCE_DIR = "/var/lib/beacon/sources"
+ENTRA_SECRET = Path("/app/beacon-secrets/entra-client")
+DB_NAME = "beacon"
+OWNER = "beacon_owner"
+APP = "beacon_app"
+SOURCE = "beacon_ingest"
+ENTRA_SYNC = "beacon_entra_sync"
 ENTRA_SYNC_GRANTS = (
     "USAGE ON SCHEMA public",
     "EXECUTE ON FUNCTION public.entra_graph_heartbeat(uuid)",
@@ -46,7 +46,7 @@ ENTRA_SYNC_GRANTS = (
     "EXECUTE ON FUNCTION public.claim_entra_graph_test(uuid)",
     "EXECUTE ON FUNCTION public.finish_entra_graph_test(uuid,uuid,uuid,text)",
 )
-SMTP = "fortiwatch_smtp"
+SMTP = "beacon_smtp"
 SMTP_GRANTS = (*GLOBAL_SMTP_GRANTS,
     "EXECUTE ON FUNCTION public.claim_report_mail()",
     "EXECUTE ON FUNCTION public.prune_report_mail()",
@@ -70,8 +70,8 @@ SMTP_GRANTS = (*GLOBAL_SMTP_GRANTS,
     "EXECUTE ON FUNCTION public.finish_external_verification(uuid,uuid,uuid,text)",
     "EXECUTE ON FUNCTION public.finish_finding_alert(uuid,uuid,text)",
 )
-RECOVERY_MAIL = "fortiwatch_recovery_mail"
-RECOVERY_CLEANUP = "fortiwatch_recovery_cleanup"
+RECOVERY_MAIL = "beacon_recovery_mail"
+RECOVERY_CLEANUP = "beacon_recovery_cleanup"
 RECOVERY_MAIL_GRANTS = (
     "EXECUTE ON FUNCTION public.claim_account_invitation(text)",
     "EXECUTE ON FUNCTION public.finish_account_invitation(uuid,text,text)",
@@ -196,11 +196,11 @@ SOURCE_GRANTS = (
     "SELECT ON msrc_settings",
 )
 SOURCE_COMMANDS = {
-    "fortinet": ("tools.run_fortinet_source_worker", "FORTIWATCH_ENABLE_SOURCE_WORKER"),
-    "fortinet-history": ("tools.run_fortinet_history_worker", "FORTIWATCH_ENABLE_HISTORY_WORKER"),
-    "cisco": ("tools.run_cisco_source_worker", "FORTIWATCH_ENABLE_CISCO_WORKER"),
-    "msrc": ("tools.run_msrc_source_worker", "FORTIWATCH_ENABLE_MSRC_WORKER"),
-    "kev": ("tools.run_kev_source_worker", "FORTIWATCH_ENABLE_KEV_WORKER"),
+    "fortinet": ("tools.run_fortinet_source_worker", "BEACON_ENABLE_SOURCE_WORKER"),
+    "fortinet-history": ("tools.run_fortinet_history_worker", "BEACON_ENABLE_HISTORY_WORKER"),
+    "cisco": ("tools.run_cisco_source_worker", "BEACON_ENABLE_CISCO_WORKER"),
+    "msrc": ("tools.run_msrc_source_worker", "BEACON_ENABLE_MSRC_WORKER"),
+    "kev": ("tools.run_kev_source_worker", "BEACON_ENABLE_KEV_WORKER"),
 }
 
 
@@ -217,12 +217,12 @@ def db_url(role: str, password: str, *, driver: bool = True) -> str:
 
 
 def bind_address() -> ipaddress.IPv4Address:
-    address = ipaddress.IPv4Address(os.environ.get("FW_BIND_ADDRESS", "127.0.0.1"))
+    address = ipaddress.IPv4Address(os.environ.get("BEACON_RUNTIME_BIND_ADDRESS", "127.0.0.1"))
     if address != ipaddress.IPv4Address("127.0.0.1") and not any(
         address in ipaddress.IPv4Network(network)
         for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     ):
-        raise ValueError("FW_BIND_ADDRESS must be loopback or a private LAN IPv4 address")
+        raise ValueError("BEACON_RUNTIME_BIND_ADDRESS must be loopback or a private LAN IPv4 address")
     return address
 
 
@@ -275,8 +275,8 @@ def provision_role(conn: psycopg.Connection, name: str, password: str, grants: t
 
 def provision_recovery_roles(conn: psycopg.Connection, reserved: set[str]) -> None:
     specs = (
-        (RECOVERY_MAIL, "FW_RECOVERY_MAIL_DB_PASSWORD", RECOVERY_MAIL_GRANTS),
-        (RECOVERY_CLEANUP, "FW_RECOVERY_CLEANUP_DB_PASSWORD", RECOVERY_CLEANUP_GRANTS),
+        (RECOVERY_MAIL, "BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD", RECOVERY_MAIL_GRANTS),
+        (RECOVERY_CLEANUP, "BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD", RECOVERY_CLEANUP_GRANTS),
     )
     configured = [spec for spec in specs if os.environ.get(spec[1])]
     if not configured:
@@ -301,16 +301,16 @@ def provision_recovery_roles(conn: psycopg.Connection, reserved: set[str]) -> No
 
 
 def auth_mode() -> str:
-    mode = os.environ.get("FW_AUTH_MODE", "local")
+    mode = os.environ.get("BEACON_RUNTIME_AUTH_MODE", "local")
     if mode not in {"local", "oidc"}:
-        raise ValueError("FW_AUTH_MODE must be local or oidc")
+        raise ValueError("BEACON_RUNTIME_AUTH_MODE must be local or oidc")
     return mode
 
 
 def entra_test_viewer(tenant: UUID, operator: UUID, evaluator: UUID) -> UUID | None:
     if auth_mode() == "local":
         return None
-    viewer = UUID(os.environ["FW_ENTRA_TEST_VIEWER_ID"])
+    viewer = UUID(os.environ["BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID"])
     if viewer in {tenant, operator, evaluator, UUID(int=0)}:
         raise ValueError("Entra test viewer must be a distinct Entra user object ID")
     return viewer
@@ -319,16 +319,18 @@ def entra_test_viewer(tenant: UUID, operator: UUID, evaluator: UUID) -> UUID | N
 def web_auth_env(port: int) -> dict[str, str]:
     mode = auth_mode()
     operator = {
-        "FORTIWATCH_LOCAL_USERNAME": os.environ.get("FW_OPERATOR_NAME", "operator"),
-        "FORTIWATCH_LOCAL_PASSWORD_HASH": os.environ["FW_OPERATOR_HASH"],
-        "FORTIWATCH_BOOTSTRAP_DATABASE_CREDENTIAL": os.environ.get("FW_BOOTSTRAP_DATABASE_CREDENTIAL", "0"),
-        "FORTIWATCH_LOCAL_PRINCIPAL_ID": os.environ["FW_OPERATOR_ID"],
-        "FORTIWATCH_LOCAL_CUSTOMER_TENANT_ID": os.environ["FW_TENANT_ID"],
+        "BEACON_LOCAL_USERNAME": os.environ.get("BEACON_RUNTIME_OPERATOR_NAME", "operator"),
+        "BEACON_LOCAL_PASSWORD_HASH": os.environ["BEACON_RUNTIME_OPERATOR_HASH"],
+        "BEACON_BOOTSTRAP_DATABASE_CREDENTIAL": os.environ.get(
+            "BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL", "0"
+        ),
+        "BEACON_LOCAL_PRINCIPAL_ID": os.environ["BEACON_RUNTIME_OPERATOR_ID"],
+        "BEACON_LOCAL_CUSTOMER_TENANT_ID": os.environ["BEACON_RUNTIME_TENANT_ID"],
     }
     if mode == "local":
         return {
-            "FORTIWATCH_AUTH_MODE": "local",
-            "FORTIWATCH_PUBLIC_ORIGIN": f"https://{bind_address()}:{port}",
+            "BEACON_AUTH_MODE": "local",
+            "BEACON_PUBLIC_ORIGIN": f"https://{bind_address()}:{port}",
             **operator,
         }
     with ENTRA_SECRET.open("rb") as stream:
@@ -338,13 +340,13 @@ def web_auth_env(port: int) -> dict[str, str]:
         raise ValueError("Invalid Entra client secret file")
     return {
         **operator,
-        "FORTIWATCH_AUTH_MODE": "oidc",
-        "FORTIWATCH_ENTRA_VIEWER_ID": os.environ["FW_ENTRA_TEST_VIEWER_ID"],
-        "FORTIWATCH_PUBLIC_ORIGIN": os.environ["FW_ENTRA_PUBLIC_ORIGIN"],
-        "FORTIWATCH_ENTRA_TENANT_ID": str(UUID(os.environ["FW_ENTRA_TENANT_ID"])),
-        "FORTIWATCH_ENTRA_CLIENT_ID": str(UUID(os.environ["FW_ENTRA_CLIENT_ID"])),
-        "FORTIWATCH_ENTRA_CLIENT_SECRET": credential,
-        "FORTIWATCH_ENTRA_DEFAULT_WORKSPACE_ID": str(UUID(os.environ["FW_TENANT_ID"])),
+        "BEACON_AUTH_MODE": "oidc",
+        "BEACON_ENTRA_VIEWER_ID": os.environ["BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID"],
+        "BEACON_PUBLIC_ORIGIN": os.environ["BEACON_RUNTIME_ENTRA_PUBLIC_ORIGIN"],
+        "BEACON_ENTRA_TENANT_ID": str(UUID(os.environ["BEACON_RUNTIME_ENTRA_TENANT_ID"])),
+        "BEACON_ENTRA_CLIENT_ID": str(UUID(os.environ["BEACON_RUNTIME_ENTRA_CLIENT_ID"])),
+        "BEACON_ENTRA_CLIENT_SECRET": credential,
+        "BEACON_ENTRA_DEFAULT_WORKSPACE_ID": str(UUID(os.environ["BEACON_RUNTIME_TENANT_ID"])),
     }
 
 
@@ -378,12 +380,16 @@ def provision_backup(conn: psycopg.Connection, password: str) -> None:
 
 def setup() -> None:
     owner_password, app_password, source_password = (
-        secret("FW_OWNER_DB_PASSWORD"), secret("FW_APP_DB_PASSWORD"), secret("FW_SOURCE_DB_PASSWORD"),
+        secret("BEACON_RUNTIME_OWNER_DB_PASSWORD"),
+        secret("BEACON_RUNTIME_APP_DB_PASSWORD"),
+        secret("BEACON_RUNTIME_SOURCE_DB_PASSWORD"),
     )
     if len({owner_password, app_password, source_password}) != 3:
         raise ValueError("Use separate credentials for owner, app and ingestion")
-    tenant, operator, evaluator = (UUID(os.environ[key]) for key in ("FW_TENANT_ID", "FW_OPERATOR_ID",
-                                                                     "FW_EVALUATOR_ID"))
+    tenant, operator, evaluator = (
+        UUID(os.environ[key])
+        for key in ("BEACON_RUNTIME_TENANT_ID", "BEACON_RUNTIME_OPERATOR_ID", "BEACON_RUNTIME_EVALUATOR_ID")
+    )
     if len({tenant, operator, evaluator, UUID(int=0)}) != 4:
         raise ValueError("Installation identities must be distinct, nonzero UUIDs")
     viewer = entra_test_viewer(tenant, operator, evaluator)
@@ -391,21 +397,26 @@ def setup() -> None:
         with conn.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK,))
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True,
-                       env={**os.environ, "FORTIWATCH_DATABASE_URL": db_url(OWNER, owner_password)})
+                       env={**os.environ, "BEACON_DATABASE_URL": db_url(OWNER, owner_password)})
         with conn.transaction():
-            if os.environ.get("FW_BACKUP_DB_PASSWORD"):
-                provision_backup(conn, secret("FW_BACKUP_DB_PASSWORD"))
+            if os.environ.get("BEACON_RUNTIME_BACKUP_DB_PASSWORD"):
+                provision_backup(conn, secret("BEACON_RUNTIME_BACKUP_DB_PASSWORD"))
             provision_role(conn, APP, app_password, APP_GRANTS)
-            recovery_mode = os.environ.get("FW_LOCAL_RECOVERY_ENABLED", "0")
-            recovery_credentials = all(os.environ.get(key) for key in
-                                       ("FW_RECOVERY_MAIL_DB_PASSWORD", "FW_RECOVERY_CLEANUP_DB_PASSWORD"))
+            recovery_mode = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "0")
+            recovery_credentials = all(
+                os.environ.get(key)
+                for key in (
+                    "BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD",
+                    "BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD",
+                )
+            )
             if recovery_mode == "1" and not recovery_credentials:
                 raise ValueError("Recovery HTTP requires the isolated delivery and cleanup roles")
             if recovery_mode in {"auto", "1"} and recovery_credentials:
                 provision_role(conn, APP, app_password, RECOVERY_APP_GRANTS)
             provision_role(conn, SOURCE, source_password, SOURCE_GRANTS)
-            if os.environ.get("FW_SMTP_DB_PASSWORD"):
-                smtp_password = secret("FW_SMTP_DB_PASSWORD")
+            if os.environ.get("BEACON_RUNTIME_SMTP_DB_PASSWORD"):
+                smtp_password = secret("BEACON_RUNTIME_SMTP_DB_PASSWORD")
                 if smtp_password in {owner_password, app_password, source_password}:
                     raise ValueError("Use a separate SMTP queue database credential")
                 provision_role(conn, SMTP, smtp_password, SMTP_GRANTS)
@@ -419,12 +430,12 @@ def setup() -> None:
                 ).fetchone()
                 if unsafe_smtp != (False,):
                     raise RuntimeError("SMTP worker has unexpected database access")
-            if os.environ.get("FW_ENTRA_SYNC_DB_PASSWORD"):
-                graph_password = secret("FW_ENTRA_SYNC_DB_PASSWORD")
+            if os.environ.get("BEACON_RUNTIME_ENTRA_SYNC_DB_PASSWORD"):
+                graph_password = secret("BEACON_RUNTIME_ENTRA_SYNC_DB_PASSWORD")
                 if graph_password in {owner_password, app_password, source_password,
-                                      os.environ.get("FW_SMTP_DB_PASSWORD"),
-                                      os.environ.get("FW_RECOVERY_MAIL_DB_PASSWORD"),
-                                      os.environ.get("FW_RECOVERY_CLEANUP_DB_PASSWORD")}:
+                                      os.environ.get("BEACON_RUNTIME_SMTP_DB_PASSWORD"),
+                                      os.environ.get("BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD"),
+                                      os.environ.get("BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD")}:
                     raise ValueError("Use a separate Entra sync database credential")
                 provision_role(conn, ENTRA_SYNC, graph_password, ENTRA_SYNC_GRANTS)
                 unsafe_graph = conn.execute(
@@ -436,9 +447,15 @@ def setup() -> None:
                 ).fetchone()
                 if unsafe_graph != (False,):
                     raise RuntimeError("Entra sync role has unexpected database access")
-            provision_recovery_roles(conn, {
-                owner_password, app_password, source_password, os.environ.get("FW_SMTP_DB_PASSWORD", ""),
-            })
+            provision_recovery_roles(
+                conn,
+                {
+                    owner_password,
+                    app_password,
+                    source_password,
+                    os.environ.get("BEACON_RUNTIME_SMTP_DB_PASSWORD", ""),
+                },
+            )
             installed = conn.execute(
                 "SELECT EXISTS(SELECT 1 FROM tenants),"
                 " EXISTS(SELECT 1 FROM msp_grants WHERE principal_id = %s AND role = 'admin'),"
@@ -455,25 +472,31 @@ def setup() -> None:
                     )
                     conn.execute("INSERT INTO msp_grants (principal_id, role) VALUES (%s, %s)",
                                  (principal, role))
-                if "FW_SEED_HASH" in os.environ or "FW_INITIAL_KEY" in os.environ:
-                    if "FW_INITIAL_KEY" in os.environ:
+                if "BEACON_RUNTIME_SEED_HASH" in os.environ or "BEACON_RUNTIME_INITIAL_KEY" in os.environ:
+                    if "BEACON_RUNTIME_INITIAL_KEY" in os.environ:
                         from tools.initial_password import derive_password
 
                         nonce = secrets.token_bytes(32)
                         conn.execute("INSERT INTO public.bootstrap_password_nonce (nonce) VALUES (%s)",
                                      (nonce,))
-                        seed = hash_password(derive_password(secret("FW_INITIAL_KEY"), nonce))
+                        seed = hash_password(derive_password(secret("BEACON_RUNTIME_INITIAL_KEY"), nonce))
                     else:
-                        seed = os.environ["FW_SEED_HASH"]
+                        seed = os.environ["BEACON_RUNTIME_SEED_HASH"]
                     conn.execute(
                         "INSERT INTO public.bootstrap_local_credential "
                         "(singleton,principal_id,workspace_id,username,auth_mode,state,password_hash,"
                         "tombstone_hash,activated_at,initial_hash,initial_expires_at) "
                         "VALUES (true,%s,%s,'operator',%s,'ACTIVE',%s,%s,clock_timestamp(),%s,"
                         "CASE WHEN %s THEN clock_timestamp() + interval '1 hour' END)",
-                        (operator, tenant, "hybrid" if viewer else "local", seed,
-                         os.environ["FW_OPERATOR_HASH"], seed if "FW_INITIAL_KEY" in os.environ else None,
-                         "FW_INITIAL_KEY" in os.environ),
+                        (
+                            operator,
+                            tenant,
+                            "hybrid" if viewer else "local",
+                            seed,
+                            os.environ["BEACON_RUNTIME_OPERATOR_HASH"],
+                            seed if "BEACON_RUNTIME_INITIAL_KEY" in os.environ else None,
+                            "BEACON_RUNTIME_INITIAL_KEY" in os.environ,
+                        ),
                     )
                 if viewer is not None:
                     conn.execute(
@@ -493,7 +516,7 @@ def setup() -> None:
                 (tenant, viewer, viewer),
             ).fetchone():
                 raise RuntimeError("Entra test setup requires a fresh stack or a pre-existing Viewer grant")
-            if digest := os.environ.get("FW_CHANGE_DIGEST"):
+            if digest := os.environ.get("BEACON_RUNTIME_CHANGE_DIGEST"):
                 conn.execute(
                     "UPDATE public.bootstrap_local_credential SET change_key_digest=decode(%s,'hex') "
                     "WHERE principal_id=%s AND workspace_id=%s AND state='ACTIVE' "
@@ -520,36 +543,36 @@ def exec_python(module: str, *args: str, env: dict[str, str]) -> None:
 
 
 def web() -> None:
-    port = int(os.environ.get("FW_HTTPS_PORT", "8443"))
+    port = int(os.environ.get("BEACON_RUNTIME_HTTPS_PORT", "8443"))
     if not 1024 <= port <= 65535:
-        raise ValueError("FW_HTTPS_PORT must be 1024–65535")
+        raise ValueError("BEACON_RUNTIME_HTTPS_PORT must be 1024–65535")
     auth = web_auth_env(port)
-    recovery = os.environ.get("FW_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
-    redact_access = (auth["FORTIWATCH_AUTH_MODE"] == "oidc" or recovery
-                     or os.environ.get("FW_ENTRA_SETTINGS_DIR"))
+    recovery = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
+    redact_access = (auth["BEACON_AUTH_MODE"] == "oidc" or recovery
+                     or os.environ.get("BEACON_RUNTIME_ENTRA_SETTINGS_DIR"))
     logging = ("--no-access-log",) if redact_access else ()
     exec_python("uvicorn", "beacon.web_app:create_app", "--factory", "--host", "0.0.0.0",
                 "--port", "8443", "--ssl-keyfile", str(TLS / "server.key"),
                 "--ssl-certfile", str(TLS / "server.crt"), "--no-proxy-headers", *logging, env={
-                    "FORTIWATCH_ENV": "production",
-                    "FORTIWATCH_WEB_VARIANT": "web",
-                    "FORTIWATCH_ENABLE_PRODUCTION_API": "1",
+                    "BEACON_ENV": "production",
+                    "BEACON_WEB_VARIANT": "web",
+                    "BEACON_ENABLE_PRODUCTION_API": "1",
                     # This launcher disables Uvicorn proxy headers; the recovery limiter uses its socket peer.
-                    "FORTIWATCH_RECOVERY_SOCKET_PEER": "1",
-                    "FORTIWATCH_DATABASE_URL": db_url(APP, secret("FW_APP_DB_PASSWORD")),
-                    "FORTIWATCH_SESSION_KEY": secret("FW_SESSION_KEY"),
+                    "BEACON_RECOVERY_SOCKET_PEER": "1",
+                    "BEACON_DATABASE_URL": db_url(APP, secret("BEACON_RUNTIME_APP_DB_PASSWORD")),
+                    "BEACON_SESSION_KEY": secret("BEACON_RUNTIME_SESSION_KEY"),
                     **auth,
                 })
 
 
 def evaluator(module: str = "tools.run_prod_worker") -> None:
     exec_python(module, env={
-        "FORTIWATCH_ENV": "production",
-        "FORTIWATCH_ENABLE_PRODUCTION_WORKER": "1",
-        "FORTIWATCH_DATABASE_URL": db_url(APP, secret("FW_APP_DB_PASSWORD")),
-        "FORTIWATCH_WORKER_TENANT_ID": os.environ["FW_TENANT_ID"],
-        "FORTIWATCH_WORKER_PRINCIPAL_ID": os.environ["FW_EVALUATOR_ID"],
-        "FORTIWATCH_WORKER_ALL_AUTHORIZED_CUSTOMERS": "1",
+        "BEACON_ENV": "production",
+        "BEACON_ENABLE_PRODUCTION_WORKER": "1",
+        "BEACON_DATABASE_URL": db_url(APP, secret("BEACON_RUNTIME_APP_DB_PASSWORD")),
+        "BEACON_WORKER_TENANT_ID": os.environ["BEACON_RUNTIME_TENANT_ID"],
+        "BEACON_WORKER_PRINCIPAL_ID": os.environ["BEACON_RUNTIME_EVALUATOR_ID"],
+        "BEACON_WORKER_ALL_AUTHORIZED_CUSTOMERS": "1",
     })
 
 
@@ -566,14 +589,18 @@ def main() -> None:
         except PasswordPolicyError as exc:
             sys.exit(f"{exc.code}: {exc}")
         for key in (
-            "FW_OWNER_DB_PASSWORD", "FW_APP_DB_PASSWORD", "FW_SOURCE_DB_PASSWORD",
-            "FW_SMTP_DB_PASSWORD", "FW_RECOVERY_MAIL_DB_PASSWORD",
-            "FW_RECOVERY_CLEANUP_DB_PASSWORD", "FW_SESSION_KEY",
+            "BEACON_RUNTIME_OWNER_DB_PASSWORD",
+            "BEACON_RUNTIME_APP_DB_PASSWORD",
+            "BEACON_RUNTIME_SOURCE_DB_PASSWORD",
+            "BEACON_RUNTIME_SMTP_DB_PASSWORD",
+            "BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD",
+            "BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD",
+            "BEACON_RUNTIME_SESSION_KEY",
         ):
             print(f"{key}={secrets.token_urlsafe(48)}")
-        for key in ("FW_TENANT_ID", "FW_OPERATOR_ID", "FW_EVALUATOR_ID"):
+        for key in ("BEACON_RUNTIME_TENANT_ID", "BEACON_RUNTIME_OPERATOR_ID", "BEACON_RUNTIME_EVALUATOR_ID"):
             print(f"{key}={uuid4()}")
-        print(f"FW_OPERATOR_HASH='{hash_password(password)}'")
+        print(f"BEACON_RUNTIME_OPERATOR_HASH='{hash_password(password)}'")
     elif service == "setup":
         setup()
     elif service == "web":
@@ -595,9 +622,9 @@ def main() -> None:
         if service == "cisco":
             options = ("--supported-families", "--include-history")
         elif service == "fortinet-history":
-            enabled = os.environ.get("FW_FORTINET_HISTORY_ENABLED", "0")
+            enabled = os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "0")
             if enabled not in {"0", "1"}:
-                raise ValueError("FW_FORTINET_HISTORY_ENABLED must be 0 or 1")
+                raise ValueError("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED must be 0 or 1")
             if enabled == "0":
                 print("Fortinet historical sync is disabled.")
                 return
@@ -605,7 +632,7 @@ def main() -> None:
             options = ("--limit", "20", "--interval-seconds", "180", "--refresh-seconds", "604800")
         exec_python(module, archive, *options, env={
             flag: "1",
-            "FORTIWATCH_DATABASE_URL": db_url(SOURCE, secret("FW_SOURCE_DB_PASSWORD")),
+            "BEACON_DATABASE_URL": db_url(SOURCE, secret("BEACON_RUNTIME_SOURCE_DB_PASSWORD")),
         })
 
 

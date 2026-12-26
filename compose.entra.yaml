@@ -2,20 +2,20 @@
 services:
   setup:
     environment:
-      FW_AUTH_MODE: oidc
-      FW_ENTRA_TEST_VIEWER_ID: ${BEACON_ENTRA_TEST_VIEWER_ID:-${FW_ENTRA_TEST_VIEWER_ID:?Set the Entra user Object ID}}
+      BEACON_RUNTIME_AUTH_MODE: oidc
+      BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID: ${BEACON_ENTRA_TEST_VIEWER_ID:-${BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID:?Set the Entra user Object ID}}
   web:
     environment:
-      FW_AUTH_MODE: oidc
-      FW_ENTRA_TEST_VIEWER_ID: ${BEACON_ENTRA_TEST_VIEWER_ID:-${FW_ENTRA_TEST_VIEWER_ID:?Set the Entra user Object ID}}
-      FW_ENTRA_PUBLIC_ORIGIN: ${BEACON_ENTRA_PUBLIC_ORIGIN:-${FW_ENTRA_PUBLIC_ORIGIN:?Set the exact external HTTPS origin}}
-      FW_ENTRA_TENANT_ID: ${BEACON_ENTRA_TENANT_ID:-${FW_ENTRA_TENANT_ID:?Set the Entra Directory ID}}
-      FW_ENTRA_CLIENT_ID: ${BEACON_ENTRA_CLIENT_ID:-${FW_ENTRA_CLIENT_ID:?Set the Entra Application ID}}
+      BEACON_RUNTIME_AUTH_MODE: oidc
+      BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID: ${BEACON_ENTRA_TEST_VIEWER_ID:-${BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID:?Set the Entra user Object ID}}
+      BEACON_RUNTIME_ENTRA_PUBLIC_ORIGIN: ${BEACON_ENTRA_PUBLIC_ORIGIN:-${BEACON_RUNTIME_ENTRA_PUBLIC_ORIGIN:?Set the exact external HTTPS origin}}
+      BEACON_RUNTIME_ENTRA_TENANT_ID: ${BEACON_ENTRA_TENANT_ID:-${BEACON_RUNTIME_ENTRA_TENANT_ID:?Set the Entra Directory ID}}
+      BEACON_RUNTIME_ENTRA_CLIENT_ID: ${BEACON_ENTRA_CLIENT_ID:-${BEACON_RUNTIME_ENTRA_CLIENT_ID:?Set the Entra Application ID}}
     secrets:
-      - source: fortiwatch_entra_client_secret
-        target: /app/fortiwatch-secrets/entra-client
+      - source: beacon_entra_client_secret
+        target: /app/beacon-secrets/entra-client
 
 secrets:
-  fortiwatch_entra_client_secret:
+  beacon_entra_client_secret:
     x-podman.relabel: Z
-    file: ${BEACON_ENTRA_SECRET_FILE:-${FW_ENTRA_SECRET_FILE:?Set the private path to the client secret file}}
+    file: ${BEACON_ENTRA_SECRET_FILE:-${BEACON_RUNTIME_ENTRA_SECRET_FILE:?Set the private path to the client secret file}}

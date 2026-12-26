@@ -257,13 +257,13 @@ def main() -> int:
     parser.add_argument("--include-history", action="store_true",
                         help="include historical documents in the supported-families sync")
     parser.add_argument("--history-years", type=int, choices=range(1, 4),
-                        default=os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3"),
+                        default=os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3"),
                         help="calendar years included in the routine historical scan")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--interval-seconds", type=int, default=1800)
     args = parser.parse_args()
-    if os.environ.get("FORTIWATCH_ENABLE_CISCO_WORKER") != "1":
-        parser.error("set FORTIWATCH_ENABLE_CISCO_WORKER=1 to enable Cisco imports")
+    if os.environ.get("BEACON_ENABLE_CISCO_WORKER") != "1":
+        parser.error("set BEACON_ENABLE_CISCO_WORKER=1 to enable Cisco imports")
     if args.include_history and not 1 <= args.history_years <= 3:
         parser.error("history years must be 1–3")
     if args.include_history and not args.supported_families:

@@ -16,8 +16,8 @@ def checker_paths(tmp_path, monkeypatch):
     control, cache = (tmp_path / name for name in ("control", "cache"))
     control.mkdir()
     cache.mkdir()
-    monkeypatch.setenv("FW_CISCO_CHECKER_DIR", str(control))
-    monkeypatch.setenv("FW_CISCO_CHECKER_CACHE", str(cache))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_DIR", str(control))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_CACHE", str(cache))
     monkeypatch.setattr(compose_checker, "SECRET", tmp_path / "secret")
     return control, cache
 
@@ -95,7 +95,7 @@ def test_operator_can_store_credentials_without_readback(checker_paths, monkeypa
     control, _ = checker_paths
     private = tmp_path / "private"
     private.mkdir()
-    monkeypatch.setenv("FW_CISCO_CHECKER_CREDENTIALS_DIR", str(private))
+    monkeypatch.setenv("BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR", str(private))
     app = FastAPI()
 
     def operator_csrf(req: Request):
@@ -136,12 +136,12 @@ def test_checker_control_is_separate_from_public_advisories_and_credentials(file
         return re.search(rf"(?m)^  {name}:\n((?:    .*\n|\n)*)", source)[1]
 
     web, worker, planner, public = (service(name) for name in ("web", "checker", "checker-plan", "cisco"))
-    assert "checker_control:/var/lib/fortiwatch/checker-control\n" in web
+    assert "checker_control:/var/lib/beacon/checker-control\n" in web
     for part in (worker, planner):
-        assert "checker_control:/var/lib/fortiwatch/checker-control:ro\n" in part
-    assert "FW_CISCO_CHECKER_FILE" in worker
-    assert "FW_CISCO_CHECKER_FILE" not in web
-    assert "FW_CISCO_CHECKER_FILE" not in planner
+        assert "checker_control:/var/lib/beacon/checker-control:ro\n" in part
+    assert "BEACON_RUNTIME_CISCO_CHECKER_FILE" in worker
+    assert "BEACON_RUNTIME_CISCO_CHECKER_FILE" not in web
+    assert "BEACON_RUNTIME_CISCO_CHECKER_FILE" not in planner
     assert "checker_control" not in public
     assert source.count("\n  checker_control:") == 1
 

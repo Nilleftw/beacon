@@ -26,7 +26,7 @@ class State(TypedDict, total=False):
 
 
 def configured_directory() -> Path | None:
-    setting = os.environ.get("FW_FORTIOS_SYNC_DIR")
+    setting = os.environ.get("BEACON_RUNTIME_FORTIOS_SYNC_DIR")
     return Path(setting) if setting else None
 
 

@@ -47,10 +47,10 @@ const format=value=>formatDateTime(value,{timeZone:'Europe/Stockholm'});
 const shortName=name=>name?name.split(' ')[0]:'Unassigned';
 const actionsTrigger=row=>document.querySelector('[aria-label="Actions for '+row.host+'"]');
 const time=()=>new Date().toISOString();
-const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('fortiwatch-megatable-v1-'+key))??fallback;}catch{return fallback;}};
+const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('beacon-megatable-v1-'+key))??fallback;}catch{return fallback;}};
 function useStored(key,fallback){
  const [value,setValue]=useState(()=>read(key,fallback));
- useEffect(()=>{try{localStorage.setItem('fortiwatch-megatable-v1-'+key,JSON.stringify(value));}catch{/* Browser storage can be disabled. */}},[key,value]);
+ useEffect(()=>{try{localStorage.setItem('beacon-megatable-v1-'+key,JSON.stringify(value));}catch{/* Browser storage can be disabled. */}},[key,value]);
  return [value,setValue];
 }
 const routeTo=item=>root+'/advisory/'+item.id;

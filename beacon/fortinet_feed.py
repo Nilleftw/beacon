@@ -39,7 +39,7 @@ def _load(path: Path, inode: int, modified: int) -> Snapshot:
 
 
 def lifecycle_path() -> Path:
-    configured = os.environ.get("FW_FORTINET_LIFECYCLE_PATH")
+    configured = os.environ.get("BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH")
     return Path(configured) if configured else CURRENT
 
 

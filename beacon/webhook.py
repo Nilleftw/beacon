@@ -64,8 +64,8 @@ def deliver_webhook(
         with client.stream("POST", destination.url, content=body, follow_redirects=False,
                            timeout=5, headers={
                                "Content-Type": "application/json",
-                               "X-FortiWatch-Event-ID": str(event.event_id),
-                               "X-FortiWatch-Signature": f"sha256={signature}",
+                               "X-Beacon-Event-ID": str(event.event_id),
+                               "X-Beacon-Signature": f"sha256={signature}",
                            }) as response:
             if str(response.url) != destination.url or not 200 <= response.status_code < 300:
                 raise WebhookDeliveryError("webhook response rejected")

@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from beacon.smtp_delivery import SMTPConfigurationError, SMTPSettings, TLSMode, _relay_host, valid_mailbox
 
 MAX_BYTES = 8192
-ENV_PATH = "FW_SMTP_SETTINGS_DIR"
+ENV_PATH = "BEACON_RUNTIME_SMTP_SETTINGS_DIR"
 FILENAME = "settings.json"
 
 
@@ -144,7 +144,7 @@ def _save(data: dict[str, object], audit: Callable[[str, UUID], None]) -> dict[s
 
 
 def diagnostic_worker_ready() -> bool | None:
-    directory = os.environ.get("FW_SMTP_HEARTBEAT_DIR")
+    directory = os.environ.get("BEACON_RUNTIME_SMTP_HEARTBEAT_DIR")
     if not directory:  # Older deployments have no heartbeat volume.
         return None
     try:

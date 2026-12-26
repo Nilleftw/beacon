@@ -4,7 +4,7 @@ async function fixture(page,baseURL,{devices=0,advisories=1,team=null,canImport=
  const origin=new URL(baseURL).origin;
  const writes=[];
  let capabilitiesReads=0;
- if(team!==null)await page.addInitScript(team=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify(team)),team);
+ if(team!==null)await page.addInitScript(team=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify(team)),team);
  await page.route('**/*',route=>{
   const request=route.request(),url=new URL(request.url());
   if(url.origin!==origin)return route.abort();

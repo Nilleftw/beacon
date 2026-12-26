@@ -26,17 +26,17 @@ def main() -> int:
                         help="Repeat the catalog sweep after this delay and accept confirmed newer revisions")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    if os.environ.get("FORTIWATCH_ENABLE_HISTORY_WORKER") != "1":
-        parser.error("set FORTIWATCH_ENABLE_HISTORY_WORKER=1 to enable historical imports")
+    if os.environ.get("BEACON_ENABLE_HISTORY_WORKER") != "1":
+        parser.error("set BEACON_ENABLE_HISTORY_WORKER=1 to enable historical imports")
     if not args.archive.is_absolute():
         parser.error("archive must be an absolute path")
     if not 1 <= args.limit <= MAX_BATCH or not 30 <= args.interval_seconds <= 86400:
         parser.error("limit must be 1–50 and interval must be 30–86400 seconds")
     if args.refresh_seconds is not None and args.refresh_seconds < args.interval_seconds:
         parser.error("refresh interval must be at least the batch interval")
-    years = os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+    years = os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
     if years not in {"1", "2", "3"}:
-        parser.error("FORTIWATCH_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
+        parser.error("BEACON_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
     engine = engine_from_env()
     try:
         while True:

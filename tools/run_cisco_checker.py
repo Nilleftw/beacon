@@ -158,7 +158,7 @@ def consume(
 
 def main() -> None:
     directory = os.getenv("CREDENTIALS_DIRECTORY")
-    if not directory or not (path := Path(directory) / "fw-cisco").is_file():
+    if not directory or not (path := Path(directory) / "beacon-cisco").is_file():
         return
     logging.disable(logging.CRITICAL)
     values = json.loads(path.read_bytes())

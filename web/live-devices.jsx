@@ -107,7 +107,7 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
  const headers=[['host',customize?'Device':'Hostname'],...locationHeaders,['vendor','Vendor'],
   ['model',servers?'Edition':'Model'],['firmware',servers?'Installed build':'Installed firmware'],['product','Product'],['sku',deviceCmdbIdLabel],['team','Team'],['lifecycle','Status'],...(showActions?[['action','Actions',false]]:[]),...(customize?[['open','Open',false]]:[])];
  const required=headers.map(([key])=>key).filter(key=>(customize?['host','open']:['host','lifecycle','action']).includes(key));
- const preferences=useTableColumns({storageKey:customize?(servers?'beacon-server-columns-v1':'fortiwatch-inventory-device-columns-v1'):null,headers,required,defaults:headers.map(([key])=>key).filter(key=>!customize||!(servers?['vendor','sku','lifecycle','action']:['product','sku','team','lifecycle','action']).includes(key))});
+ const preferences=useTableColumns({storageKey:customize?(servers?'beacon-server-columns-v1':'beacon-inventory-device-columns-v1'):null,headers,required,defaults:headers.map(([key])=>key).filter(key=>!customize||!(servers?['vendor','sku','lifecycle','action']:['product','sku','team','lifecycle','action']).includes(key))});
  const suppressed=team==null?[]:['team'];
  const chosen=(customize?preferences.visible:headers).filter(([key])=>!suppressed.includes(key));
  const visible=customize?[...chosen.filter(([key])=>key!=='open'),['open','Open',false]]:chosen;

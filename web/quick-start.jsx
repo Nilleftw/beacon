@@ -3,7 +3,7 @@ import {SectionNavigation} from './settings-navigation.jsx';
 import React, {useState} from 'react';
 import {InlineNotification, Link, Select, SelectItem, Stack} from '@carbon/react';
 
-const languageKey='fortiwatch-help-language-v1';
+const languageKey='beacon-help-language-v1';
 const guideLabels={
  sv:{title:'Hjälp',description:'Gemensam hjälp och guider för respektive arbetsområde.',back:"Tillbaka till Overview",language:'Språk'},
  en:{title:'Help',description:'General help and guides for each workspace.',back:'Back to Overview',language:'Language'},
@@ -61,6 +61,7 @@ function GuideLinks({language='en'}){
    <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/blob/main/LICENSE" target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
   </ul>

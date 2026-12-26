@@ -17,7 +17,7 @@ _ACTIONS = (
     "SITE_DECOMMISSIONED SITE_DELETED CUSTOMER_RETIRED CUSTOMER_RESTORED CUSTOMER_REMOVED SITE_ID_CHANGED"
 )
 _ACCOUNT_ACTIONS = "ACCOUNT_CREATED ACCOUNT_BLOCKED ACCOUNT_PASSWORD_RESET ACCOUNT_PASSWORD_CHANGED"
-_PRINCIPAL = "NULLIF(current_setting('fortiwatch.directory_principal_id', true), '')::uuid"
+_PRINCIPAL = "NULLIF(current_setting('beacon.directory_principal_id', true), '')::uuid"
 
 
 def _audit_constraint(actions: str) -> None:

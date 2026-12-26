@@ -94,9 +94,6 @@ jobs:
           actual=$(docker run --rm --network none "ghcr.io/$PACKAGE:$TAG" \
             python -c 'from beacon.build_info import running_revision; print(running_revision())')
           test "$actual" = "$SOURCE_REV"
-          # Earlier released Compose files import the local password helper by its old name.
-          docker run --rm --network none "ghcr.io/$PACKAGE:$TAG" \
-            python -c 'from beacon.local_auth import verify_password; from fortiwatch.local_auth import hash_password; assert verify_password("synthetic-release-probe-password", hash_password("synthetic-release-probe-password"))'
           python3 - <<'PY'
           from pathlib import Path
           p = Path("deploy/start.sh")
@@ -130,7 +127,7 @@ jobs:
             *) echo "Package visibility mismatch ($PUBLISH_VISIBILITY, HTTP $status)"; exit 1;;
           esac
           printf 'Verified candidate: %s\n' "$pinned"
-      - name: Promote verified candidate to stable
+      - name: Promote verified candidate to the new stable channel
         if: steps.revision.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,7 +136,7 @@ jobs:
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_REV"
           target="ghcr.io/$PACKAGE:$TAG"
-          stable="ghcr.io/$PACKAGE:stable"
+          stable="ghcr.io/$PACKAGE:stable-v2"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           docker pull "$target"
@@ -151,7 +148,7 @@ jobs:
           test "$actual" = "$expected"
           test "$(docker run --rm --network none "$stable" python -c 'from beacon.build_info import running_revision; print(running_revision())')" = "$SOURCE_REV"
           token=$(curl -fsS --get --data-urlencode "scope=repository:$PACKAGE:pull" https://ghcr.io/token | jq -r .token || true)
-          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/manifests/stable")
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$PACKAGE/manifests/stable-v2")
           case "$PUBLISH_VISIBILITY:$status" in
             private:401|private:403|private:404) echo "Anonymous stable download denied ($status)";;
             public:200) echo "Anonymous stable download permitted";;

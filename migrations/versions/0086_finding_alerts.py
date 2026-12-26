@@ -59,7 +59,7 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE public.{table} FORCE ROW LEVEL SECURITY")
         op.execute(
             f"CREATE POLICY alert_tenant ON public.{table} USING "
-            "(tenant_id = NULLIF(current_setting('fortiwatch.tenant_id',true),'')::uuid)"
+            "(tenant_id = NULLIF(current_setting('beacon.tenant_id',true),'')::uuid)"
         )
     op.execute("""
     CREATE FUNCTION public.finding_alert_recipients()

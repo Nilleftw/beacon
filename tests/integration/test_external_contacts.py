@@ -177,7 +177,7 @@ def test_http_permissions_expiry_resend_and_isolated_worker(tenant_context, monk
     owner, app, tenant, other, principal, (other_principal, viewer) = tenant_context
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=principal.id, role="admin"))
-    url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+    url = os.environ["BEACON_APP_DATABASE_URL"]
     path = "/api/settings/notification-contacts"
     query = "?workspace_id=" + str(tenant)
     body = {
@@ -187,7 +187,7 @@ def test_http_permissions_expiry_resend_and_isolated_worker(tenant_context, monk
         "critical": True,
         "kev": False,
     }
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     monkeypatch.setattr("beacon.external_contacts.diagnostic_worker_ready", lambda: True)
     monkeypatch.setattr("beacon.external_contacts.load_smtp_settings", lambda _: SETTINGS)
     with TestClient(create_app(ApiSettings("development", True, url, tenant, principal.id))) as client:
@@ -432,7 +432,7 @@ def test_production_csrf_and_anonymous_token_endpoint(tenant_context, monkeypatc
     from beacon.sessions import CSRF_COOKIE_NAME
 
     owner, app, tenant, _, principal, _ = tenant_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     monkeypatch.setattr("beacon.external_contacts.diagnostic_worker_ready", lambda: True)
     monkeypatch.setattr("beacon.external_contacts.load_smtp_settings", lambda _: SETTINGS)
     password = "synthetic-only-contact-role-password"
@@ -446,7 +446,7 @@ def test_production_csrf_and_anonymous_token_endpoint(tenant_context, monkeypatc
     )
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=principal.id, role="admin"))
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     with TestClient(create_production_app(settings), base_url=ORIGIN) as admin:
         assert (
             admin.post(
@@ -509,7 +509,7 @@ def test_upgrade_preserves_existing_internal_subscription(tenant_context):
                 cwd=ROOT,
                 env={
                     **os.environ,
-                    "FORTIWATCH_DATABASE_URL": target_url.render_as_string(hide_password=False),
+                    "BEACON_DATABASE_URL": target_url.render_as_string(hide_password=False),
                 },
                 check=True,
                 capture_output=True,

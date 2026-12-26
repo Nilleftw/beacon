@@ -18,7 +18,7 @@ _UI_BUILDS = {
 
 
 def create_app() -> FastAPI:
-    ui = os.environ.get("FORTIWATCH_WEB_VARIANT", "web")
+    ui = os.environ.get("BEACON_WEB_VARIANT", "web")
     if ui not in _UI_BUILDS:
         raise RuntimeError("Unknown web interface variant")
     frontend = _ROOT / _UI_BUILDS[ui]

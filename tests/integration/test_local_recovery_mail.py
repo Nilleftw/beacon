@@ -32,7 +32,7 @@ RELAY = "127.0.0.1"
 
 @pytest.fixture
 def worker():
-    url = os.environ.get("FORTIWATCH_DISPOSABLE_RECOVERY_WORKER_DATABASE_URL")
+    url = os.environ.get("BEACON_DISPOSABLE_RECOVERY_WORKER_DATABASE_URL")
     if not url:
         pytest.skip("disposable restricted recovery worker not configured")
     engine = create_engine(url, hide_parameters=True)

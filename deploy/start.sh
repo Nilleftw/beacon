@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 
-config=${BEACON_INSTALL_ENV_FILE:-${FW_INSTALL_ENV_FILE:-.env}}
-engine=${BEACON_CONTAINER_ENGINE:-${FW_CONTAINER_ENGINE:-docker}}
+config=${BEACON_INSTALL_ENV_FILE:-${BEACON_RUNTIME_INSTALL_ENV_FILE:-.env}}
+engine=${BEACON_CONTAINER_ENGINE:-${BEACON_RUNTIME_CONTAINER_ENGINE:-docker}}
 address=
 port=
 configure_only=false
@@ -46,7 +46,7 @@ if [[ -L "$config" || ( -e "$config" && ! -f "$config" ) ]]; then
   printf '%s\n' 'The deployment environment file must be a regular file.' >&2; exit 1
 fi
 if [[ -f "$config" ]]; then
-  if grep -Eq '^FW_(OWNER_DB_PASSWORD|IMAGE)=' "$config" &&
+  if grep -Eq '^BEACON_RUNTIME_(OWNER_DB_PASSWORD|IMAGE)=' "$config" &&
      [[ -z "${COMPOSE_PROJECT_NAME:-}" ]] && ! grep -Eq '^COMPOSE_PROJECT_NAME=.+' "$config"; then
     echo 'Set COMPOSE_PROJECT_NAME to the existing project before upgrading. See docs/RELEASING.md.' >&2
     exit 1
@@ -58,7 +58,7 @@ if [[ -f "$config" ]]; then
 else
   address=${address:-127.0.0.1}
   port=${port:-8443}
-  image=${BEACON_IMAGE:-${FW_IMAGE:-beacon:local}}
+  image=${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
   if [[ "$engine" == podman && "$image" != */* ]]; then image="localhost/$image"; fi
   read -r -s -p 'New Operator password (16+ characters): ' password
   printf '\n'
@@ -72,7 +72,7 @@ else
   temporary=$(mktemp "${config}.XXXXXX")
   trap 'rm -f -- "$temporary"' EXIT
   printf '%s\n' "$password" | "$engine" run --rm -i --network none "$image" \
-    python -m tools.compose_service configure | sed 's/^FW_/BEACON_/' > "$temporary"
+    python -m tools.compose_service configure | sed 's/^BEACON_RUNTIME_/BEACON_/' > "$temporary"
   unset password confirmation
   printf '%s\n' "BEACON_IMAGE=$image" 'BEACON_OPERATOR_NAME=operator' \
     "BEACON_BIND_ADDRESS=$address" "BEACON_HTTPS_PORT=$port" >> "$temporary"
@@ -84,6 +84,6 @@ if $configure_only; then
   exit 0
 fi
 "$engine" compose --env-file "$config" up -d --no-build
-address=$(sed -En 's/^(BEACON|FW)_BIND_ADDRESS=//p' "$config")
-port=$(sed -En 's/^(BEACON|FW)_HTTPS_PORT=//p' "$config")
+address=$(sed -En 's/^BEACON_BIND_ADDRESS=//p' "$config")
+port=$(sed -En 's/^BEACON_HTTPS_PORT=//p' "$config")
 printf 'Beacon: https://%s:%s (username: operator)\n' "${address:-127.0.0.1}" "${port:-8443}"

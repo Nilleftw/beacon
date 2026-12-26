@@ -33,7 +33,7 @@ from beacon.smtp_settings import load_smtp_settings
 from beacon.smtp_test_queue import enqueue_test, process_test_one, queue_counts
 from tools.compose_service import SMTP, db_url, secret
 
-CONFIG = Path("/run/fortiwatch/smtp-config/service.json")
+CONFIG = Path("/run/beacon/smtp-config/service.json")
 
 
 @contextmanager
@@ -56,17 +56,21 @@ def main() -> int:
     args = parser.parse_args()
     try:
         settings = load_smtp_settings(os.environ)
-        if settings is None and (args.command != "worker" or not os.environ.get("FW_SMTP_SETTINGS_DIR")):
+        if settings is None and (
+            args.command != "worker" or not os.environ.get("BEACON_RUNTIME_SMTP_SETTINGS_DIR")
+        ):
             print(json.dumps({"smtp": "disabled"}))
             return 0 if args.command == "status" else 1
         if CONFIG.exists():
-            os.environ["FW_SMTP_DB_PASSWORD"] = json.loads(CONFIG.read_text())["FW_SMTP_DB_PASSWORD"]
-        if args.command == "worker" and not os.environ.get("FW_SMTP_DB_PASSWORD"):
+            os.environ["BEACON_RUNTIME_SMTP_DB_PASSWORD"] = json.loads(CONFIG.read_text())[
+                "BEACON_RUNTIME_SMTP_DB_PASSWORD"
+            ]
+        if args.command == "worker" and not os.environ.get("BEACON_RUNTIME_SMTP_DB_PASSWORD"):
             # Older source installations have no queue role until upgraded.
             print(json.dumps({"smtp": "unavailable", "code": "SMTP_QUEUE_NOT_PROVISIONED"}))
             return 0
         engine = create_engine(
-            db_url(SMTP, secret("FW_SMTP_DB_PASSWORD")), hide_parameters=True, pool_pre_ping=True,
+            db_url(SMTP, secret("BEACON_RUNTIME_SMTP_DB_PASSWORD")), hide_parameters=True, pool_pre_ping=True,
             connect_args={"connect_timeout": 5, "options": "-c statement_timeout=5000"},
         )
         try:
@@ -80,7 +84,7 @@ def main() -> int:
                 enqueue_test(engine, uuid4(), address.rstrip("\r\n"))
                 print(json.dumps({"smtp": "queued"}))
                 return 0
-            heartbeat = os.environ.get("FW_SMTP_HEARTBEAT_DIR")
+            heartbeat = os.environ.get("BEACON_RUNTIME_SMTP_HEARTBEAT_DIR")
             next_check = 0.0
             while True:
                 if heartbeat and time.monotonic() >= next_check:
@@ -88,14 +92,14 @@ def main() -> int:
                     queue_counts(engine)
                     (Path(heartbeat) / "ready").touch(mode=0o600)
                     next_check = time.monotonic() + 10
-                if os.environ.get("FW_SMTP_SETTINGS_DIR"):
+                if os.environ.get("BEACON_RUNTIME_SMTP_SETTINGS_DIR"):
                     try:
                         settings = load_smtp_settings(os.environ)
                     except SMTPConfigurationError:
                         settings = None
                 with _deadline(30):
                     completed = process_test_one(engine, settings)
-                    origin = os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", "")
+                    origin = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", "")
                     contact_completed = (None if completed is not None
                                          else deliver_verification_one(engine, settings, origin))
                     alert_completed = (None if completed is not None or contact_completed is not None

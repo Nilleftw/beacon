@@ -30,8 +30,8 @@ const close = (actual, expected) => expect(Math.abs(actual - expected)).toBeLess
         await page.goto(base + hash);
         const table = page.getByRole('table', { name, exact: true });
         await expect(table).toBeVisible();
-        await expect(table).toHaveAttribute('data-fortiwatch-table', id);
-        await expect(page.locator('main table:not([data-fortiwatch-table])')).toHaveCount(0);
+        await expect(table).toHaveAttribute('data-beacon-table', id);
+        await expect(page.locator('main table:not([data-beacon-table])')).toHaveCount(0);
         const metrics = await table.evaluate(t => {
           const height = e => e.getBoundingClientRect().height;
           return {

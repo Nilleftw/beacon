@@ -142,7 +142,7 @@ export const tablePageSizes=[25,50,100];
 export function TableLoading({columns,label,showToolbar=true}){
  return <>
   {label&&<span className="cds--assistive-text" role="status">{label}</span>}
-  <div className="fortiwatch-table-loading" aria-busy="true">
+  <div className="beacon-table-loading" aria-busy="true">
    <DataTableSkeleton aria-hidden="true" showHeader={false} showToolbar={showToolbar} columnCount={columns}/>
   </div>
  </>;
@@ -328,7 +328,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  {!externalFilters&&<ColumnFilterSummary catalog={catalog} definitions={multiple&&sidebar.filterOpen?[]:filterDefinitions} options={filterOptions} selected={filters} scopeLabel={filterScopeLabel} routeFilter={routeFilter}
   onChange={applyFilters} focusFallbackId={multiple?id+'-filter':id+(showToolbar?'-search':'-table-region')}/>}
  {showToolbar&&<TableToolbar size={controls} aria-label={(title||id)+' controls'}>
- {selectable&&<TableBatchActions {...batchProps} className="fortiwatch-batch-actions">{batchActions.map(action=><TableBatchAction key={action.label} renderIcon={Checkmark}
+ {selectable&&<TableBatchActions {...batchProps} className="beacon-batch-actions">{batchActions.map(action=><TableBatchAction key={action.label} renderIcon={Checkmark}
   disabled={action.disabled||selectedRows.length<(action.minimum??1)||selectedRows.length>25}
   onClick={event=>action.review(selectedRows.map(row=>row.id),batchProps.onCancel,event.currentTarget)}>{action.label}</TableBatchAction>)}</TableBatchActions>}
  <TableToolbarContent className={catalog?"compact-table-tools catalog-table-tools":compactSearch?"compact-table-tools":undefined} inert={batchActive||undefined}>
@@ -353,7 +353,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
     selected={filters[filter.key]??[]} onChange={values=>applyFilters({...filters,[filter.key]:values})}/>)}
   </Stack>
  </AccordionItem></Accordion>}
- <div ref={tableScroll} className={stickyColumns?"scenario-table-scroll scenario-table-sticky-columns":"scenario-table-scroll"} id={id+'-table-region'} tabIndex={0} role="region" aria-label={(title||id)+' table'}><Table {...getTableProps()} aria-label={title||id} data-fortiwatch-table={id}><TableHead><TableRow>{expand&&<TableExpandHeader id={id+'-expand'} aria-label="Row expansion">
+ <div ref={tableScroll} className={stickyColumns?"scenario-table-scroll scenario-table-sticky-columns":"scenario-table-scroll"} id={id+'-table-region'} tabIndex={0} role="region" aria-label={(title||id)+' table'}><Table {...getTableProps()} aria-label={title||id} data-beacon-table={id}><TableHead><TableRow>{expand&&<TableExpandHeader id={id+'-expand'} aria-label="Row expansion">
  {canBulkExpand&&<IconButton kind="ghost" size="sm" label={expandLabel} align="bottom-start" autoAlign
   aria-expanded={collapsePage} aria-controls={collapsePage?expandedOnPage.map(rowId=>id+'-row-'+rowId).join(' '):undefined}
   onClick={toggleVisibleExpansion}><BulkIcon size={16} aria-hidden="true"/></IconButton>}
@@ -364,7 +364,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   const filter=!toolbarFilters&&filterDefinitions.find(definition=>definition.key===h.key);
   const control=filter&&<ColumnFilter filter={filter} options={filterOptions[h.key]} selected={filters[h.key]??[]}
    onChange={values=>applyFilters({...filters,[h.key]:values})}/>;
-  return <TableHeader key={key} id={headerId} className={['fw-column-'+h.key,h.header==='Open'&&'fw-open-column',control&&'filterable-column',h.key===primaryColumn&&'primary-text-column'].filter(Boolean).join(' ')} decorator={control||undefined} isSortable={isSortable} sortDirection={sort.direction} isSortHeader={isSortHeader} onClick={()=>{
+  return <TableHeader key={key} id={headerId} className={['beacon-column-'+h.key,h.header==='Open'&&'beacon-open-column',control&&'filterable-column',h.key===primaryColumn&&'primary-text-column'].filter(Boolean).join(' ')} decorator={control||undefined} isSortable={isSortable} sortDirection={sort.direction} isSortHeader={isSortHeader} onClick={()=>{
    const direction=!isSortHeader||sort.direction==='NONE'?'ASC':sort.direction==='ASC'?'DESC':'NONE';
    changeSort({key:h.key,direction});
   }}>{h.header}</TableHeader>;
@@ -378,7 +378,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  {row.cells.map(cell=>{
   const value=batchActive&&batchActionColumns.includes(cell.info.header)&&React.isValidElement(cell.value)
    ?React.cloneElement(cell.value,{disabled:true}):cell.value;
-  return <TableCell key={cell.id} data-table-column={cell.info.header} className={headers.some(([key,label])=>key===cell.info.header&&label==='Open')?'fw-open-column':undefined} {...(cell.info.header===rowHeader?{as:"th",scope:"row"}:{})}>{value}</TableCell>;
+  return <TableCell key={cell.id} data-table-column={cell.info.header} className={headers.some(([key,label])=>key===cell.info.header&&label==='Open')?'beacon-open-column':undefined} {...(cell.info.header===rowHeader?{as:"th",scope:"row"}:{})}>{value}</TableCell>;
  })}</>;
  const isExpanded=setListPosition?(listPosition?.expanded??[]).includes(row.id):row.isExpanded;
  const onExpand=setListPosition?()=>setListPosition(old=>{

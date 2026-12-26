@@ -231,7 +231,7 @@ for(const width of [1440,390,320])test('Independent catalog and scoped status at
    await expect.poll(()=>scopes).toEqual([null,'East','']);
   }
   outcome='failure';
-  await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'fortiwatch-session-change'})));
+  await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'beacon-session-change'})));
   await expect(page.getByText(/Status unavailable.*select All advisories/)).toBeVisible();
   await page.getByRole('tab',{name:'All',exact:true}).click();
   await expect(page.getByText('Status unavailable. Reload to retry.')).toBeVisible();

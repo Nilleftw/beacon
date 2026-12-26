@@ -3,9 +3,9 @@ services:
   web:
     environment:
       BEACON_MSRC_SYNC_AVAILABLE: "0"
-      FW_KEV_SYNC_DIR: ""
-      FW_FORTIOS_SYNC_DIR: ""
-      FW_FORTINET_HISTORY_ENABLED: "0"
+      BEACON_RUNTIME_KEV_SYNC_DIR: ""
+      BEACON_RUNTIME_FORTIOS_SYNC_DIR: ""
+      BEACON_RUNTIME_FORTINET_HISTORY_ENABLED: "0"
   checker-plan:
     profiles: [checker]
   checker:

@@ -504,7 +504,7 @@ for(const width of [1512,390,320]){
  test('All devices opens customer-only Inventory across teams and sites at '+width+'px',async({page,baseURL},testInfo)=>{
   await page.setViewportSize({width,height:width===1512?982:844});
   const requests=[];
-  await page.addInitScript(name=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify(name)),team);
+  await page.addInitScript(name=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify(name)),team);
   await fixture(page,baseURL,{readOnly:width===390,assetRows:customerInventoryRows,
    teamNames:()=>[team,otherTeam],onAssets:url=>requests.push([url.searchParams.get('workspace_id'),url.searchParams.has('team_scope')])});
   await page.goto('/#/customers');
@@ -534,7 +534,7 @@ for(const width of [1512,390,320]){
   await expect(picker).toBeDisabled();
   if(width===1512)await expect(picker).toContainText('All teams');
   else await expect(picker).toHaveAccessibleName('Team: All teams');
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('fortiwatch-workspace-team-v2')))).toBe(team);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('beacon-workspace-team-v2')))).toBe(team);
   await fit(page,width);
   await capture(page,testInfo,'all-devices-inventory');
   await link(page,'Back to '+customerA).click();

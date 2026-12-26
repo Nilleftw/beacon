@@ -20,9 +20,9 @@ def upgrade() -> None:
     for table in ("tenants", "sites"):
         op.execute(f"""CREATE POLICY entra_session_directory ON {table} FOR SELECT USING (
             EXISTS (SELECT 1 FROM auth_sessions AS s
-              WHERE s.id_hash = NULLIF(current_setting('fortiwatch.directory_entra_session', true), '')
+              WHERE s.id_hash = NULLIF(current_setting('beacon.directory_entra_session', true), '')
                 AND s.principal_id =
-                    NULLIF(current_setting('fortiwatch.directory_principal_id', true), '')::uuid
+                    NULLIF(current_setting('beacon.directory_principal_id', true), '')::uuid
                 AND s.entra_app_role IN ('admin','analyst','viewer')
                 AND LEAST(s.expires_at, s.absolute_expires_at) > clock_timestamp())
         )""")

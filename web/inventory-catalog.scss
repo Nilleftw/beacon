@@ -6,20 +6,20 @@
 .inventory-catalog-context {
  margin-block: s.$spacing-05;
 }
-[data-fortiwatch-table="firmware-catalog"] {
- .fw-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
- td[data-table-column="open"],.fw-column-open {
+[data-beacon-table="firmware-catalog"] {
+ .beacon-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="open"],.beacon-column-open {
   padding-inline:0;text-align:center;vertical-align:middle;
  }
- .fw-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
+ .beacon-column-open .cds--table-header-label {padding-inline:0;text-align:center;}
  td[data-table-column="source"] a {white-space:nowrap;}
 }
-[data-fortiwatch-table="model-catalogue"] {
- .fw-column-action {inline-size:s.$spacing-09 + s.$spacing-05;}
- td[data-table-column="action"],.fw-column-action {
+[data-beacon-table="model-catalogue"] {
+ .beacon-column-action {inline-size:s.$spacing-09 + s.$spacing-05;}
+ td[data-table-column="action"],.beacon-column-action {
   padding-inline:0;text-align:center;vertical-align:middle;
  }
- .fw-column-action .cds--table-header-label {padding-inline:0;text-align:center;}
+ .beacon-column-action .cds--table-header-label {padding-inline:0;text-align:center;}
 }
 
 .model-lifecycle-summary {

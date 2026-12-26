@@ -6,7 +6,7 @@ const weak='1234567890123456';
 const blockedMessage='Choose a less common or less predictable password. A unique passphrase works well.';
 const viewports=[[1512,false],[390,false],[1512,true]];
 for(const [width,light] of viewports)test('one-time credential is retained and locked during password setup at '+width+' '+(light?'light':'dark'),async({page},info)=>{
- if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
+ if(light)await page.addInitScript(()=>localStorage.setItem('beacon-theme','light'));
  const writes=[];
  await page.setViewportSize({width,height:width===1512?982:844});
  await page.route('**/auth/session',route=>route.fulfill({json:{authenticated:false,auth_mode:'local'}}));
@@ -47,7 +47,7 @@ for(const [width,light] of viewports)test('one-time credential is retained and l
 });
 
 for(const [width,light] of viewports)test('local user changes own password from Account at '+width+' '+(light?'light':'dark'),async({page},info)=>{
- if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
+ if(light)await page.addInitScript(()=>localStorage.setItem('beacon-theme','light'));
  await page.setViewportSize({width,height:900});
  const requests=[];
  await page.route(/\/(?:auth|api)\//,route=>{

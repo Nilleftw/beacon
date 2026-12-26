@@ -45,7 +45,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE workflow_events ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE workflow_events FORCE ROW LEVEL SECURITY")
-    predicate = "tenant_id = NULLIF(current_setting('fortiwatch.tenant_id', true), '')::uuid"
+    predicate = "tenant_id = NULLIF(current_setting('beacon.tenant_id', true), '')::uuid"
     op.execute("CREATE POLICY workflow_events_tenant_scope ON workflow_events "
                f"USING ({predicate}) WITH CHECK ({predicate})")
     op.execute("""

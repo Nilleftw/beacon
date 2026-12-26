@@ -17,11 +17,12 @@ import psycopg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-SCHEMA = "0106_login_protection"
+SCHEMA = "0107_beacon_namespace"
+PRE_NAMESPACE_SCHEMA = "0106_login_protection"
 LIMIT = 64 * 1024**2
 MAX_PACKAGE = LIMIT + 9 * 1024**2
 MAGIC = b"Beacon-1\0"
-SOCKET = "/run/fortiwatch/backup/service.sock"
+SOCKET = "/run/beacon/backup/service.sock"
 FILES = (
     "smtp-settings/settings.json",
     "entra-settings/settings.json",
@@ -31,7 +32,7 @@ FILES = (
     "tls/server.crt",
     "tls/server.key",
 )
-IDS = ("FW_TENANT_ID", "FW_OPERATOR_ID", "FW_EVALUATOR_ID")
+IDS = ("BEACON_RUNTIME_TENANT_ID", "BEACON_RUNTIME_OPERATOR_ID", "BEACON_RUNTIME_EVALUATOR_ID")
 
 
 def cipher(password, salt):
@@ -59,7 +60,7 @@ def pack(parts, mode, ids, password):
     return MAGIC + salt + nonce + cipher(password, salt).encrypt(nonce, stream.getvalue(), MAGIC)
 
 
-def unpack(blob, password):
+def unpack(blob, password, *, namespace_migration=False):
     if not blob.startswith(MAGIC) or len(blob) > MAX_PACKAGE:
         raise ValueError
     data = memoryview(blob)[len(MAGIC) :]
@@ -78,11 +79,15 @@ def unpack(blob, password):
         manifest = json.loads(archive.read("manifest.json"))
         parts = {k: archive.read(k) for k in names if k != "manifest.json"}
     ids = manifest["identities"]
+    expected_ids = (
+        tuple("FW_" + key.removeprefix("BEACON_RUNTIME_") for key in IDS) if namespace_migration else IDS
+    )
+    expected_schema = PRE_NAMESPACE_SCHEMA if namespace_migration else SCHEMA
     if (
         manifest["version"] != 1
-        or manifest["schema"] != SCHEMA
+        or manifest["schema"] != expected_schema
         or manifest["postgres"] != 17
-        or set(ids) != set(IDS)
+        or set(ids) != set(expected_ids)
         or len({UUID(v) for v in ids.values()} | {UUID(int=0)}) != 4
         or manifest["mode"] not in ("full", "database")
         or (manifest["mode"] == "database" and len(parts) != 1)
@@ -91,7 +96,7 @@ def unpack(blob, password):
         or manifest["sha256"] != {k: hashlib.sha256(v).hexdigest() for k, v in parts.items()}
     ):
         raise ValueError
-    return ids, parts
+    return {new: ids[old] for old, new in zip(expected_ids, IDS, strict=True)}, parts
 
 
 def settings(root):
@@ -113,15 +118,15 @@ def dump(config, stop, host="db", port=5432):
         PATH=os.environ["PATH"],
         PGHOST=host,
         PGPORT=str(port),
-        PGDATABASE="fortiwatch",
+        PGDATABASE="beacon",
         PGUSER="beacon_backup",
-        PGPASSWORD=config["FW_BACKUP_DB_PASSWORD"],
+        PGPASSWORD=config["BEACON_RUNTIME_BACKUP_DB_PASSWORD"],
         PGCONNECT_TIMEOUT="5",
     )
     with psycopg.connect(
         host=host,
         port=port,
-        dbname="fortiwatch",
+        dbname="beacon",
         user=env["PGUSER"],
         password=env["PGPASSWORD"],
         connect_timeout=5,
@@ -137,7 +142,7 @@ def dump(config, stop, host="db", port=5432):
         if not conn.execute(
             "SELECT 1 FROM bootstrap_local_credential WHERE state='ACTIVE' AND auth_mode='local' "
             "AND initial_hash IS DISTINCT FROM password_hash AND principal_id=%s AND workspace_id=%s",
-            (config["FW_OPERATOR_ID"], config["FW_TENANT_ID"]),
+            (config["BEACON_RUNTIME_OPERATOR_ID"], config["BEACON_RUNTIME_TENANT_ID"]),
         ).fetchone():
             raise ValueError
         snapshot = conn.execute("SELECT pg_export_snapshot()").fetchone()[0]
@@ -165,7 +170,7 @@ def dump(config, stop, host="db", port=5432):
 
 
 class Worker:
-    def __init__(self, config, root=Path("/var/lib/fortiwatch"), database=dump):
+    def __init__(self, config, root=Path("/var/lib/beacon"), database=dump):
         self.config, self.root, self.database = config, root, database
         self.lock = threading.Lock()
         self.state = {"status": "idle"}
@@ -248,4 +253,4 @@ def serve(worker, path=SOCKET):
 
 
 if __name__ == "__main__":
-    serve(Worker(json.loads(Path("/run/fortiwatch/config/service.json").read_text())))
+    serve(Worker(json.loads(Path("/run/beacon/config/service.json").read_text())))

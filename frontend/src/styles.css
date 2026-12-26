@@ -2020,7 +2020,7 @@ a { text-underline-offset: 3px; }
 .column-filter-slot { display: inline-flex; flex: none; }
 .column-filter-compact { display: none; }
 .workqueue-toolbar.column-filter-only-toolbar { display: none; }
-.fw-carbon-filter-theme > .column-filter-trigger.cds--btn {
+.beacon-carbon-filter-theme > .column-filter-trigger.cds--btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   gap: var(--space-08); min-width: var(--space-24); min-height: var(--space-24); padding: 0;
 }
@@ -2041,6 +2041,6 @@ a { text-underline-offset: 3px; }
   .column-filter-slot { display: none; }
   .column-filter-compact { display: inline-flex; }
 }
-.column-filter-compact.fw-carbon-filter-theme > .column-filter-trigger.cds--btn {
+.column-filter-compact.beacon-carbon-filter-theme > .column-filter-trigger.cds--btn {
   min-height: 44px; padding-inline: var(--space-12);
 }

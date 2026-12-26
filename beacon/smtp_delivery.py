@@ -93,16 +93,16 @@ class SMTPSettings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> SMTPSettings | None:
-        enabled = env.get("FW_SMTP_ENABLED", "0")
+        enabled = env.get("BEACON_RUNTIME_SMTP_ENABLED", "0")
         if enabled in {"", "0"}:
             return None
         if enabled != "1":
             raise SMTPConfigurationError("SMTP_INVALID_OPT_IN")
-        host = env.get("FW_SMTP_HOST", "")
-        tls = env.get("FW_SMTP_TLS", "starttls")
-        port = env.get("FW_SMTP_PORT", "")
-        sender = env.get("FW_SMTP_FROM", "")
-        username = env.get("FW_SMTP_USERNAME", "")
+        host = env.get("BEACON_RUNTIME_SMTP_HOST", "")
+        tls = env.get("BEACON_RUNTIME_SMTP_TLS", "starttls")
+        port = env.get("BEACON_RUNTIME_SMTP_PORT", "")
+        sender = env.get("BEACON_RUNTIME_SMTP_FROM", "")
+        username = env.get("BEACON_RUNTIME_SMTP_USERNAME", "")
         if not _relay_host(host) or tls not in {"starttls", "implicit"}:
             raise SMTPConfigurationError("SMTP_INVALID_RELAY")
         if port and (not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535):
@@ -111,7 +111,7 @@ class SMTPSettings:
             raise SMTPConfigurationError("SMTP_INVALID_SENDER")
         if len(username) > 256 or any(not 33 <= ord(char) <= 126 for char in username):
             raise SMTPConfigurationError("SMTP_INVALID_USERNAME")
-        password = _password(env.get("FW_SMTP_SECRET_PATH", "")) if username else ""
+        password = _password(env.get("BEACON_RUNTIME_SMTP_SECRET_PATH", "")) if username else ""
         return cls(host, int(port) if port else (465 if tls == "implicit" else 587),
                    cast(TLSMode, tls), sender, username, password)
 

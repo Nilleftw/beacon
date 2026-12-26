@@ -22,7 +22,7 @@ const megatableCases=archivedAdvisories;
 const {east,west,title}=fixture;
 const directoryTeams=[east,west,'SMB','Unassigned'];
 const teamChoices=[...directoryTeams,'All teams'];
-const workspaceTeamStorage='fortiwatch-megatable-v2-team';
+const workspaceTeamStorage='beacon-megatable-v2-team';
 function savedWorkspaceTeam(){
  try{const team=JSON.parse(localStorage.getItem(workspaceTeamStorage));return teamChoices.includes(team)?team:'All teams';}
  catch{return 'All teams';}
@@ -36,7 +36,7 @@ const knownFamilies=Object.fromEntries(['Fortinet','Cisco'].map(vendor=>[
 const archivedAssessmentIds=new Set(archivedAdvisories.flatMap(advisory=>advisory.archivedRows.map(row=>row.id)));
 const seedDevices=archivedAssets.map(asset=>({...asset,hostname:asset.host,siteId:siteKey(asset),version:asset.version||'',external:'',advisory:null}));
 function useDirectoryState(name,initial){
- const key='fortiwatch-inventory-v1-'+name;
+ const key='beacon-inventory-v1-'+name;
  const [state,setState]=useState(()=>{try{const saved=JSON.parse(localStorage.getItem(key));if(Array.isArray(saved))return saved;}catch{}return initial;});
  useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{}},[key,state]);
  return [state,setState];
@@ -101,7 +101,7 @@ const sectionPages={
  customers:{href:'#/assets/customers',label:'Customers'},
  system:{href:'#/system',label:'System overview'},
 };
-const navigationId='fortiwatch-navigation';
+const navigationId='beacon-navigation';
 function Page({title,back,returnLink,topLevel=false,actions,description,children}){
  const route=read();
  const customerDirectory=route[0]==='assets'&&['customers','sites'].includes(route[1]);
@@ -194,7 +194,7 @@ function App(){
    media.addEventListener('change',update);
    return ()=>media.removeEventListener('change',update);
  },[]);
- const scenarioStorage='fortiwatch.synthetic.workflow.v1';
+ const scenarioStorage='beacon.synthetic.workflow.v1';
  const loadScenario=raw=>{try{return JSON.parse(raw)||{};}catch{return {};}};
  const [scenarioRecords,setScenarioRecords]=useState(()=>{
   try{return loadScenario(localStorage.getItem(scenarioStorage));}catch{return {};}
@@ -722,7 +722,7 @@ function App(){
  <Header aria-label="Beacon">
   <SkipToContent href="#main-content" onClick={event=>{event.preventDefault();closeNavigation();document.getElementById('main-content').focus();}}/>
   {!desktop&&<HeaderMenuButton ref={menuButton} aria-label={navOpen?'Close navigation':'Open navigation'} aria-expanded={!desktop&&navOpen} aria-controls={navigationId} isActive={!desktop&&navOpen} onClick={()=>setNavOpen(open=>!open)}/>}
-  <HeaderName className="fortiwatch-header-name" href="#/work/scenarios/home" prefix="" aria-label="Beacon: Vulnerability overview" aria-current={scenarioPath&&route[2]==='home'?'page':undefined}>Beacon</HeaderName>
+  <HeaderName className="beacon-header-name" href="#/work/scenarios/home" prefix="" aria-label="Beacon: Vulnerability overview" aria-current={scenarioPath&&route[2]==='home'?'page':undefined}>Beacon</HeaderName>
   {desktop&&<HeaderNavigation aria-label="Beacon navigation">
    <HeaderMenuItem href="#/work/scenarios" isActive={advisoryNavActive}>Advisories</HeaderMenuItem>
    {navGroups.map(({name,items})=><HeaderMenu key={name} aria-label={name} menuLinkName={name}>

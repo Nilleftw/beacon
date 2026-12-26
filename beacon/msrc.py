@@ -259,9 +259,9 @@ def sync(engine: Engine, month: str) -> int:
 
 
 def history_years() -> int:
-    value = os.environ.get("FORTIWATCH_ADVISORY_HISTORY_YEARS", "3")
+    value = os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
     if value not in {"1", "2", "3"}:
-        raise ValueError("FORTIWATCH_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
+        raise ValueError("BEACON_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
     return int(value)
 
 

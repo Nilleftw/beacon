@@ -161,9 +161,9 @@ def upgrade() -> None:
     END;
     $$;
     DO $$ BEGIN
-      IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='fortiwatch_entra_sync') THEN
+      IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='beacon_entra_sync') THEN
         REVOKE EXECUTE ON FUNCTION public.entra_sync_heartbeat(),public.claim_entra_sync_target(),
-          public.finish_entra_sync_target(uuid,uuid,uuid,text) FROM fortiwatch_entra_sync;
+          public.finish_entra_sync_target(uuid,uuid,uuid,text) FROM beacon_entra_sync;
       END IF;
     END $$;
     REVOKE ALL ON FUNCTION public.entra_graph_config_status(),public.configure_entra_graph(uuid,uuid),

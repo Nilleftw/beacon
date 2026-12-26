@@ -55,7 +55,7 @@ function nextFor(advisory,phases){
 }
 function acceptHandoff(payload,item,group){
  const {record}=payload||{};
- if(payload?.format!=='fortiwatch-synthetic-handoff-v1'||payload.scope!==locator(item,group)||
+ if(payload?.format!=='beacon-synthetic-handoff-v1'||payload.scope!==locator(item,group)||
     payload.revision!==item.rev||!record||![...ownerChoices,''].includes(record.owner)||
     !Array.isArray(record.events)||!Array.isArray(record.ownerEvents))return null;
  const names=new Set(group[2].map(d=>d[0]));
@@ -222,7 +222,7 @@ export function WorkflowScenarios({route,Page,TableView,records,setRecords,compa
  }
  function downloadHandoff(){
   const record=recordFor(advisory,group);
-  const payload={format:'fortiwatch-synthetic-handoff-v1',scope:locator(advisory,group),revision:advisory.rev,
+  const payload={format:'beacon-synthetic-handoff-v1',scope:locator(advisory,group),revision:advisory.rev,
    record:{owner:record.owner,events:record.events,ownerEvents:record.ownerEvents||[]}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='beacon-'+advisory.id+'-'+group[0]+'-handoff.json';

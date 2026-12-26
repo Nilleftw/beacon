@@ -170,7 +170,7 @@ def normalize(raw: bytes) -> dict[str, object]:
         "schema", "advisory_id", "source_url", "observed_at", "provenance", "evidence"
     }:
         raise ValueError("invalid manual envelope fields")
-    if doc["schema"] != "fortiwatch.manual-evidence.v1":
+    if doc["schema"] != "beacon.manual-evidence.v1":
         raise ValueError("unsupported manual envelope schema")
     if not isinstance(doc["source_url"], str) or advisory_url(doc["source_url"]) != doc["advisory_id"]:
         raise ValueError("source/advisory identity mismatch")

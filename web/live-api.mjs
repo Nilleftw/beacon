@@ -7,7 +7,7 @@ export async function api(path,{method='GET',json,body,headers={},csrf=true,sign
     &&['/api/assets','/api/advisories','/api/findings','/api/my-work','/api/msp/advisory-status','/api/msp/overview','/api/findings/overview','/api/findings/technician-items','/api/findings/action-notices'].includes(path.split('?')[0])){
   path+=(path.includes('?')?'&':'?')+'area=servers';
  }
- const token=csrf&&method!=='GET'&&document.cookie.split('; ').find(x=>x.startsWith('__Host-fortiwatch-csrf='))?.split('=')[1];
+ const token=csrf&&method!=='GET'&&document.cookie.split('; ').find(x=>x.startsWith('__Host-beacon-csrf='))?.split('=')[1];
  const res=await fetch(path,{method,signal,credentials:'same-origin',cache:'no-store',redirect:'error',
   body:json===undefined?body:JSON.stringify(json),headers:{...(json===undefined?{}:{'Content-Type':'application/json'}),
    ...(token?{'X-CSRF-Token':decodeURIComponent(token)}:{}),...headers}});

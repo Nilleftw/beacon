@@ -25,7 +25,7 @@ from beacon.smtp_settings import load_gui_smtp_settings
 from tools.compose_service import RECOVERY_CLEANUP, RECOVERY_MAIL, db_url, secret
 from tools.smtp_delivery import _deadline
 
-CONFIG = Path("/run/fortiwatch/recovery-config/service.json")
+CONFIG = Path("/run/beacon/recovery-config/service.json")
 MAIL_FUNCS = (
     "public.claim_account_invitation(text)",
     "public.finish_account_invitation(uuid,text,text)",
@@ -64,15 +64,15 @@ def main() -> int:
     cleanup = mode.startswith("cleanup")
     settings = None
     origin = ""
-    recovery_mode = os.environ.get("FW_LOCAL_RECOVERY_ENABLED", "0")
+    recovery_mode = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED", "0")
     if not cleanup and recovery_mode not in {"1", "auto"}:
         print(json.dumps({"local_recovery_mail": "disabled"}))
         return 0
     if (not cleanup and recovery_mode == "auto" and not CONFIG.exists()
-            and not os.environ.get("FW_RECOVERY_MAIL_DB_PASSWORD")):
+            and not os.environ.get("BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD")):
         print(json.dumps({"local_recovery_mail": "not_configured"}), flush=True)
         return 0
-    if cleanup and not CONFIG.exists() and not os.environ.get("FW_RECOVERY_CLEANUP_DB_PASSWORD"):
+    if cleanup and not CONFIG.exists() and not os.environ.get("BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD"):
         print(json.dumps({"local_recovery_cleanup": "not_configured"}), flush=True)
         if mode == "cleanup":
             # A legacy source install without credentials has never enabled this queue.
@@ -92,8 +92,12 @@ def main() -> int:
                 settings = SMTPSettings.from_env(os.environ)
             if settings is None and (recovery_mode != "auto" or mode.endswith("status")):
                 raise ValueError("SMTP not configured")
-            origin = _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
-        key = "FW_RECOVERY_CLEANUP_DB_PASSWORD" if cleanup else "FW_RECOVERY_MAIL_DB_PASSWORD"
+            origin = _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
+        key = (
+            "BEACON_RUNTIME_RECOVERY_CLEANUP_DB_PASSWORD"
+            if cleanup
+            else "BEACON_RUNTIME_RECOVERY_MAIL_DB_PASSWORD"
+        )
         password = _read_credential(key)
         role = RECOVERY_CLEANUP if cleanup else RECOVERY_MAIL
         engine = create_engine(

@@ -1,6 +1,6 @@
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "fortiwatch-theme";
+const STORAGE_KEY = "beacon-theme";
 
 export function readTheme(): Theme {
   try {

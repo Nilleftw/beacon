@@ -13,7 +13,7 @@ from beacon.sessions import new_oauth_request
 
 @pytest.fixture
 def settings():
-    return OidcSettings(uuid4(), uuid4(), "https://fortiwatch.example", "s" * 32, "k" * 32)
+    return OidcSettings(uuid4(), uuid4(), "https://beacon.example", "s" * 32, "k" * 32)
 
 
 def _metadata(settings):

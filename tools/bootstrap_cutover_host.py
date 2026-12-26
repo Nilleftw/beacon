@@ -24,7 +24,7 @@ from beacon.local_auth import LocalAuthSettings, _valid_hash
 
 Layout = Literal["source", "prebuilt"]
 MAX_FILE = 64 * 1024
-PROJECTION = "/run/fortiwatch/config"
+PROJECTION = "/run/beacon/config"
 
 
 class HostCutoverUnavailable(RuntimeError):
@@ -180,9 +180,9 @@ class LocalCompose:
             "psql",
             "-XAtw",
             "-U",
-            "fortiwatch_owner",
+            "beacon_owner",
             "-d",
-            "fortiwatch",
+            "beacon",
             "-v",
             "ON_ERROR_STOP=1",
             "-c",
@@ -246,10 +246,10 @@ class LocalCompose:
         projected = dict(entries)
         if len(projected) != len(entries):
             raise HostCutoverUnavailable("Stopped web container has duplicate credential settings")
-        if "FW_OPERATOR_NAME" in keys:
-            projected.setdefault("FW_OPERATOR_NAME", "operator")
-        if "FW_AUTH_MODE" in keys:
-            projected.setdefault("FW_AUTH_MODE", "local")
+        if "BEACON_RUNTIME_OPERATOR_NAME" in keys:
+            projected.setdefault("BEACON_RUNTIME_OPERATOR_NAME", "operator")
+        if "BEACON_RUNTIME_AUTH_MODE" in keys:
+            projected.setdefault("BEACON_RUNTIME_AUTH_MODE", "local")
         if projected != values:
             raise HostCutoverUnavailable("Stopped web container has an outdated credential projection")
 
@@ -324,8 +324,8 @@ def _env(lines: str, keys: set[str]) -> dict[str, str]:
             continue
         key, sep, value = line.partition("=")
         key = key.strip().removeprefix("export ").strip()
-        if key.startswith("BEACON_"):
-            key = "FW_" + key.removeprefix("BEACON_")
+        if key.startswith("BEACON_") and not key.startswith("BEACON_RUNTIME_"):
+            key = "BEACON_RUNTIME_" + key.removeprefix("BEACON_")
         if sep and key in keys:
             try:
                 words = shlex.split(value, comments=True)
@@ -343,7 +343,11 @@ def _edit_env(lines: str, values: dict[str, str]) -> str:
     remaining = dict(values)
     for line in lines.splitlines(keepends=True):
         key = line.partition("=")[0].strip().removeprefix("export ").strip()
-        internal = "FW_" + key.removeprefix("BEACON_") if key.startswith("BEACON_") else key
+        internal = (
+            "BEACON_RUNTIME_" + key.removeprefix("BEACON_")
+            if key.startswith("BEACON_") and not key.startswith("BEACON_RUNTIME_")
+            else key
+        )
         if internal in remaining:
             out.append(f"{key}='{remaining.pop(internal)}'\n")
         else:
@@ -351,22 +355,27 @@ def _edit_env(lines: str, values: dict[str, str]) -> str:
     if out and not out[-1].endswith("\n"):
         out[-1] += "\n"
     for key, value in remaining.items():
-        name = "BEACON_" + key.removeprefix("FW_") if "BEACON_" in lines else key
+        name = "BEACON_" + key.removeprefix("BEACON_RUNTIME_") if "BEACON_" in lines else key
         out.append(f"{name}='{value}'\n")
     return "".join(out)
 
 
-IDENTITY_KEYS = {"FW_OPERATOR_HASH", "FW_OPERATOR_ID", "FW_TENANT_ID", "FW_OPERATOR_NAME"}
-FLAG = "FW_BOOTSTRAP_DATABASE_CREDENTIAL"
+IDENTITY_KEYS = {
+    "BEACON_RUNTIME_OPERATOR_HASH",
+    "BEACON_RUNTIME_OPERATOR_ID",
+    "BEACON_RUNTIME_TENANT_ID",
+    "BEACON_RUNTIME_OPERATOR_NAME",
+}
+FLAG = "BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL"
 
 
 def _identity(values: dict[str, Any], local: LocalAuthSettings, credential: str) -> None:
     try:
         matching = (
-            values.get("FW_OPERATOR_HASH") == credential
-            and UUID(values["FW_OPERATOR_ID"]) == local.principal_id
-            and UUID(values["FW_TENANT_ID"]) == local.customer_tenant_id
-            and values.get("FW_OPERATOR_NAME", "operator") == local.username
+            values.get("BEACON_RUNTIME_OPERATOR_HASH") == credential
+            and UUID(values["BEACON_RUNTIME_OPERATOR_ID"]) == local.principal_id
+            and UUID(values["BEACON_RUNTIME_TENANT_ID"]) == local.customer_tenant_id
+            and values.get("BEACON_RUNTIME_OPERATOR_NAME", "operator") == local.username
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         matching = False
@@ -417,24 +426,24 @@ def stage_projections(
         raise HostCutoverUnavailable("Bootstrap runtime credential flag is ambiguous")
     if engine.scope.layout == "source":
         values = _env(env_text, IDENTITY_KEYS)
-        prior = values.get("FW_OPERATOR_HASH")
+        prior = values.get("BEACON_RUNTIME_OPERATOR_HASH")
         if prior not in (local.password_hash, plan.marker):
             raise HostCutoverUnavailable("Unexpected source bootstrap projection")
         _identity(values, local, prior)
         if flag == "1" and prior != plan.marker:
             raise HostCutoverUnavailable("Source credential mode changed before projection")
-        changes = {FLAG: "1", "FW_OPERATOR_HASH": plan.marker}
+        changes = {FLAG: "1", "BEACON_RUNTIME_OPERATOR_HASH": plan.marker}
     else:
         if observed.master_dir is None or observed.web_dir is None:
             raise HostCutoverUnavailable("Cannot locate protected prebuilt projections")
         prepared = []
         for path in (observed.master_dir / "installation.json", observed.web_dir / "service.json"):
             raw, data = _json_file(path)
-            prior = data.get("FW_OPERATOR_HASH")
+            prior = data.get("BEACON_RUNTIME_OPERATOR_HASH")
             if prior not in (local.password_hash, plan.marker):
                 raise HostCutoverUnavailable("Unexpected prebuilt bootstrap projection")
             _identity(data, local, prior)
-            data["FW_OPERATOR_HASH"] = plan.marker
+            data["BEACON_RUNTIME_OPERATOR_HASH"] = plan.marker
             prepared.append((path, raw, json.dumps(data, separators=(",", ":"), ensure_ascii=False)))
         for path, raw, encoded in prepared:
             if engine.observe(maintenance_confirmed=maintenance_confirmed) != observed:
@@ -474,8 +483,8 @@ def verify_stopped_projection(
         values = _env(env_text, IDENTITY_KEYS)
         _identity(values, local, plan.marker)
         values[FLAG] = "1"
-        values["FW_OPERATOR_NAME"] = local.username
-        values["FW_AUTH_MODE"] = "local" if mode == "local" else "oidc"
+        values["BEACON_RUNTIME_OPERATOR_NAME"] = local.username
+        values["BEACON_RUNTIME_AUTH_MODE"] = "local" if mode == "local" else "oidc"
         engine.verify_web_env(current.web_id, values)
     else:
         if (
@@ -492,8 +501,8 @@ def verify_stopped_projection(
             current.web_id,
             {
                 FLAG: "1",
-                "FW_OPERATOR_NAME": local.username,
-                "FW_AUTH_MODE": "local" if mode == "local" else "oidc",
+                "BEACON_RUNTIME_OPERATOR_NAME": local.username,
+                "BEACON_RUNTIME_AUTH_MODE": "local" if mode == "local" else "oidc",
             },
         )
     if engine.observe(maintenance_confirmed=maintenance_confirmed) != current:

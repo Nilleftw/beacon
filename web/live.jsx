@@ -1275,7 +1275,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   onSaved(message);
   reload();
  }
- const preferences=useTableColumns({storageKey:servers?'beacon-server-advisory-columns-v1':'fortiwatch-advisory-columns-v3',headers:findingHeaders,defaults:defaultFindingColumns,required:findingColumnRequired});
+ const preferences=useTableColumns({storageKey:servers?'beacon-server-advisory-columns-v1':'beacon-advisory-columns-v3',headers:findingHeaders,defaults:defaultFindingColumns,required:findingColumnRequired});
  const visible=preferences.visible;
  const isVisible=key=>visible.some(([name])=>key===name);
  const compactProduct=compact&&isVisible('product'),compactModel=compact&&isVisible('model'),compactFirmware=compact&&isVisible('firmware');
@@ -2230,15 +2230,15 @@ const workspaceNavigation=[
  {page:'assets',href:'#/assets',label:'Inventory',icon:BareMetalServer},
  {page:'settings',href:'#/settings',label:'Settings',icon:Settings},
 ];
-const navigationId='fortiwatch-navigation';
-const workspaceTeamStorage='fortiwatch-workspace-team-v2';
+const navigationId='beacon-navigation';
+const workspaceTeamStorage='beacon-workspace-team-v2';
 const allTeams={value:null,label:'All teams'};
 const unassignedTeam={value:'',label:'Unassigned'};
 function savedWorkspaceTeam(){
  try{
   const stored=localStorage.getItem(workspaceTeamStorage);
   if(stored!==null)return JSON.parse(stored);
-  const old=localStorage.getItem('fortiwatch-workspace-team-v1');
+  const old=localStorage.getItem('beacon-workspace-team-v1');
   return old==='Unassigned'?'':old==='All teams'?null:old;
  }catch{return null;}
 }
@@ -2422,7 +2422,7 @@ function WorkspaceHeader({authorized,allowedNavigation=workspaceNavigation,usern
    <SkipToContent href="#main-content" onClick={event=>{event.preventDefault();close();focusPage();}}/>
    {authorized&&!desktop&&<HeaderMenuButton ref={menuButton} aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open}
     aria-controls={navigationId} isActive={open} onKeyDown={event=>{if(open&&event.key==='Escape'){event.preventDefault();close(true);}}} onClick={()=>setNavOpen(value=>!value)}/>}
-   {authorized&&<HeaderName className="fortiwatch-header-name" prefix="" href={allowedNavigation[0]?.href??'#/help'}>
+   {authorized&&<HeaderName className="beacon-header-name" prefix="" href={allowedNavigation[0]?.href??'#/help'}>
     <BeaconLogo light={light} compact={!desktop}/>
    </HeaderName>}
    {authorized&&desktop&&<HeaderNavigation aria-label="Beacon navigation">
@@ -2607,7 +2607,7 @@ function App(){
  // Signal only invalidation across tabs. Never put identities or results in storage.
  useEffect(()=>{
   const invalidate=event=>{
-   if(event.key==='fortiwatch-session-change'){setLists({});bumpSession(x=>x+1);}
+   if(event.key==='beacon-session-change'){setLists({});bumpSession(x=>x+1);}
   };
   window.addEventListener('storage',invalidate);
   return ()=>window.removeEventListener('storage',invalidate);
@@ -2615,7 +2615,7 @@ function App(){
  function sessionChanged(){
   setLists({});
   bumpSession(x=>x+1);
-  try{localStorage.setItem('fortiwatch-session-change',crypto.randomUUID());}catch{}
+  try{localStorage.setItem('beacon-session-change',crypto.randomUUID());}catch{}
  }
  const listKey=JSON.stringify([team,severity??null]);
  const defaultList=overviewMode?advisoryListFromOverview(overviewMode):emptyAdvisoryList;

@@ -119,14 +119,14 @@ def scenario(tenant_context, tmp_path, monkeypatch):  # noqa: F811
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
     tmp_path.chmod(0o700)
-    monkeypatch.setenv("FW_ENTRA_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_ENTRA_SETTINGS_DIR", str(tmp_path))
     provider = Provider()
     store = EntraStore(Path(tmp_path), installation_managed=False)
     draft = store.save_draft(tenant_id=provider.directory, client_id=provider.application,
                              client_secret=SECRET, expected_revision=None)
     store.mark_tested(draft.draft.revision)
     store.enable(draft.draft.revision)
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     app = create_production_app(settings, lambda: httpx.Client(transport=httpx.MockTransport(provider.reply)))
 
     def signin(browser, *, fixed=False):

@@ -129,7 +129,7 @@ credential cutover first. Keep a verified independent recovery copy.
 Schedule a cutover separately. Only restore trusted backups. PostgreSQL warns
 that [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) can
 execute code supplied by the source. Use the same image and prebuilt Compose
-release, schema 0106_login_protection and PostgreSQL 17. On a fresh host with
+release, schema 0107_beacon_namespace and PostgreSQL 17. On a fresh host with
 outbound traffic blocked, use an unused project name, no shared volumes, no
 external credentials and loopback binding. Keep the source intact. Start only
 the new database and its initializer. Place the encrypted file in a private
@@ -175,6 +175,63 @@ inventory, decisions, audit history, certificate and delivery suppression.
 Keep SMTP, recovery mail, Graph, Checker, evaluator and feed services stopped
 until the review is complete. Confirm no old mail is eligible before enabling
 delivery. Enable subscriptions deliberately and verify fresh data before cutover.
+
+#### Namespace migration from v0.1.1
+
+The current release uses canonical Beacon database identifiers, runtime paths,
+credential projections, request headers and browser keys. It requires a one-time
+out-of-place migration. The old `stable` image remains pinned to v0.1.1; the
+new Compose file uses `stable-v2`. Do not reuse the original database volume
+with the new image.
+
+If you use an earlier version, first upgrade to v0.1.1 using its release files
+and verify the installation. The migration mode accepts only schema
+`0106_login_protection`.
+
+On the original v0.1.1 installation, take a **full encrypted application backup**
+using Settings. Verify that the backup is available. While reviewing the original
+Compose configuration, record the database name. On the old host this read-only
+command prints the database name, not a credential:
+
+```sh
+docker compose exec -T db printenv POSTGRES_DB
+```
+
+Record the value as `SOURCE_DB`. Keep the old image, Compose files, data and
+verified backup intact. Quiesce writes before taking the final backup so that
+no later changes are lost during cutover. Use a fresh project name, the new
+release's Compose file, no old volume mounts, and a private loopback port.
+Start only the database and initializer. Substitute the recorded database name
+and actual full-backup path:
+
+```sh
+export COMPOSE_PROJECT_NAME=beacon-migrated
+docker compose up -d --wait db
+docker compose --profile host-admin run --rm --no-deps \
+  -v "$PWD/beacon-full.backup:/input.backup:ro" recover \
+  python -m tools.recover_online --source-namespace "$SOURCE_DB"
+```
+
+Use the hidden passphrase prompt. This explicit mode accepts the previous
+`0106_login_protection` backup, translates schema metadata only, preserves
+row data without textual replacement, and requires the canonical database
+identifiers before marking schema `0107_beacon_namespace`. A failure requires
+a new target; never resume a partially restored database.
+
+Re-run the initializer and setup, then start only web as in the recovery guide
+above. Local passwords and customer, device, finding and audit records are
+preserved. Existing sessions and pending authentication/notification jobs are
+invalidated for safe recovery. Subscriptions are disabled until reviewed.
+Full backup configuration files are quarantined for review, not activated.
+Reconfigure integrations, rotate credentials, verify delivery and re-enable
+subscriptions deliberately before cutover. Browser display preferences can
+reset; sign in again. Integrations using application-specific headers need the
+new Beacon header names.
+
+Before switching traffic, verify local and Microsoft sign-in as applicable,
+data counts, permissions, workflow and backup recovery. Retain the original
+installation as the rollback target; if you accept writes on the new target,
+reconcile those writes before rollback.
 
 ### Encrypted full-installation recovery (Compose)
 
@@ -257,13 +314,13 @@ there is deliberately no in-browser destructive restore action.
 
 Before starting the restored web/worker services, start only the restored
 database and invalidate restored web sessions and outstanding recovery proofs.
-For schema `0106_login_protection`, the following transaction invalidates
+For schema `0107_beacon_namespace`, the following transaction invalidates
 sessions and outstanding recovery/enrollment mail requests on the **new** project
 only. Confirm the new name and host before running; use your exact Compose options.
 
 ```sh
 docker compose -p beacon-recovery up -d --no-deps db
-docker compose -p beacon-recovery exec -T db psql -U fortiwatch_owner -d fortiwatch -v ON_ERROR_STOP=1 <<'SQL'
+docker compose -p beacon-recovery exec -T db psql -U beacon_owner -d beacon -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 DELETE FROM auth_sessions;
 DELETE FROM report_mail_jobs;

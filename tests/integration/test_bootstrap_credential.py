@@ -34,14 +34,14 @@ from beacon.sessions import COOKIE_NAME, _digest
 pytestmark = pytest.mark.integration
 OLD = "disposable-retired-bootstrap-password"
 NEW = "disposable-new-bootstrap-password"
-ORIGIN = "https://fortiwatch.example.test"
+ORIGIN = "https://beacon.example.test"
 HEADERS = {"Origin": ORIGIN}
 
 
 @pytest.fixture
 def cutover():
-    owner_url = os.environ.get("FORTIWATCH_DISPOSABLE_RECOVERY_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_DISPOSABLE_RECOVERY_APP_DATABASE_URL")
+    owner_url = os.environ.get("BEACON_DISPOSABLE_RECOVERY_DATABASE_URL")
+    app_url = os.environ.get("BEACON_DISPOSABLE_RECOVERY_APP_DATABASE_URL")
     if not owner_url or not app_url:
         pytest.skip("disposable PostgreSQL roles not configured")
     owner = create_engine(owner_url, hide_parameters=True)
@@ -175,7 +175,7 @@ def test_cutover_fails_closed_in_terminals_and_preserves_entra(cutover, mode):
 
 
 def test_legacy_login_with_canonical_tombstone_denies_retired_and_current_passwords(cutover, monkeypatch):
-    legacy_path = os.environ.get("FORTIWATCH_SYNTHETIC_LEGACY_AUTH_FILE")
+    legacy_path = os.environ.get("BEACON_SYNTHETIC_LEGACY_AUTH_FILE")
     if not legacy_path:
         pytest.skip("exact source baseline of legacy login not configured")
     owner, app, app_url, old, entra, backup = cutover
@@ -332,11 +332,15 @@ def test_host_can_renew_only_pending_generated_password(cutover, monkeypatch):
     seed = hash_password(generated)
     auth = replace(old, password_hash=hash_password(secrets.token_urlsafe(32)),
                    bootstrap_database_credential=True, change_key=secrets.token_urlsafe(32))
-    manifest = json.dumps({
-        "FW_INITIAL_KEY": key, "FW_OWNER_DB_PASSWORD": "unused",
-        "FW_OPERATOR_ID": str(old.principal_id), "FW_TENANT_ID": str(old.customer_tenant_id),
-        "FW_OPERATOR_HASH": auth.password_hash,
-    })
+    manifest = json.dumps(
+        {
+            "BEACON_RUNTIME_INITIAL_KEY": key,
+            "BEACON_RUNTIME_OWNER_DB_PASSWORD": "unused",
+            "BEACON_RUNTIME_OPERATOR_ID": str(old.principal_id),
+            "BEACON_RUNTIME_TENANT_ID": str(old.customer_tenant_id),
+            "BEACON_RUNTIME_OPERATOR_HASH": auth.password_hash,
+        }
+    )
     monkeypatch.setattr(helper, "Path", lambda _: SimpleNamespace(read_text=lambda: manifest))
     monkeypatch.setattr(helper, "db_url", lambda *args, **kwargs: owner.url.render_as_string(
         hide_password=False,

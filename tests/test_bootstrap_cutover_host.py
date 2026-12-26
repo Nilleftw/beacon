@@ -31,9 +31,9 @@ def _fixture(tmp_path, layout):
     plan = CutoverPlan(hash_password("synthetic-marker-password-that-will-not-be-used"))
     env = tmp_path / ".env"
     fields = {
-        "FW_OPERATOR_HASH": old.password_hash,
-        "FW_OPERATOR_ID": str(old.principal_id),
-        "FW_TENANT_ID": str(old.customer_tenant_id),
+        "BEACON_RUNTIME_OPERATOR_HASH": old.password_hash,
+        "BEACON_RUNTIME_OPERATOR_ID": str(old.principal_id),
+        "BEACON_RUNTIME_TENANT_ID": str(old.customer_tenant_id),
     }
     if layout == "source":
         _private(env, "\n".join(f"{key}='{value}'" for key, value in fields.items()) + "\nUNRELATED=keep\n")
@@ -80,9 +80,9 @@ def test_adapter_requires_fresh_stopped_projection_and_preserves_other_settings(
     expected = engine.verify_web_env.call_args.args[1]
     assert expected[host.FLAG] == "1"
     if layout == "source":
-        assert expected["FW_OPERATOR_HASH"] == plan.marker
+        assert expected["BEACON_RUNTIME_OPERATOR_HASH"] == plan.marker
     else:
-        assert "FW_OPERATOR_HASH" not in expected
+        assert "BEACON_RUNTIME_OPERATOR_HASH" not in expected
 
 
 def test_partial_prebuilt_change_is_resumable_but_fresh_projection_not_accepted(tmp_path, monkeypatch):
@@ -103,10 +103,12 @@ def test_partial_prebuilt_change_is_resumable_but_fresh_projection_not_accepted(
     assert host.FLAG not in env.read_text()
     assert original.master_dir and original.web_dir
     assert (
-        json.loads((original.master_dir / "installation.json").read_text())["FW_OPERATOR_HASH"] == plan.marker
+        json.loads((original.master_dir / "installation.json").read_text())["BEACON_RUNTIME_OPERATOR_HASH"]
+        == plan.marker
     )
     assert (
-        json.loads((original.web_dir / "service.json").read_text())["FW_OPERATOR_HASH"] == local.password_hash
+        json.loads((original.web_dir / "service.json").read_text())["BEACON_RUNTIME_OPERATOR_HASH"]
+        == local.password_hash
     )
     monkeypatch.setattr(host, "_replace", write)
     assert (
@@ -115,7 +117,10 @@ def test_partial_prebuilt_change_is_resumable_but_fresh_projection_not_accepted(
         )
         == original
     )
-    assert json.loads((original.web_dir / "service.json").read_text())["FW_OPERATOR_HASH"] == plan.marker
+    assert (
+        json.loads((original.web_dir / "service.json").read_text())["BEACON_RUNTIME_OPERATOR_HASH"]
+        == plan.marker
+    )
 
 
 def test_tampered_config_or_missing_pending_does_not_write(tmp_path):

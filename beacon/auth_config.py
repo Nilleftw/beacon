@@ -35,19 +35,19 @@ class OidcSettings:
 
     @classmethod
     def from_env(cls) -> OidcSettings:
-        if os.environ.get("FORTIWATCH_ENV") != "production":
+        if os.environ.get("BEACON_ENV") != "production":
             raise RuntimeError("OIDC settings require explicit production mode")
-        if os.environ.get("FORTIWATCH_DEV_AUTH") == "1":
+        if os.environ.get("BEACON_DEV_AUTH") == "1":
             raise RuntimeError("development auth is forbidden in production")
         try:
-            tenant_id = UUID(os.environ["FORTIWATCH_ENTRA_TENANT_ID"])
-            client_id = UUID(os.environ["FORTIWATCH_ENTRA_CLIENT_ID"])
-            origin = os.environ["FORTIWATCH_PUBLIC_ORIGIN"]
-            client_secret = os.environ["FORTIWATCH_ENTRA_CLIENT_SECRET"]
-            session_key = os.environ["FORTIWATCH_SESSION_KEY"]
-            workspace = os.environ.get("FORTIWATCH_ENTRA_DEFAULT_WORKSPACE_ID")
+            tenant_id = UUID(os.environ["BEACON_ENTRA_TENANT_ID"])
+            client_id = UUID(os.environ["BEACON_ENTRA_CLIENT_ID"])
+            origin = os.environ["BEACON_PUBLIC_ORIGIN"]
+            client_secret = os.environ["BEACON_ENTRA_CLIENT_SECRET"]
+            session_key = os.environ["BEACON_SESSION_KEY"]
+            workspace = os.environ.get("BEACON_ENTRA_DEFAULT_WORKSPACE_ID")
             default_workspace_id = UUID(workspace) if workspace else None
-            viewer = os.environ.get("FORTIWATCH_ENTRA_VIEWER_ID")
+            viewer = os.environ.get("BEACON_ENTRA_VIEWER_ID")
             viewer_id = UUID(viewer) if viewer is not None else None
             if not tenant_id.int or (default_workspace_id is not None and not default_workspace_id.int):
                 raise ValueError("Invalid default workspace")

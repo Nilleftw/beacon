@@ -34,8 +34,8 @@ def test_site_retirement_uses_grants_and_preserves_audit() -> None:
     from beacon.inventory import AssetConflict, TrustedPrincipal, change_site, list_sites
     from beacon.msp_overview import msp_overview
 
-    admin_url = os.environ.get("FORTIWATCH_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_APP_DATABASE_URL")
+    admin_url = os.environ.get("BEACON_DATABASE_URL")
+    app_url = os.environ.get("BEACON_APP_DATABASE_URL")
     if not admin_url or not app_url:
         pytest.skip("requires isolated PostgreSQL")
     admin, app = create_engine(admin_url), create_engine(app_url)
@@ -104,8 +104,8 @@ def test_retired_inventory_removal_does_not_remove_active_or_referenced_rows() -
         update_asset_version,
     )
 
-    admin_url = os.environ.get("FORTIWATCH_DATABASE_URL")
-    app_url = os.environ.get("FORTIWATCH_APP_DATABASE_URL")
+    admin_url = os.environ.get("BEACON_DATABASE_URL")
+    app_url = os.environ.get("BEACON_APP_DATABASE_URL")
     if not admin_url or not app_url:
         pytest.skip("requires isolated PostgreSQL")
     owner, app = create_engine(admin_url), create_engine(app_url)
@@ -138,7 +138,7 @@ def test_retired_inventory_removal_does_not_remove_active_or_referenced_rows() -
         with pytest.raises(AssetConflict, match="OBJECT_ACTIVE"):
             remove_retired_inventory(app, administrator, tenant, "asset", asset, now, "mistaken.example")
         with app.begin() as conn:
-            conn.execute(text("SELECT set_config('fortiwatch.tenant_id', :tenant, true)"),
+            conn.execute(text("SELECT set_config('beacon.tenant_id', :tenant, true)"),
                          {"tenant": str(tenant)})
             # Direct app-role DML must also fail against active rows under RLS.
             direct = conn.execute(Asset.__table__.delete().where(Asset.id == asset))
@@ -199,7 +199,7 @@ def test_synthetic_pilot_checks_policies_before_provisioning() -> None:
 
     from tools.run_local_demo import APP_ROLE, _grant_app_role
 
-    owner_url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    owner_url = os.environ.get("BEACON_DATABASE_URL")
     if not owner_url:
         pytest.skip("requires isolated PostgreSQL")
     _grant_app_role(owner_url, token_urlsafe(24))

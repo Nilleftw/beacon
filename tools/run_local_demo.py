@@ -43,11 +43,11 @@ from tools.run_persistent_fortinet_source import (
     _ready,
 )
 
-APP_ROLE = "fortiwatch_pilot_app"
+APP_ROLE = "beacon_pilot_app"
 
 
 def _web_port(host: str) -> int:
-    raw = os.environ.get("FORTIWATCH_PILOT_PORT", "8443")
+    raw = os.environ.get("BEACON_PILOT_PORT", "8443")
     try:
         port = int(raw)
     except ValueError as exc:
@@ -269,9 +269,9 @@ def main() -> int:
         processes: list[subprocess.Popen[bytes]] = []
         try:
             _ready(owner_password, port)
-            owner_url = (f"postgresql+psycopg://fortiwatch_source:"
-                         f"{quote(owner_password, safe='')}@127.0.0.1:{port}/fortiwatch_source")
-            env["FORTIWATCH_DATABASE_URL"] = owner_url
+            owner_url = (f"postgresql+psycopg://beacon_source:"
+                         f"{quote(owner_password, safe='')}@127.0.0.1:{port}/beacon_source")
+            env["BEACON_DATABASE_URL"] = owner_url
             migrated = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "alembic",
                                        "upgrade", "head"], cwd=ROOT, env=env, check=False)
             if migrated.returncode:
@@ -281,7 +281,7 @@ def main() -> int:
             tenant_id, principal_id = _identity()
             _grant_app_role(owner_url, app_password, carbon=args.ui == "web")
             app_url = (f"postgresql+psycopg://{APP_ROLE}:{quote(app_password, safe='')}"
-                       f"@127.0.0.1:{port}/fortiwatch_source")
+                       f"@127.0.0.1:{port}/beacon_source")
             _seed(owner_url, app_url, tenant_id, principal_id)
             password_hash = _password_hash()
             frontend_package, frontend_build = (
@@ -295,20 +295,20 @@ def main() -> int:
             key_path, cert_path = _certificate(host)
             web_port = _web_port(host)
             env.update({
-                "FORTIWATCH_ENV": "production", "FORTIWATCH_AUTH_MODE": "local",
-                "FORTIWATCH_WEB_VARIANT": args.ui,
-                "FORTIWATCH_ENABLE_PRODUCTION_API": "1",
-                "FORTIWATCH_ENABLE_PRODUCTION_WORKER": "1",
-                "FORTIWATCH_WORKER_TENANT_ID": str(tenant_id),
-                "FORTIWATCH_WORKER_PRINCIPAL_ID": str(principal_id),
-                "FORTIWATCH_PUBLIC_ORIGIN": f"https://{host}:{web_port}",
-                "FORTIWATCH_SESSION_KEY": session_key,
-                "FORTIWATCH_LOCAL_USERNAME": "operator",
-                "FORTIWATCH_LOCAL_PASSWORD_HASH": password_hash,
-                "FORTIWATCH_LOCAL_PRINCIPAL_ID": str(principal_id),
-                "FORTIWATCH_LOCAL_CUSTOMER_TENANT_ID": str(tenant_id),
-                "FORTIWATCH_ENABLE_SOURCE_WORKER": "1",
-                "FORTIWATCH_DATABASE_URL": app_url,
+                "BEACON_ENV": "production", "BEACON_AUTH_MODE": "local",
+                "BEACON_WEB_VARIANT": args.ui,
+                "BEACON_ENABLE_PRODUCTION_API": "1",
+                "BEACON_ENABLE_PRODUCTION_WORKER": "1",
+                "BEACON_WORKER_TENANT_ID": str(tenant_id),
+                "BEACON_WORKER_PRINCIPAL_ID": str(principal_id),
+                "BEACON_PUBLIC_ORIGIN": f"https://{host}:{web_port}",
+                "BEACON_SESSION_KEY": session_key,
+                "BEACON_LOCAL_USERNAME": "operator",
+                "BEACON_LOCAL_PASSWORD_HASH": password_hash,
+                "BEACON_LOCAL_PRINCIPAL_ID": str(principal_id),
+                "BEACON_LOCAL_CUSTOMER_TENANT_ID": str(tenant_id),
+                "BEACON_ENABLE_SOURCE_WORKER": "1",
+                "BEACON_DATABASE_URL": app_url,
             })
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "uvicorn",
@@ -319,23 +319,23 @@ def main() -> int:
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "tools.run_prod_worker",
             ], cwd=ROOT, env=env, start_new_session=True))
-            source_env = {**os.environ, "FORTIWATCH_DATABASE_URL": owner_url,
-                          "FORTIWATCH_ENABLE_SOURCE_WORKER": "1"}
+            source_env = {**os.environ, "BEACON_DATABASE_URL": owner_url,
+                          "BEACON_ENABLE_SOURCE_WORKER": "1"}
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "tools.run_fortinet_source_worker",
                 str(STORE / "archive"),
             ], cwd=ROOT, env=source_env, start_new_session=True))
-            if os.environ.get("FORTIWATCH_ENABLE_HISTORY_WORKER") == "1":
+            if os.environ.get("BEACON_ENABLE_HISTORY_WORKER") == "1":
                 processes.append(subprocess.Popen([
                     str(ROOT / ".venv/bin/python"), "-m", "tools.run_fortinet_history_worker",
                     str(STORE / "history"), "--refresh-seconds", "86400",
                 ], cwd=ROOT, env=source_env, start_new_session=True))
-            cisco_env = {**source_env, "FORTIWATCH_ENABLE_CISCO_WORKER": "1"}
+            cisco_env = {**source_env, "BEACON_ENABLE_CISCO_WORKER": "1"}
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "tools.run_cisco_source_worker",
                 str(STORE / "archive"),
             ], cwd=ROOT, env=cisco_env, start_new_session=True))
-            kev_env = {**source_env, "FORTIWATCH_ENABLE_KEV_WORKER": "1"}
+            kev_env = {**source_env, "BEACON_ENABLE_KEV_WORKER": "1"}
             processes.append(subprocess.Popen([
                 str(ROOT / ".venv/bin/python"), "-m", "tools.run_kev_source_worker",
                 str(STORE / "archive"),

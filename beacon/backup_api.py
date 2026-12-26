@@ -21,7 +21,7 @@ class Start(BaseModel):
     password: SecretStr
 
 
-SOCKET = "/run/fortiwatch/backup/service.sock"
+SOCKET = "/run/beacon/backup/service.sock"
 
 
 def exchange(message: dict[str, Any]) -> bytes:

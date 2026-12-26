@@ -49,10 +49,10 @@ contains the optional overlays and a sample `.env`. Run commands in the
 directory containing `compose.yaml` with Docker Engine and Compose v2 on an
 amd64 Linux host. No host Python, Node.js or build is needed. Match the directory
 to the image revision when evaluating a particular release. A newer checkout
-can contain controls or services not supported by an older `:stable` image.
+can contain controls or services not supported by an older `:stable-v2` image.
 A local pilot can also have its own overrides; those are not shipped here.
 
-1. The public image `ghcr.io/nilleftw/beacon-app:stable` can be pulled anonymously.
+1. The public image `ghcr.io/nilleftw/beacon-app:stable-v2` can be pulled anonymously.
    No GitHub account, registry login or personal access token is required.
 2. No `.env` file is required for a default installation. For LAN access, create
    a protected `.env` containing `BEACON_BIND_ADDRESS=192.168.1.10` (replace with
@@ -130,14 +130,17 @@ run offline.
 
 ### Updates
 
-For the proposed [v0.1.0 upgrade](releases/v0.1.0.md), follow the
-[existing installation procedure](RELEASING.md#existing-installations).
-The new services and volumes require matching Compose files. Use the
-image-only steps below only when the release keeps the same stack definition.
+For installations through v0.1.1, follow the
+[namespace migration procedure](OPERATIONS.md#namespace-migration-from-v011).
+Do not use the image-only steps below across that boundary.
 
-The prebuilt stack uses the `:stable` tag. When publishing is enabled and CI passes on `main`,
+For compatible releases in the new channel, follow the
+[existing installation procedure](RELEASING.md#existing-installations).
+Use the image-only steps below only when the release keeps the same stack definition.
+
+The prebuilt stack uses the `:stable-v2` tag. When publishing is enabled and CI passes on `main`,
 the publishing workflow builds and verifies the exact revision before advancing
-`stable`. Check the recorded digest after promotion, especially if a publish
+`:stable-v2`. Check the recorded digest after promotion, especially if a publish
 run fails. This tag is not production approval and publishing does not update
 running containers. Back up the data and configuration before updating. From the existing stack directory run:
 
@@ -153,7 +156,7 @@ adds missing dedicated mail database credentials; it does not rotate existing
 credentials or change the Operator password. An Indirect Path can point to the checked-out
 `deploy/compose` directory; editing a separate checkout does not change a
 plugin-managed copy. Remove any older image-digest override when switching
-to stable. Keep the existing project name and named volumes. Do not run
+to `:stable-v2`. Keep the existing project name and named volumes. Do not run
 `down -v`. **Settings → System status** reports the running web build.
 
 For controlled deployments, use the immutable digest recorded in the
@@ -264,7 +267,7 @@ or replace the existing installation.
 Both modes use a self-signed certificate. Verify it before trusting it; export
 the public certificate (not the key) if you need to check it on another device:
 
-    docker compose exec -T web cat /run/fortiwatch/tls/server.crt > beacon-local.crt
+    docker compose exec -T web cat /run/beacon/tls/server.crt > beacon-local.crt
 
 No host Python, Node.js, pilot account or Cisco credentials are needed.
 
@@ -412,7 +415,7 @@ For a separate raw PostgreSQL dump outside the encrypted Maintenance workflow, r
 
     umask 077
     docker compose exec -T db \
-      pg_dump -U fortiwatch_owner -Fc fortiwatch > fortiwatch.dump
+      pg_dump -U beacon_owner -Fc beacon > beacon.dump
 
 The dump contains potentially sensitive data; store it encrypted with
 restricted access. This dump alone does not include global database roles,

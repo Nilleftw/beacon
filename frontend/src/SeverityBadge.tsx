@@ -15,7 +15,7 @@ export function highestSeverity(scores: { severity: string }[] | undefined): str
 
 export default function SeverityBadge({ severity }: { severity: string | null | undefined; compact?: boolean }) {
   if (!severity || (severity !== "UNSCORED" && !Object.hasOwn(severityRank, severity))) return null;
-  return <span className="fw-carbon-kev-theme">
+  return <span className="beacon-carbon-kev-theme">
     <SeverityTag severity={severity} accessibleLabel={`Vendor CVSS severity ${severity}`} />
   </span>;
 }

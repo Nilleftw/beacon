@@ -84,7 +84,7 @@ for (const width of [390,320]) {
 
 test('Account enrolls and confirms only an advertised eligible local session',async ({page})=>{
  const writes=await fixture(page,{signedIn:true,eligible:true});
- await page.addInitScript(()=>{document.cookie='__Host-fortiwatch-csrf=synthetic-csrf; Secure; Path=/; SameSite=Lax';});
+ await page.addInitScript(()=>{document.cookie='__Host-beacon-csrf=synthetic-csrf; Secure; Path=/; SameSite=Lax';});
  await page.setViewportSize({width:1512,height:982});await page.goto('/');
  const account=page.getByRole('button',{name:'Account'});
  await account.focus();await page.keyboard.press('Enter');
@@ -218,7 +218,7 @@ for(const width of [1512,390])test('reused password gets a specific error and th
 
 
 for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('blocklisted reset candidate keeps its link and specific field error at '+width+' '+(light?'light':'dark'),async({page},info)=>{
- if(light)await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','light'));
+ if(light)await page.addInitScript(()=>localStorage.setItem('beacon-theme','light'));
  const writes=await fixture(page,{blockedOnce:true});
  await page.setViewportSize({width,height:900});
  await page.goto('/#/local-recovery/reset/'+token);

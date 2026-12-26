@@ -92,6 +92,6 @@
   "limits": [
     "Current RSS snapshot only; no historical coverage claim.",
     "Parsed syntax is not an applicability decision.",
-    "Archive bytes held outside repository at /tmp/fortiwatch-current-50."
+    "Archive bytes were held outside the repository."
   ]
 }

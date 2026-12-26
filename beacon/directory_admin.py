@@ -135,7 +135,7 @@ def insert_customer(
     if not pilot_import and not _can_create_customer(conn, principal, lock=True):
         raise PermissionError("customer provisioning requires a global Operator or Technician grant")
     customer_id = uuid4()
-    conn.execute(select(func.set_config("fortiwatch.tenant_id", str(customer_id), True)))
+    conn.execute(select(func.set_config("beacon.tenant_id", str(customer_id), True)))
     values: dict[str, object] = {"id": customer_id, "name": name}
     if customer_code is not None or cmdb_id is not None:
         values.update(customer_code=customer_code_value(customer_code), cmdb_id=cmdb_id_value(cmdb_id))

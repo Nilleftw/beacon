@@ -13,8 +13,8 @@ frontend/playwright-report/
 
 # Local project artifacts
 .codex-attachments/
-fortiwatch-codex.zip
-FortiWatch-projektpresentation.pdf
+beacon-codex.zip
+Beacon-projektpresentation.pdf
 
 # Secrets and local configuration
 .env
@@ -32,7 +32,7 @@ FortiWatch-projektpresentation.pdf
 *.sqlite
 *.sqlite3
 *.backup
-fortiwatch-cmdb/
+beacon-cmdb/
 
 # Local static demo output
 /web/pages-dist/

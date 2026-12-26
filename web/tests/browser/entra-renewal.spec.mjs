@@ -5,7 +5,7 @@ for(const changed of [false,true])test('only trusted visible input renews; role 
  let role='admin',reads=0;
  const touches=[];
  await page.clock.install();
- await page.addInitScript(()=>Object.defineProperty(document,'cookie',{get:()=>'__Host-fortiwatch-csrf=synthetic-token'}));
+ await page.addInitScript(()=>Object.defineProperty(document,'cookie',{get:()=>'__Host-beacon-csrf=synthetic-token'}));
  await page.route('**/*',route=>{
   const request=route.request(),url=new URL(request.url());
   if(url.origin!==origin)return route.abort();
@@ -47,7 +47,7 @@ for(const width of [1440,390])test('revalidation and fixed sign-in fallback at '
  const origin=new URL(baseURL).origin;
  let active=false,need=false;
  await page.setViewportSize({width,height:900});
- await page.addInitScript(()=>Object.defineProperty(document,'cookie',{get:()=>'__Host-fortiwatch-csrf=synthetic-token'}));
+ await page.addInitScript(()=>Object.defineProperty(document,'cookie',{get:()=>'__Host-beacon-csrf=synthetic-token'}));
  await page.route('**/*',route=>{
   const url=new URL(route.request().url());
   if(url.origin!==origin)return route.abort();

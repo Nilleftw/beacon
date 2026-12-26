@@ -292,10 +292,10 @@ use that user's Object ID (not the app registration ID). This example does
 not change an existing grant or grant MSP-wide access.
 
 ```sh
-WORKSPACE_ID=$(docker compose exec -T web python -c   'import json; print(json.load(open("/run/fortiwatch/config/service.json"))["FW_TENANT_ID"])')
+WORKSPACE_ID=$(docker compose exec -T web python -c   'import json; print(json.load(open("/run/beacon/config/service.json"))["BEACON_RUNTIME_TENANT_ID"])')
 ENTRA_USER_ID='<user-object-id>'
 
-docker compose exec -T db psql -U fortiwatch_owner -d fortiwatch   -v ON_ERROR_STOP=1 -v workspace="$WORKSPACE_ID" -v identity="$ENTRA_USER_ID" <<'SQL'
+docker compose exec -T db psql -U beacon_owner -d beacon   -v ON_ERROR_STOP=1 -v workspace="$WORKSPACE_ID" -v identity="$ENTRA_USER_ID" <<'SQL'
 INSERT INTO principal_grants (tenant_id, principal_id, role)
 VALUES (:'workspace'::uuid, :'identity'::uuid, 'viewer')
 ON CONFLICT (tenant_id, principal_id) DO NOTHING;
@@ -742,7 +742,7 @@ candidate against a bundled offline blocklist, including common previously
 exposed passwords. Case folding is used only for screening; the original
 candidate is passed unchanged to the existing storage and verification hash.
 Beacon also rejects exact, predictable variations of its product and role names
-(`Beacon`, `FortiWatch`, `operator`, `administrator`, `password`, `changeme`), the
+(`Beacon`, `operator`, `administrator`, `password`, `changeme`), the
 actual account name, and configured origin host labels where available:
 case/separator variants, short numeric prefixes/suffixes, repeated terms and
 pairs of these terms. It does not reject arbitrary passphrases containing them.

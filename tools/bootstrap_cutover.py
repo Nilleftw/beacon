@@ -37,8 +37,8 @@ from tools.bootstrap_cutover_host import (
     verify_stopped_projection,
 )
 
-RECEIPT = ".fortiwatch-bootstrap-cutover.json"
-LOCK = ".fortiwatch-bootstrap-cutover.lock"
+RECEIPT = ".beacon-bootstrap-cutover.json"
+LOCK = ".beacon-bootstrap-cutover.lock"
 MAX_ARCHIVE = 512 * 1024 * 1024
 
 
@@ -162,7 +162,7 @@ def _verify_backup(
     local: LocalAuthSettings,
 ) -> None:
     """Restore a bounded archive into an ephemeral, offline instance of the observed DB image."""
-    instance = "fw-bootstrap-verify-" + uuid4().hex
+    instance = "beacon-bootstrap-verify-" + uuid4().hex
     image = engine.image_id(observed.database_id)
     try:
         _quiet(
@@ -181,9 +181,9 @@ def _verify_backup(
                 "-e",
                 "POSTGRES_HOST_AUTH_METHOD=trust",
                 "-e",
-                "POSTGRES_DB=fortiwatch",
+                "POSTGRES_DB=beacon",
                 "-e",
-                "POSTGRES_USER=fortiwatch_owner",
+                "POSTGRES_USER=beacon_owner",
                 image,
             ],
         )
@@ -198,9 +198,9 @@ def _verify_backup(
                         "-h",
                         "127.0.0.1",
                         "-U",
-                        "fortiwatch_owner",
+                        "beacon_owner",
                         "-d",
-                        "fortiwatch",
+                        "beacon",
                     ],
                     timeout=5,
                 )
@@ -217,9 +217,9 @@ def _verify_backup(
                 instance,
                 "pg_restore",
                 "-U",
-                "fortiwatch_owner",
+                "beacon_owner",
                 "-d",
-                "fortiwatch",
+                "beacon",
                 "--exit-on-error",
                 "--no-owner",
                 "--no-acl",
@@ -252,9 +252,9 @@ def _verify_backup(
                 "-v",
                 f"tenant={local.customer_tenant_id}",
                 "-U",
-                "fortiwatch_owner",
+                "beacon_owner",
                 "-d",
-                "fortiwatch",
+                "beacon",
             ],
             data=query.encode(),
         )
@@ -282,17 +282,20 @@ def _discard(engine: LocalCompose, instance: str) -> None:
 def _source_values(engine: LocalCompose, observed: Observation) -> dict[str, Any]:
     env_text, _ = _read(engine.scope.directory / ".env")
     if engine.scope.layout == "source":
-        return _env(env_text, IDENTITY_KEYS | {"FW_OWNER_DB_PASSWORD"})
+        return _env(env_text, IDENTITY_KEYS | {"BEACON_RUNTIME_OWNER_DB_PASSWORD"})
     if observed.master_dir is None:
         raise HostCutoverUnavailable("Canonical prebuilt credential volume was not found")
     return _json_file(observed.master_dir / "installation.json")[1]
 
 
 def _settings(values: dict[str, Any], hash_value: str | None = None) -> LocalAuthSettings:
-    configured_hash = hash_value or values.get("FW_OPERATOR_HASH")
-    username = values.get("FW_OPERATOR_NAME", "operator")
+    configured_hash = hash_value or values.get("BEACON_RUNTIME_OPERATOR_HASH")
+    username = values.get("BEACON_RUNTIME_OPERATOR_NAME", "operator")
     try:
-        principal, tenant = UUID(values["FW_OPERATOR_ID"]), UUID(values["FW_TENANT_ID"])
+        principal, tenant = (
+            UUID(values["BEACON_RUNTIME_OPERATOR_ID"]),
+            UUID(values["BEACON_RUNTIME_TENANT_ID"]),
+        )
     except (ValueError, KeyError, TypeError, AttributeError):
         raise HostCutoverUnavailable("Invalid canonical bootstrap identity") from None
     if (
@@ -316,11 +319,11 @@ def _owner(
     backup_id: UUID,
     passwords: tuple[str, str] | None = None,
 ) -> None:
-    instance = "fw-bootstrap-owner-" + uuid4().hex
+    instance = "beacon-bootstrap-owner-" + uuid4().hex
     payload = {
         "operation": operation,
         "mode": mode,
-        "database_password": values.get("FW_OWNER_DB_PASSWORD"),
+        "database_password": values.get("BEACON_RUNTIME_OWNER_DB_PASSWORD"),
         "configured_hash": local.password_hash,
         "username": local.username,
         "principal": str(local.principal_id),
@@ -389,10 +392,10 @@ def _snapshot(
     receipt: dict[str, Any],
 ) -> str:
     """Recover the previous hash only from an exact, protected still-unmodified projection."""
-    current = _source_values(engine, observed).get("FW_OPERATOR_HASH")
+    current = _source_values(engine, observed).get("BEACON_RUNTIME_OPERATOR_HASH")
     choices = [current]
     if engine.scope.layout == "prebuilt" and observed.web_dir is not None:
-        choices.append(_json_file(observed.web_dir / "service.json")[1].get("FW_OPERATOR_HASH"))
+        choices.append(_json_file(observed.web_dir / "service.json")[1].get("BEACON_RUNTIME_OPERATOR_HASH"))
     if any(
         not isinstance(value, str)
         or (value != marker and _fingerprint(value) != receipt["retired_fingerprint"])

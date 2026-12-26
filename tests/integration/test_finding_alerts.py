@@ -223,7 +223,7 @@ def test_operator_http_and_worker_grants(tenant_context):  # noqa: F811
         )
         path = "/api/settings/vulnerability-notifications?workspace_id=" + str(tenant)
         body = {"recipient": str(recipient), "enabled": True, "critical": True, "kev": True}
-        url = os.environ["FORTIWATCH_APP_DATABASE_URL"]
+        url = os.environ["BEACON_APP_DATABASE_URL"]
         with TestClient(create_app(ApiSettings("development", True, url, tenant, principal.id))) as client:
             response = client.get(path)
             assert response.status_code == 200 and response.json()["subscription"] is None

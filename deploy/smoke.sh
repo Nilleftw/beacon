@@ -58,7 +58,7 @@ if [[ -n $("${engine[@]}" port "$db_container") ]]; then
 fi
 test "$("${engine[@]}" port "$web_container" 8443/tcp)" = "$address:$port"
 for attempt in {1..60}; do
-  if dc exec -T web cat /run/fortiwatch/tls/server.crt > "$temp/cert" 2>/dev/null \
+  if dc exec -T web cat /run/beacon/tls/server.crt > "$temp/cert" 2>/dev/null \
      && curl -fsS --cacert "$temp/cert" --max-time 2 "$origin/health/ready" > /dev/null 2>&1; then
     break
   fi
@@ -74,9 +74,9 @@ if ! curl -fsS --cacert "$temp/cert" --max-time 4 "$origin/health/ready"; then
   exit 1
 fi
 dc exec -T web python -m tools.compose_service checker-status | grep -F "off or unconfigured"
-dc exec -T evaluator python -c 'import os; assert "FW_OWNER_DB_PASSWORD" not in os.environ'
-dc exec -T web python -c 'import os; assert "FW_OWNER_DB_PASSWORD" not in os.environ'
-dc exec -T web python -c 'import os; assert os.environ["FW_FORTINET_HISTORY_ENABLED"] == "0"'
+dc exec -T evaluator python -c 'import os; assert "BEACON_RUNTIME_OWNER_DB_PASSWORD" not in os.environ'
+dc exec -T web python -c 'import os; assert "BEACON_RUNTIME_OWNER_DB_PASSWORD" not in os.environ'
+dc exec -T web python -c 'import os; assert os.environ["BEACON_RUNTIME_FORTINET_HISTORY_ENABLED"] == "0"'
 # Explicit isolated fixture runs: demonstrate discovery, then resume from the
 # persisted archive in a new container. No real vendor endpoint is contacted.
 for phase in discovery resume; do
@@ -97,7 +97,7 @@ def fetch(url, kind):
         return catalog
     assert kind == "detail" and sys.argv[1] == "resume" and url.endswith("FG-IR-24-999")
     return b"<table><tr><td>IR Number</td><td>FG-IR-24-999</td></tr></table>"
-engine = create_engine(db_url(SOURCE, secret("FW_SOURCE_DB_PASSWORD")))
+engine = create_engine(db_url(SOURCE, secret("BEACON_RUNTIME_SOURCE_DB_PASSWORD")))
 try:
     result = sync_historical_catalog(
         engine, Path(SOURCE_DIR) / "fortinet-history", 1, fetch, cutoff=date(2024, 1, 1),
@@ -116,7 +116,7 @@ import sys
 from sqlalchemy import create_engine
 from beacon.importer import import_cvrf
 from tools.compose_service import SOURCE, db_url, secret
-engine = create_engine(db_url(SOURCE, secret("FW_SOURCE_DB_PASSWORD")))
+engine = create_engine(db_url(SOURCE, secret("BEACON_RUNTIME_SOURCE_DB_PASSWORD")))
 try:
     result = import_cvrf(engine, sys.stdin.buffer.read(), "https://fortiguard.fortinet.com/psirt/cvrf/FG-IR-21-165")
     assert result["new_revision"] is True
@@ -141,7 +141,7 @@ def call(path, payload=None):
     headers = {"Origin": origin}
     if payload is not None:
         headers["Content-Type"] = "application/json"
-        csrf = next((cookie.value for cookie in jar if cookie.name == "__Host-fortiwatch-csrf"), None)
+        csrf = next((cookie.value for cookie in jar if cookie.name == "__Host-beacon-csrf"), None)
         if csrf:
             headers["X-CSRF-Token"] = csrf
     request = Request(origin + path, json.dumps(payload).encode() if payload is not None else None, headers)
@@ -165,9 +165,9 @@ assert call("/api/assets", {
     "product": "fortimanager", "version": "7.0.2", "model": "FortiManager VM",
 })[0] == 201
 PY
-query() { dc exec -T db psql -U fortiwatch_owner -d "$1" -v ON_ERROR_STOP=1 -Atc "$2"; }
+query() { dc exec -T db psql -U beacon_owner -d "$1" -v ON_ERROR_STOP=1 -Atc "$2"; }
 for attempt in {1..30}; do
-  completed=$(query fortiwatch "SELECT count(*) FROM evaluation_jobs WHERE status = 'DONE'")
+  completed=$(query beacon "SELECT count(*) FROM evaluation_jobs WHERE status = 'DONE'")
   if [[ "$completed" -gt 0 ]]; then break; fi
   sleep 2
 done
@@ -179,12 +179,12 @@ for attempt in {1..30}; do
   if curl -fsS --cacert "$temp/cert" --max-time 2 "$origin/health/ready" >/dev/null 2>&1; then break; fi
   sleep 2
 done
-test "$(query fortiwatch "SELECT count(*) FROM assets WHERE hostname = 'fixture.example.test'")" = 1
-dc exec -T db pg_dump -U fortiwatch_owner -Fc fortiwatch > "$temp/backup"
-dc exec -T db createdb -U fortiwatch_owner fortiwatch_restored
-dc exec -T db pg_restore -U fortiwatch_owner -d fortiwatch_restored --exit-on-error < "$temp/backup"
-test "$(query fortiwatch_restored "SELECT count(*) FROM assets WHERE hostname = 'fixture.example.test'")" = 1
-test "$(query fortiwatch_restored "SELECT count(*) FROM pg_class WHERE relname = 'assets' AND relforcerowsecurity")" = 1
-test "$(query fortiwatch_restored "SELECT count(*) FROM msp_grants WHERE role = 'admin'")" = 1
-test "$(query fortiwatch_restored "SELECT count(*) FROM evaluation_jobs WHERE status = 'DONE'")" = "$completed"
+test "$(query beacon "SELECT count(*) FROM assets WHERE hostname = 'fixture.example.test'")" = 1
+dc exec -T db pg_dump -U beacon_owner -Fc beacon > "$temp/backup"
+dc exec -T db createdb -U beacon_owner beacon_restored
+dc exec -T db pg_restore -U beacon_owner -d beacon_restored --exit-on-error < "$temp/backup"
+test "$(query beacon_restored "SELECT count(*) FROM assets WHERE hostname = 'fixture.example.test'")" = 1
+test "$(query beacon_restored "SELECT count(*) FROM pg_class WHERE relname = 'assets' AND relforcerowsecurity")" = 1
+test "$(query beacon_restored "SELECT count(*) FROM msp_grants WHERE role = 'admin'")" = 1
+test "$(query beacon_restored "SELECT count(*) FROM evaluation_jobs WHERE status = 'DONE'")" = "$completed"
 printf '\nCompose startup, authentication, inventory, source import, evaluation, restart and restore passed.\n'

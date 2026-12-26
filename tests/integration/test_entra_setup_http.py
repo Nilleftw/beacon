@@ -55,7 +55,7 @@ def check_subscription(context, external, headers, directory, person, monkeypatc
     owner, app, workspace, other, operator, _ = context
     path = "/api/account/advisory-subscription"
     mailbox = path + "/mailbox"
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     permission = f"/api/system/microsoft-accounts/{person}/advisory-mail"
 
     status = external.get(path).json()
@@ -255,12 +255,12 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, 
             roles=["technician"],
         ))
     tmp_path.chmod(0o700)
-    monkeypatch.setenv("FW_ENTRA_SETTINGS_DIR", str(tmp_path))
+    monkeypatch.setenv("BEACON_RUNTIME_ENTRA_SETTINGS_DIR", str(tmp_path))
     graph_dir = tmp_path / "graph"
     graph_dir.mkdir(mode=0o700)
-    monkeypatch.setenv("FW_ENTRA_GRAPH_SETTINGS_DIR", str(graph_dir))
+    monkeypatch.setenv("BEACON_RUNTIME_ENTRA_GRAPH_SETTINGS_DIR", str(graph_dir))
     monkeypatch.setenv("BEACON_ENTRA_SYNC_AVAILABLE", "1")
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     tenant_id, client_id = uuid4(), uuid4()
     provider_up = True
     principal_id = uuid4()

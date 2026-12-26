@@ -35,14 +35,14 @@ def test_kev_settings_requires_operator_and_preserves_catalog(tenant_context, tm
         ORIGIN, "synthetic-kev-settings-session-key", "operator-kev",
         hash_password(PASSWORD), operator.id, tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
         ))
-    monkeypatch.delenv("FW_KEV_SYNC_DIR", raising=False)
+    monkeypatch.delenv("BEACON_RUNTIME_KEV_SYNC_DIR", raising=False)
 
     def browser() -> TestClient:
         return TestClient(create_production_app(settings), base_url=ORIGIN)
@@ -59,7 +59,7 @@ def test_kev_settings_requires_operator_and_preserves_catalog(tenant_context, tm
         assert unsigned.get(ENDPOINT).status_code == 403
         assert admin.get(ENDPOINT).json()["phase"] == "not_configured"
         assert admin.put(ENDPOINT + "/enabled", headers=admin_csrf).status_code == 503
-        monkeypatch.setenv("FW_KEV_SYNC_DIR", str(tmp_path))
+        monkeypatch.setenv("BEACON_RUNTIME_KEV_SYNC_DIR", str(tmp_path))
         with edit(tmp_path) as state:
             state.update({"heartbeat": time.time(), "enabled": False})
         initial = admin.get(ENDPOINT).json()

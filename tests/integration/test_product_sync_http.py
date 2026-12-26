@@ -33,14 +33,14 @@ def test_products_toggles_require_operator_and_are_independent(tenant_context, t
         ORIGIN, "synthetic-product-sync-session-key", "operator-sync",
         hash_password(PASSWORD), operator.id, tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], config, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
         ))
-    monkeypatch.delenv("FW_FORTIOS_SYNC_DIR", raising=False)
+    monkeypatch.delenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", raising=False)
     first, second = tmp_path / "fortimanager", tmp_path / "cisco-ftd"
     for directory in (first, second):
         directory.mkdir()
@@ -66,7 +66,7 @@ def test_products_toggles_require_operator_and_are_independent(tenant_context, t
         assert unsigned.get(ENDPOINT).status_code == 403
         assert admin.get(ENDPOINT).json()["phase"] == "not_configured"
         assert admin.put(ENDPOINT + "/enabled", headers=admin_csrf).status_code == 503
-        monkeypatch.setenv("FW_FORTIOS_SYNC_DIR", str(tmp_path))
+        monkeypatch.setenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", str(tmp_path))
         assert admin.get(ENDPOINT).json()["can_manage"] is True
         assert technician.get(ENDPOINT).json()["can_manage"] is False
         assert technician.put(ENDPOINT + "/enabled", headers=tech_csrf).status_code == 403

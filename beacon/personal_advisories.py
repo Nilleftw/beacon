@@ -92,7 +92,7 @@ def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[s
         except ValueError:
             return {**empty, "reason": "ENTRA_SIGN_IN"}
         try:
-            _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
+            _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
         except ValueError:
             status.update(available=False, reason="ORIGIN_REQUIRED")
         status.update(_scope_status(conn, principal))
@@ -105,7 +105,7 @@ def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[s
     if features is not None and not (features.legacy_read or "advisories_read" in features.permissions):
         status.update(available=False, reason="NO_ADVISORY_ACCESS", enabled=False)
     try:
-        _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
+        _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
     except ValueError:
         if status["available"]:
             status.update(available=False, reason="ORIGIN_REQUIRED")
@@ -500,7 +500,7 @@ def install_routes(
         if not local_auth_mode or principal.entra_session_hash is None:
             raise PermissionError
         try:
-            _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
+            _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
             with engine.begin() as conn:
                 return _entra_action(conn, principal, "sync") | _scope_status(conn, principal)
         except ValueError:
@@ -512,7 +512,7 @@ def install_routes(
         if not local_auth_mode or principal.entra_session_hash is None:
             raise PermissionError
         try:
-            _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
+            _validate_origin(os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ""))
             raw = bytearray()
             async for chunk in request.stream():
                 if len(raw) + len(chunk) > 1024:

@@ -106,9 +106,9 @@ def global_role(principal_id: UUID, entra_session_hash: str | None = None) -> Co
 
 
 def set_directory_scope(connection: Connection, principal: TrustedPrincipal) -> None:
-    connection.execute(select(func.set_config("fortiwatch.directory_principal_id", str(principal.id), True)))
+    connection.execute(select(func.set_config("beacon.directory_principal_id", str(principal.id), True)))
     connection.execute(select(func.set_config(
-        "fortiwatch.directory_entra_session", principal.entra_session_hash or "", True,
+        "beacon.directory_entra_session", principal.entra_session_hash or "", True,
     )))
 
 
@@ -126,7 +126,7 @@ def authorize(
     connection: Connection, principal: TrustedPrincipal, tenant_id: UUID, write: bool = False
 ) -> TenantScope:
     """Set transaction-local RLS scope, then verify the principal's tenant grant."""
-    connection.execute(select(func.set_config("fortiwatch.tenant_id", str(tenant_id), True)))
+    connection.execute(select(func.set_config("beacon.tenant_id", str(tenant_id), True)))
     if write:
         # Keep the managed grant stable for the whole inventory mutation.
         connection.scalar(select(ManagedLocalAccount.principal_id).where(

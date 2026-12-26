@@ -64,8 +64,8 @@ def upgrade():
     ALTER TABLE public.report_mail_jobs ENABLE ROW LEVEL SECURITY;
     ALTER TABLE public.report_mail_jobs FORCE ROW LEVEL SECURITY;
     CREATE POLICY report_mail_actor_policy ON public.report_mail_jobs
-      USING (tenant_id=NULLIF(current_setting('fortiwatch.tenant_id',true),'')::uuid
-             AND actor_id=NULLIF(current_setting('fortiwatch.report_mail_actor',true),'')::uuid);
+      USING (tenant_id=NULLIF(current_setting('beacon.tenant_id',true),'')::uuid
+             AND actor_id=NULLIF(current_setting('beacon.report_mail_actor',true),'')::uuid);
     """)
     op.execute("""
     CREATE FUNCTION public.report_mail_actor_valid(p_actor uuid,p_session text,p_scope uuid[])

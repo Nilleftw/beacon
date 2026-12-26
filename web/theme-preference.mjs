@@ -1,5 +1,5 @@
 // The same browser-local key is used by the legacy frontend.
-const storageKey='fortiwatch-theme';
+const storageKey='beacon-theme';
 
 export function readLightPreference(){
  try{return window.localStorage.getItem(storageKey)==='light';}

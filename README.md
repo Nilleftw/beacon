@@ -71,7 +71,7 @@ Check **Settings → System status** for the running build and feed progress.
 An initial empty advisory list is not
 proof that your inventory is clear.
 
-The image `ghcr.io/nilleftw/beacon-app:stable` tracks verified builds from `main` and can lag behind it.
+The image `ghcr.io/nilleftw/beacon-app:stable-v2` tracks verified builds from `main` and can lag behind it. Existing installations through v0.1.1 must follow the [namespace migration guide](docs/OPERATIONS.md#namespace-migration-from-v011) before switching to this channel. Their original `stable` image remains available and does not advance across this boundary.
 With the matching prebuilt stack, Operators can download an encrypted full Beacon or
 database backup under **Settings → Maintenance** while Beacon runs. See the
 [limits and isolated recovery procedure](docs/OPERATIONS.md#online-application-backup).

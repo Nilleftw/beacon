@@ -21,18 +21,18 @@ pytestmark = pytest.mark.integration
     "0030_site_lifecycle", "0036_awaiting_verification", "0040_customer_lifecycle",
 ])
 def test_carbon_directory_upgrade_keeps_retirement_teams_and_audit(start, monkeypatch):
-    raw_url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    raw_url = os.environ.get("BEACON_DATABASE_URL")
     if not raw_url:
         pytest.skip("real PostgreSQL not configured")
     url = make_url(raw_url)
-    database = "fortiwatch_migration_" + uuid4().hex
+    database = "beacon_migration_" + uuid4().hex
     target_url = url.set(database=database)
     owner = create_engine(url, isolation_level="AUTOCOMMIT")
     engine = create_engine(target_url)
     try:
         with owner.connect() as conn:
             conn.execute(text(f'CREATE DATABASE "{database}"'))
-        monkeypatch.setenv("FORTIWATCH_DATABASE_URL", target_url.render_as_string(hide_password=False))
+        monkeypatch.setenv("BEACON_DATABASE_URL", target_url.render_as_string(hide_password=False))
         config = Config(str(ROOT / "alembic.ini"))
         command.upgrade(config, start)
         site_id, closed_id, tenant_id, asset_id, principal_id = [uuid4() for _ in range(5)]

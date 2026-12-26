@@ -25,7 +25,7 @@ async function fixture(page,baseURL,{readOnly=false,initialAssignee=null,race=fa
  const origin=new URL(baseURL).origin;
  const publicAssignee=()=>assignee&&({...assignee,is_me:assignee.id===me.id});
  const response=()=>({revision,assignee:publicAssignee(),can_assign:!readOnly,viewer_id:me.id,eligible:readOnly?[]:[me,other],history});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  await page.route('**/*',async route=>{
   const request=route.request(),u=new URL(request.url());
   if(u.origin!==origin)return route.abort();

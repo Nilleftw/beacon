@@ -985,7 +985,7 @@ async function checkSystemAndPagination(page,restricted=false){
     await expect(table).not.toContainText('beta.example');
     await checkSystemAndPagination(restricted,true);
     const unsupported = await setup(browser, { missingTeams: true });
-    await unsupported.addInitScript(saved => localStorage.setItem('fortiwatch-workspace-team-v2', JSON.stringify(saved)), west);
+    await unsupported.addInitScript(saved => localStorage.setItem('beacon-workspace-team-v2', JSON.stringify(saved)), west);
     await open(unsupported, '#/assets');
     await expect(unsupported.getByRole('combobox', { name: 'Team' })).toBeDisabled();
     await expect(unsupported.getByRole('combobox', { name: 'Team' })).toContainText('Teams unavailable');

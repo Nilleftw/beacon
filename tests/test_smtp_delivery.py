@@ -120,10 +120,15 @@ def _relay(mode: str, server_context: ssl.SSLContext) -> Iterator[_Relay]:
 
 
 def _settings(port, mode="starttls"):
-    return SMTPSettings.from_env({
-        "FW_SMTP_ENABLED": "1", "FW_SMTP_HOST": _TEST_ORIGIN, "FW_SMTP_PORT": str(port),
-        "FW_SMTP_TLS": mode, "FW_SMTP_FROM": _TEST_USER,
-    })
+    return SMTPSettings.from_env(
+        {
+            "BEACON_RUNTIME_SMTP_ENABLED": "1",
+            "BEACON_RUNTIME_SMTP_HOST": _TEST_ORIGIN,
+            "BEACON_RUNTIME_SMTP_PORT": str(port),
+            "BEACON_RUNTIME_SMTP_TLS": mode,
+            "BEACON_RUNTIME_SMTP_FROM": _TEST_USER,
+        }
+    )
 
 
 @pytest.mark.parametrize("mode", ["starttls", "implicit"])
@@ -133,12 +138,17 @@ def test_tls_relay_accepts_and_authenticates_only_after_tls(mode, tls_config, mo
     password_file = tmp_path / "synthetic-smtp-password"
     password_file.write_text(_TEST_PASSWORD + "\n")
     with _relay(mode, server_context) as relay:
-        settings = SMTPSettings.from_env({
-            "FW_SMTP_ENABLED": "1", "FW_SMTP_HOST": _TEST_ORIGIN,
-            "FW_SMTP_PORT": str(relay.server_address[1]),
-            "FW_SMTP_TLS": mode, "FW_SMTP_FROM": _TEST_USER, "FW_SMTP_USERNAME": _TEST_USER,
-            "FW_SMTP_SECRET_PATH": str(password_file),
-        })
+        settings = SMTPSettings.from_env(
+            {
+                "BEACON_RUNTIME_SMTP_ENABLED": "1",
+                "BEACON_RUNTIME_SMTP_HOST": _TEST_ORIGIN,
+                "BEACON_RUNTIME_SMTP_PORT": str(relay.server_address[1]),
+                "BEACON_RUNTIME_SMTP_TLS": mode,
+                "BEACON_RUNTIME_SMTP_FROM": _TEST_USER,
+                "BEACON_RUNTIME_SMTP_USERNAME": _TEST_USER,
+                "BEACON_RUNTIME_SMTP_SECRET_PATH": str(password_file),
+            }
+        )
         assert _TEST_PASSWORD not in repr(settings)
         send_text(settings, recipients=[_TEST_RECIPIENT], subject="Synthetic test",
                   body="A harmless test message")
@@ -190,9 +200,15 @@ def test_relay_without_starttls_never_receives_credentials_or_message(tls_config
 
 
 def test_off_and_invalid_settings_do_not_read_password_file(tmp_path):
-    assert SMTPSettings.from_env({"FW_SMTP_SECRET_PATH": str(tmp_path / "missing")}) is None
+    assert SMTPSettings.from_env({"BEACON_RUNTIME_SMTP_SECRET_PATH": str(tmp_path / "missing")}) is None
     with pytest.raises(SMTPConfigurationError, match="^SMTP_INVALID_RELAY$"):
-        SMTPSettings.from_env({"FW_SMTP_ENABLED": "1", "FW_SMTP_HOST": _TEST_ORIGIN, "FW_SMTP_TLS": "none"})
+        SMTPSettings.from_env(
+            {
+                "BEACON_RUNTIME_SMTP_ENABLED": "1",
+                "BEACON_RUNTIME_SMTP_HOST": _TEST_ORIGIN,
+                "BEACON_RUNTIME_SMTP_TLS": "none",
+            }
+        )
 
 
 def test_invalid_mailbox_is_rejected_before_connection(monkeypatch):
@@ -205,19 +221,19 @@ def test_invalid_mailbox_is_rejected_before_connection(monkeypatch):
 
 
 def test_disabled_and_configured_status_do_not_attempt_sending(monkeypatch, capsys):
-    monkeypatch.delenv("FW_SMTP_ENABLED", raising=False)
+    monkeypatch.delenv("BEACON_RUNTIME_SMTP_ENABLED", raising=False)
     monkeypatch.setattr(
         smtp_cli, "process_test_one", lambda *_args, **_kwargs: pytest.fail("Sent unexpectedly"),
     )
     monkeypatch.setattr("sys.argv", ["smtp_delivery", "status"])
     assert smtp_cli.main() == 0
     assert capsys.readouterr().out.strip() == '{"smtp": "disabled"}'
-    monkeypatch.setenv("FW_SMTP_ENABLED", "1")
-    monkeypatch.setenv("FW_SMTP_HOST", _TEST_ORIGIN)
-    monkeypatch.setenv("FW_SMTP_FROM", _TEST_USER)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_ENABLED", "1")
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_HOST", _TEST_ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_FROM", _TEST_USER)
     from unittest.mock import Mock
 
-    monkeypatch.setenv("FW_SMTP_DB_PASSWORD", "a" * 32)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_DB_PASSWORD", "a" * 32)
     monkeypatch.setattr(smtp_cli, "create_engine", Mock())
     counts = Mock(return_value={"pending": 1})
     monkeypatch.setattr(smtp_cli, "queue_counts", counts)
@@ -230,10 +246,10 @@ def test_console_enqueue_reports_no_address_or_content(monkeypatch, capsys):
     from io import StringIO
     from unittest.mock import Mock
 
-    monkeypatch.setenv("FW_SMTP_ENABLED", "1")
-    monkeypatch.setenv("FW_SMTP_HOST", _TEST_ORIGIN)
-    monkeypatch.setenv("FW_SMTP_FROM", _TEST_USER)
-    monkeypatch.setenv("FW_SMTP_DB_PASSWORD", "a" * 32)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_ENABLED", "1")
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_HOST", _TEST_ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_FROM", _TEST_USER)
+    monkeypatch.setenv("BEACON_RUNTIME_SMTP_DB_PASSWORD", "a" * 32)
     monkeypatch.setattr("sys.argv", ["smtp_delivery", "enqueue"])
     monkeypatch.setattr("sys.stdin", StringIO(_TEST_RECIPIENT + "\n"))
     engine = Mock()

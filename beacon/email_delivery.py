@@ -67,8 +67,8 @@ def deliver_email(
     message["To"] = destination.recipient
     message["Subject"] = SUBJECTS.get(event.event_type, "Beacon notification")
     sender_domain = destination.sender.rsplit("@", 1)[1].lower()
-    message["Message-ID"] = f"<fortiwatch.{event.event_id}@{sender_domain}>"
-    message["X-FortiWatch-Event-ID"] = str(event.event_id)
+    message["Message-ID"] = f"<beacon.{event.event_id}@{sender_domain}>"
+    message["X-Beacon-Event-ID"] = str(event.event_id)
     message.set_content(
         f"Event: {event.event_id}\nEvent type: {event.event_type}\n"
         f"Customer: {event.tenant_id}\nAsset: {event.asset_id}\n"

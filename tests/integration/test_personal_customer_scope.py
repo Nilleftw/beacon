@@ -26,7 +26,7 @@ ORIGIN = "https://beacon.example.test"
 
 def test_personal_selected_customers_and_existing_default_all(personal_context, monkeypatch):
     owner, app, tenant, other, evaluator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     third = uuid4()
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=evaluator.id, role="admin"))
@@ -111,7 +111,7 @@ def test_personal_selected_customers_and_existing_default_all(personal_context, 
 
 def test_scope_rejects_retired_or_unknown_customer(personal_context, monkeypatch):
     owner, app, tenant, other, evaluator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     selected = make_account(owner, ["viewer"], f"scope-{uuid4().hex}@example.test")
     with owner.begin() as conn:
         conn.execute(
@@ -137,7 +137,7 @@ def test_entra_scope_requires_own_session_and_fresh_graph_proof(personal_context
     from beacon.inventory import TrustedPrincipal
 
     owner, app, tenant, other, evaluator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     directory, registration, person, recipient = (uuid4() for _ in range(4))
     session = uuid4().hex + uuid4().hex
     with owner.begin() as conn:

@@ -9,7 +9,7 @@ from tools.run_dev_worker import main
     ("production", "1"), ("development", "0"), ("", "1"),
 ])
 def test_worker_rejects_non_development_auth(monkeypatch, environment, enabled):
-    monkeypatch.setenv("FORTIWATCH_ENV", environment)
-    monkeypatch.setenv("FORTIWATCH_DEV_AUTH", enabled)
+    monkeypatch.setenv("BEACON_ENV", environment)
+    monkeypatch.setenv("BEACON_DEV_AUTH", enabled)
     with pytest.raises(RuntimeError, match="development-only"):
         main()

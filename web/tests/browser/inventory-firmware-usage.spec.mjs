@@ -16,7 +16,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  const origin=new URL(baseURL).origin;
  const requests=[];
  await page.setViewportSize({width,height:982});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  await page.route('**/*',route=>{
   const request=route.request(),url=new URL(request.url());
   if(url.origin!==origin||request.method()!=='GET'){requests.push(request.method());return route.abort();}

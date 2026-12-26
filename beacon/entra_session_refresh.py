@@ -271,7 +271,7 @@ def _revoke_bound(engine: Engine, local: LocalAuthSettings, state: EntraState,
             return False
         conn.execute(delete(AuthSession).where(AuthSession.id_hash == row["id_hash"]))
         workspace, principal = row["selected_customer_tenant_id"], row["principal_id"]
-        conn.execute(select(func.set_config("fortiwatch.tenant_id", str(workspace), True)))
+        conn.execute(select(func.set_config("beacon.tenant_id", str(workspace), True)))
         record_audit(conn, workspace, principal, "LOGOUT_SUCCEEDED", principal)
         return True
 

@@ -9,7 +9,7 @@ const findings=cases.map(({advisory_id,vendor},i)=>({
 }));
 for(const width of [1512,390])test('Overview cards keep advisory count and team at '+width,async({page,baseURL},testInfo)=>{
  await page.setViewportSize({width,height:width===390?844:982});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  const origin=new URL(baseURL).origin;
  const scopeReads=[];
  await page.route('**/*',route=>{
@@ -112,7 +112,7 @@ for(const width of [1512,390])test('Overview cards keep advisory count and team 
 test('Approved severity and gray KEV palette in both Carbon themes',async({page,baseURL},testInfo)=>{
  const width=1512;
  await page.setViewportSize({width,height:width===390?844:982});
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-workspace-team-v2',JSON.stringify('East')));
+ await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  const origin=new URL(baseURL).origin;
  const scopeReads=[];
  await page.route('**/*',route=>{

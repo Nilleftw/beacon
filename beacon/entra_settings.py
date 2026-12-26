@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
-ENV_PATH = "FW_ENTRA_SETTINGS_DIR"
+ENV_PATH = "BEACON_RUNTIME_ENTRA_SETTINGS_DIR"
 FILENAME = "settings.json"
 LOCKNAME = ".settings.lock"
 MAX_BYTES = 64 * 1024

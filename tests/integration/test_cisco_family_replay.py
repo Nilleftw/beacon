@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def engine():
-    url = os.environ.get("FORTIWATCH_DATABASE_URL")
+    url = os.environ.get("BEACON_DATABASE_URL")
     if not url:
         pytest.skip("real PostgreSQL integration database not configured")
     instance = create_engine(url)

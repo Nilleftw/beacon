@@ -17,8 +17,8 @@ from beacon.entra_graph import GraphCredential, verify_direct_role
 from beacon.entra_settings import EntraSettingsError, EntraStore
 from tools.compose_service import ENTRA_SYNC, db_url
 
-CONFIG = Path("/run/fortiwatch/entra-sync-config/service.json")
-GRAPH_DIR = "FW_ENTRA_GRAPH_SETTINGS_DIR"
+CONFIG = Path("/run/beacon/entra-sync-config/service.json")
+GRAPH_DIR = "BEACON_RUNTIME_ENTRA_GRAPH_SETTINGS_DIR"
 
 
 def main() -> int:
@@ -29,7 +29,7 @@ def main() -> int:
     try:
         store = EntraStore(Path(os.environ[GRAPH_DIR]))
         config = json.loads(CONFIG.read_text())
-        password = config["FW_ENTRA_SYNC_DB_PASSWORD"]
+        password = config["BEACON_RUNTIME_ENTRA_SYNC_DB_PASSWORD"]
         if not isinstance(password, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", password):
             raise ValueError
         engine = create_engine(db_url(ENTRA_SYNC, password), hide_parameters=True, pool_pre_ping=True,

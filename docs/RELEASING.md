@@ -58,12 +58,10 @@ Once explicitly enabled, **Publish Docker image** runs after successful push CI 
 `main` revision. It can also be started manually on `main`, with the
 same green-CI requirement. It runs the Compose smoke test, publishes a `sha-<revision>` image and checks
 that registry visibility matches the explicitly configured mode before
-advancing `:stable`. Private repositories default to private mode; public
+advancing `:stable-v2`. The previous `:stable` tag is frozen at v0.1.1 to avoid deploying an incompatible image with released Compose files. Do not overwrite that tag. Private repositories default to private mode; public
 repositories require `BEACON_PUBLISH_VISIBILITY` to be set explicitly. Use the recorded image digest, not a
 moving tag, to identify an exact deployment or rollback candidate. The target
-package name is `ghcr.io/nilleftw/beacon-app`. The previous private pilot
-package `ghcr.io/nilleftw/beacon` is separate and must remain private; do not
-delete or expose its historical versions as part of this release.
+package name is `ghcr.io/nilleftw/beacon-app`. The archived private package remains separate and private.
 It does not change a running instance; the operator explicitly pulls and recreates the stack.
 **Settings → System status** shows the short revision baked into the running web image.
 This identifies the web build, not the digest or sync state of another service.
@@ -92,6 +90,8 @@ network rules or restore on the intended host.
 
 ## Existing installations
 
+For v0.1.1 and earlier, first follow the [namespace migration guide](OPERATIONS.md#namespace-migration-from-v011). The normal in-place upgrade procedure below applies to compatible namespace versions only. Never pull the new image using the old Compose files.
+
 Fresh installations use project `beacon`. Choose either the source stack or
 the prebuilt stack on a given project. Never switch layouts in place or run
 both with the same project. Never point a fresh install at populated volumes.
@@ -119,8 +119,7 @@ both with the same project. Never point a fresh install at populated volumes.
 3. Stage the matching new files separately (`deploy/compose` replaces
    `deploy/unraid` for prebuilt). Keep the original private configuration and
    relative paths. Set `COMPOSE_PROJECT_NAME` in the staged `.env` to the
-   **observed** old project. The former prebuilt default was
-   `fortiwatch-quickstart`. Source installs often used the directory name.
+   **observed** old project. Source installs often used the directory name.
    Check shell, manager and `-p` overrides. Keep the same project for every
    command. If a service manager automatically starts Beacon on host boot,
    record its working directory, Compose files, environment and image mapping.
@@ -151,17 +150,12 @@ both with the same project. Never point a fresh install at populated volumes.
 
 ### Compatibility boundary
 
-Use `BEACON_` settings for new installs. Each old Compose input still accepts
-its original `FW_` or `FORTIWATCH_` spelling. Nonempty Beacon inputs take
-precedence. An explicitly empty session duration remains invalid. A blank
-`BEACON_INITIAL_OPERATOR_PASSWORD` explicitly requests generation on a fresh
-prebuilt install even if the old alias still exists. Remove obsolete password
-settings. Never use either setting to reset an existing installation. Use one
-spelling per setting, especially for credential cutover, which rejects
-duplicates. Direct Python processes accept Beacon aliases at startup. Existing
-Compose service environments, configure output, protected JSON keys and
-internal mount destinations keep their previous names so older overlays,
-credential inspection and restore tools continue to work.
+Use `BEACON_` settings for installations. Internal service credential
+projections use `BEACON_RUNTIME_`; never expose them as public settings.
+An explicitly empty session duration remains invalid. A blank
+`BEACON_INITIAL_OPERATOR_PASSWORD` requests generation on a fresh install.
+Never use the installer password to reset an existing installation. Preserve
+credential boundaries and use one spelling per setting.
 
 For schema `0069_operator_password`, keep the database and bootstrap volume
 from the same backup point. Restoring a pre-change snapshot can make a pending
@@ -173,7 +167,7 @@ disabled, no published port, only the database network and read-only bootstrap
 access. Never enable this profile globally, pipe output or record the terminal.
 The source installer still prompts for an explicit password.
 
-The persisted `FW_INITIAL_KEY`, `FW_SEED_HASH`, `FW_CHANGE_KEY` and setup
+The persisted `BEACON_RUNTIME_INITIAL_KEY`, `BEACON_RUNTIME_SEED_HASH`, `BEACON_RUNTIME_CHANGE_KEY` and setup
 digest projection retain their keys and service boundaries. They are internal
 values, never installer inputs. Do not copy them into the deployment environment.
 Keep `smtp_heartbeat` distinct from `smtp_settings`. Only SMTP writes the
@@ -182,22 +176,19 @@ without enabling lookups or sending mail. Preserve the matching offline
 override to exclude those workers and public feeds. Online stacks start `recovery-mail` in auto mode. The offline overlay
 excludes it and the prebuilt Graph worker by default.
 
-The distribution and Python package are Beacon. Source deployments use
-`python -m beacon` and the updated systemd units. The prebuilt image retains
-a legacy import path for earlier Compose inline commands. PostgreSQL database and role names,
-schema history, cookie names, tenant and webhook headers, browser preference
-keys, synthetic handoff formats, Carbon selectors and encrypted credential
-paths remain compatible. The numeric service UID/GID stays 10001. New systemd
-examples use Beacon unit names and a Beacon checkout. Keep existing timers
-until their paths have been reviewed, then disable the old pair before
-enabling replacements. Never run duplicate workers. Retire internal names
-only with a versioned reader, tested conversion and rollback for each format.
-
+The distribution, Python package, application settings, database and role
+names, request headers, cookies and internal paths use the Beacon namespace.
+An installation from a pre-namespace release requires an explicit,
+out-of-place migration and a verified recovery copy. Do not start a new image
+against old Compose files or populated legacy volumes. The numeric service
+UID/GID remains 10001. An upgrade requires a new sign-in and may reset local
+browser display preferences. Keep earlier release files and matching backups
+for rollback; do not rewrite published release history.
 
 ### Online recovery release gate
 
 Ship the prebuilt Compose definition and image together. Verify the Debian
-trixie runtime includes PostgreSQL client 17, migration 0106_login_protection,
+trixie runtime includes PostgreSQL client 17, migration 0107_beacon_namespace,
 the private backup credential projection, internal backup service and optional
 host-admin recover service. On both fresh and upgraded stacks, download both
 modes during writes and complete the [isolated drill](OPERATIONS.md#online-application-backup).

@@ -101,7 +101,7 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
     personal_context, tls_config, monkeypatch, tmp_path
 ):
     owner, app, tenant, other, evaluator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=evaluator.id, role="admin"))
     reader = make_account(owner, ["viewer"])
@@ -235,7 +235,7 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
         evaluator.id,
         tenant,
     )
-    config = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    config = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     with TestClient(create_production_app(config), base_url=ORIGIN) as public:
         assert public.get("/api/public/advisory-subscription/unsubscribe?token=" + token).status_code == 405
         assert (
@@ -264,7 +264,7 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
 
 def test_personal_status_csrf_rights_and_address_revocation(personal_context, monkeypatch):
     owner, app, tenant, other, operator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         role = uuid4().hex[:12]
@@ -293,7 +293,7 @@ def test_personal_status_csrf_rights_and_address_revocation(personal_context, mo
         operator.id,
         tenant,
     )
-    settings = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], local, True)
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], local, True)
     with owner.connect() as conn:
         username = conn.scalar(
             text("SELECT username FROM managed_local_accounts WHERE principal_id=:id"), {"id": viewer.id}
@@ -353,7 +353,7 @@ def test_delivery_rechecks_account_and_restore_guard(personal_context, monkeypat
     from sqlalchemy.exc import DBAPIError
 
     owner, app, tenant, other, evaluator, _ = personal_context
-    monkeypatch.setenv("FW_LOCAL_RECOVERY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN", ORIGIN)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=evaluator.id, role="analyst"))
     reader = make_account(owner, ["viewer"])
@@ -490,7 +490,7 @@ def test_upgrade_preserves_old_migration_data(personal_context):
                 cwd=ROOT,
                 env={
                     **os.environ,
-                    "FORTIWATCH_DATABASE_URL": target_url.render_as_string(hide_password=False),
+                    "BEACON_DATABASE_URL": target_url.render_as_string(hide_password=False),
                 },
                 check=True,
                 capture_output=True,
@@ -566,7 +566,7 @@ def test_upgrade_preserves_old_migration_data(personal_context):
                                     "'public.claim_personal_advisory(text)'::regprocedure")) == old_grants
         subprocess.run(
             [sys.executable, "-m", "alembic", "downgrade", "0099_backup_audit"], cwd=ROOT,
-            env={**os.environ, "FORTIWATCH_DATABASE_URL": target_url.render_as_string(hide_password=False)},
+            env={**os.environ, "BEACON_DATABASE_URL": target_url.render_as_string(hide_password=False)},
             check=True, capture_output=True,
         )
         with target.connect() as conn:

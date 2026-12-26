@@ -34,7 +34,7 @@ def test_global_recipient_integrated_route_and_public_consent(tenant_context, mo
     monkeypatch.setattr(recipients, "diagnostic_worker_ready", lambda: True)
     auth = LocalAuthSettings(ORIGIN, "synthetic-global-route-key-long-enough", "operator",
                              hash_password(PASSWORD), actor.id, first)
-    config = ProductionApiSettings("production", os.environ["FORTIWATCH_APP_DATABASE_URL"], auth, True)
+    config = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     address = f"recurring-route-{first.hex}@example.test"
     payload = {"kind": "external", "email": address, "scope": "customers",
                "customer_ids": [str(first)], "vendors": ["fortinet"],

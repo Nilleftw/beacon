@@ -56,7 +56,7 @@ test('blocked storage cannot prevent theme switching',async({page})=>{
 
 test('invalid stored theme safely defaults to dark',async({page})=>{
  await fixture(page);
- await page.addInitScript(()=>localStorage.setItem('fortiwatch-theme','invalid'));
+ await page.addInitScript(()=>localStorage.setItem('beacon-theme','invalid'));
  await page.goto('/');
  await theme(page,false);
 });
