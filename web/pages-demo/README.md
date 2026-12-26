@@ -8,6 +8,11 @@ From `web`, install the locked dependencies with `pnpm install --frozen-lockfile
 pnpm exec vite build --config vite.pages.config.mjs
 ```
 
+Help → About identifies the static demo version from the source manifest and the
+source revision when built from a clean Git checkout. An exported or modified
+checkout reports an unrecorded revision rather than claiming a published build.
+The bundled license and notices remain readable without contacting another site.
+
 The build uses relative asset URLs so it works from a local server or any GitHub Pages project path. Preview it locally with `python3 -m http.server 4188 --bind 127.0.0.1 --directory pages-dist` and open `http://127.0.0.1:4188/`. Before publishing, verify that `.nojekyll` exists at the generated site root. Publish only that directory as the site artifact. The main Beacon image and deployment are unaffected. Review the intended released revision and all bundled notices before updating Pages.
 
 Verify the static build with `node pages-demo/review.mjs` from `web`. The review

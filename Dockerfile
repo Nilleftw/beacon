@@ -5,6 +5,7 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./web/
 RUN pnpm --dir web install --frozen-lockfile
 COPY web/*.jsx web/*.mjs web/*.json web/*.scss ./web/
 COPY web/app/index.html ./web/app/
+COPY LICENSE NOTICE ./
 COPY frontend/src/fonts/ ./frontend/src/fonts/
 COPY frontend/src/severity-tokens.css frontend/src/AdvisoryTags.tsx frontend/src/advisory-tags.scss ./frontend/src/
 COPY frontend/public/ ./frontend/public/

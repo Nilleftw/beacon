@@ -1,7 +1,8 @@
 import {servers} from './work-area.mjs';
 import {SectionNavigation} from './settings-navigation.jsx';
-import React, {useState} from 'react';
-import {InlineNotification, Link, Select, SelectItem, Stack} from '@carbon/react';
+import React, {useEffect,useState} from 'react';
+import {Button, InlineLoading, InlineNotification, Link, Select, SelectItem, Stack} from '@carbon/react';
+import {api} from './live-api.mjs';
 
 const languageKey='beacon-help-language-v1';
 const guideLabels={
@@ -18,12 +19,12 @@ function NotificationHelp(){
  return <p>Open <strong>Settings → Notifications → My notifications</strong> for new confirmed matches. Local users verify a recovery email, select customers and vendors and opt in. Operators manage email recipients without Beacon accounts under Settings → Notifications → Recipients; recipients must confirm before receiving recurring mail. Previously configured customer rules can be reviewed by Operators in <Link href="#/settings/notifications/legacy-internal">legacy internal settings</Link>. Microsoft account subscriptions require the separate Graph authorization worker, configured and tested by an Operator under Single sign-on settings. Check access and verify your mailbox before opting in.</p>;
 }
 
-export function QuickStart({Page,section}) {
+export function QuickStart({Page,section,useLoad}) {
  const [language,setLanguage]=useState(savedLanguage);
  const labels=guideLabels[language];
- const routes=['general','network','servers'];
+ const routes=['general','network','servers','about'];
  const selected=routes.includes(section)?routes.indexOf(section):(servers?2:1);
- const names=[language==='sv'?'Allmänt':'General','Network & Security','Servers'];
+ const names=[language==='sv'?'Allmänt':'General','Network & Security','Servers',language==='sv'?'Om':'About'];
  const panels=[<Stack gap={6}>
   <h2>{language==='sv'?'Gemensam hjälp':'General help'}</h2>
   <p>{language==='sv'?'Konton, notiser, konfiguration och funktioner som delas mellan arbetsområden.':'Accounts, notifications, configuration and workflows shared by both workspaces.'}</p>
@@ -32,7 +33,7 @@ export function QuickStart({Page,section}) {
   <h2>{language==='sv'?'Snabbguide för nätverk och säkerhet':'Network & Security quick guide'}</h2>
   <p>{language==='sv'?'Från säkerhetsmeddelande till åtgärd för en enhet. Exemplet är fiktivt.':'From a security advisory to remediation for a network device. The example is fictional.'}</p>
   {language==='sv'?<SwedishGuide/>:<EnglishGuide/>}
- </Stack>,<ServerGuide language={language}/>];
+ </Stack>,<ServerGuide language={language}/>,<AboutPanel language={language} useLoad={useLoad}/>];
  function changeLanguage(event){
   const next=event.target.value;
   if(next!=='sv'&&next!=='en')return;
@@ -52,18 +53,69 @@ export function QuickStart({Page,section}) {
  </article>;
 }
 
+function AboutPanel({language,useLoad}){
+ const sv=language==='sv';
+ const result=useLoad(signal=>api('/api/about',{signal}),[]);
+ // The General guide links here from below the fold. Move focus to the
+ // new page instead of leaving keyboard users on a removed link.
+ useEffect(()=>{
+  document.getElementById('main-content')?.focus({preventScroll:true});
+  window.scrollTo({top:0,behavior:'instant'});
+ },[]);
+ const info=result.value;
+ const unavailable=sv?'Inte registrerad':'Not recorded';
+ const demo=info?.interactive_demo===true;
+ const artifact=demo?(sv?'Demoversion':'Demo version'):(sv?'Installerad version':'Installed version');
+ const build=demo?(sv?'Demons byggrevision':'Demo build revision'):(sv?'Byggrevision':'Build revision');
+ const staticAsset=name=>import.meta.env.BASE_URL+name;
+ return <Stack gap={6}>
+  <h2>{sv?'Om Beacon':'About Beacon'}</h2>
+  <p>{sv?'Beacon är självhostad programvara med öppen källkod för hantering av sårbarheter.':'Beacon is self-hosted, open-source software for vulnerability management.'}</p>
+  <section aria-labelledby="about-version"><Stack gap={4}>
+   <h3 id="about-version">{sv?'Version och bygge':'Version and build'}</h3>
+   {result.error?<Stack gap={3}>
+    <InlineNotification kind="error" lowContrast hideCloseButton title={sv?'Kunde inte läsa versionsinformationen.':'Could not load version information.'}/>
+    <div><Button kind="secondary" size="sm" onClick={result.retry}>{sv?'Försök igen':'Retry'}</Button></div>
+   </Stack>:!info?<InlineLoading description={sv?'Läser versionsinformation…':'Loading version information…'}/>:<>
+    {demo&&<p>{sv?'Interaktiv demo med fiktiva data. Ingen anslutning till en aktiv Beacon-installation.':'Interactive demo with fictional data. Not connected to a live Beacon installation.'}</p>}
+    <dl className="record-facts">
+     <div><dt>{artifact}</dt><dd>{info.running_version??unavailable}</dd></div>
+     <div><dt>{build}</dt><dd>{info.running_build_revision??unavailable}</dd></div>
+    </dl>
+    <p className="settings-section-description">{sv?'Uppgifterna kommer från det här bygget, inte från den senaste publicerade versionen på GitHub.':'These values describe this build, not the latest published release on GitHub.'}</p>
+   </>}
+  </Stack></section>
+  <section aria-labelledby="about-license"><Stack gap={3}>
+   <h3 id="about-license">{sv?'Licens och upphovsrätt':'License and attribution'}</h3>
+   <p>{sv?'Beacon distribueras under Apache License 2.0. Material från tredje part omfattas av respektive licenser.':'Beacon is distributed under the Apache License 2.0. Third-party material remains subject to its applicable licenses.'}</p>
+   <ul>
+    <li><Link href={staticAsset('LICENSE')} target="_blank" rel="noreferrer">Apache License 2.0</Link></li>
+    <li><Link href={staticAsset('NOTICE')} target="_blank" rel="noreferrer">{sv?'Upphovsrätt och erkännanden (NOTICE)':'Copyright and attribution (NOTICE)'}</Link></li>
+    <li><Link href={staticAsset('licenses/WEB-THIRD-PARTY-NOTICES.txt')} target="_blank" rel="noreferrer">{sv?'Licenser för webbgränssnittets beroenden':'Frontend third-party notices'}</Link></li>
+    <li><Link href={staticAsset('licenses/IBM-Plex-OFL.txt')} target="_blank" rel="noreferrer">{sv?'IBM Plex-teckensnittets licens':'IBM Plex font license'}</Link></li>
+    <li><Link href={staticAsset('licenses/icons-Apache-2.0.txt')} target="_blank" rel="noreferrer">{sv?'Ikonlicens':'Icon license'}</Link></li>
+   </ul>
+  </Stack></section>
+  <section aria-labelledby="about-project"><Stack gap={3}>
+   <h3 id="about-project">{sv?'Projektet':'Project'}</h3>
+   <p><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></p>
+  </Stack></section>
+ </Stack>;
+}
+
 function GuideLinks({language='en'}){
  const sv=language==='sv';
  return <section aria-labelledby="help-project"><Stack gap={3}>
   <h2 id="help-project">{sv?'Om Beacon':'About Beacon'}</h2>
-  <p>{sv?'Beacon är självhostad programvara med öppen källkod (Apache-2.0). Aktuell webbversion visas som Running web build under System status.':'Beacon is self-hosted, open-source software (Apache-2.0). See Running web build in System status for the current web build revision.'}</p>
+  <p>{sv?'Beacon är självhostad programvara med öppen källkod (Apache-2.0).':'Beacon is self-hosted, open-source software (Apache-2.0).'}</p>
+  <Link href="#/help/about">{sv?'Visa version och licens':'View version and license details'}</Link>
   <ul>
    <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
    <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/LICENSE" target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
+   <li><Link href={import.meta.env.BASE_URL+'LICENSE'} target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
   </ul>
  </Stack></section>;
 }

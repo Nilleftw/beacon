@@ -3,7 +3,10 @@
 This guide is for the person configuring an installation. For installation,
 updates and backups, use the [Docker Compose guide](COMPOSE.md). For daily
 technician work, open **Help** in Beacon. The active workspace guide opens
-first. General, Network & Security and Servers are available in English and Swedish.
+first. General, Network & Security, Servers and About are available in English and Swedish.
+Open **Help → About** to identify the installed application version, exact build
+revision (when recorded), project repository and the notices bundled with the installation.
+This page does not contact GitHub to check for updates.
 
 These instructions describe the current source revision. Check the
 [deployment compatibility notes](COMPOSE.md#prebuilt-docker-install)
