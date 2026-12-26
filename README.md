@@ -1,142 +1,73 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/beacon-wordmark-on-dark.svg">
-    <img alt="Beacon" src="frontend/public/brand/beacon-wordmark-on-light.svg" width="230">
-  </picture>
-</h1>
+# Beacon
 
-Beacon is a self-hosted vulnerability management workspace for network and
-security and server teams. Match vendor advisories against recorded devices, prioritize
-findings, assign work and track remediation across customers and teams.
+Beacon is a free, open-source, self-hosted vulnerability management platform for network, security and server teams. Match Fortinet, Cisco and Windows Server security advisories against your inventory, prioritize work and coordinate fixes across customers and teams.
 
-**Early release:** Beacon is publicly available. Validate it in your own
-environment before production use. This README describes the source checkout;
-see [Releases](https://github.com/Nilleftw/beacon/releases) for features available
-in the published build. Beacon does not scan or patch managed devices,
-and vendor coverage is not exhaustive.
+<p align="center">
+  <a href="https://nilleftw.github.io/beacon/"><strong>Try the live demo</strong></a> | <a href="#quick-install">Quick install</a> | <a href="docs/DOCUMENTATION.md">Documentation</a> | <a href="https://github.com/Nilleftw/beacon/releases/latest">Latest release</a>
+</p>
 
-[Try the interactive demo](https://nilleftw.github.io/beacon/) (synthetic data, no account required),
-or [run the demo locally](web/pages-demo/README.md).
+![Beacon: self-hosted vulnerability management for network, security and server teams. Overview with priority advisories and work counts.](docs/images/beacon-showcase.png)
 
-**Post-quantum-ready TLS:** Beacon's native HTTPS supports hybrid
-X25519 + ML-KEM-768 key exchange and ML-DSA-65 server certificates with
-compatible clients. Both were verified with the TLS library in Beacon v0.1.0.
-Conventional ECDSA certificates remain the default. See [TLS compatibility](docs/COMPOSE.md#post-quantum-ready-tls).
+*Screenshot uses synthetic demonstration data. Try the interactive demo without an account.*
 
-## Install
+## What you can do
 
-**Existing installation?** Follow the [migration guide](docs/RELEASING.md#existing-installations)
-before switching. Keep the existing project name and volumes.
+- Match advisories to your devices and servers, prioritize by severity and known exploitation (CISA KEV).
+- See affected versions, vendor-backed fixes and findings that need review.
+- Assign work, track remediation and manage customer inventory.
+- Get advisory and assignment notifications and send internal or customer reports.
+- Manage access with local accounts, Microsoft Entra ID and role-based permissions.
+- Keep data on your own infrastructure with online backups and [post-quantum-ready TLS](docs/COMPOSE.md#post-quantum-ready-tls) (hybrid ML-KEM key exchange and ML-DSA certificates with compatible clients).
 
-Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL
-is included and stays on a private network.
+## Supported sources
 
-No GitHub account, personal access token or registry login is required.
+| Vendor | Coverage |
+| --- | --- |
+| Fortinet | PSIRT advisories, firmware and lifecycle catalogs for supported product families |
+| Cisco | IOS, IOS XE, ASA, FTD, selected Meraki, ISE, Catalyst and WLC applicability |
+| Microsoft | Initial Windows Server 2019, 2022 and 2025 LTSC support via MSRC |
 
-1. Download [compose.yaml](https://github.com/Nilleftw/beacon/releases/latest/download/compose.yaml)
-   into a new directory.
-2. From that directory, start Beacon:
+Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
+
+Beacon matches recorded inventory against vendor evidence; it does not scan or patch devices. This is an early release: validate it in your environment before production use.
+
+## Quick install
+
+**Upgrading from v0.1.1 or earlier?** Follow the [namespace migration guide](docs/OPERATIONS.md#namespace-migration-from-v011) before switching to the new `stable-v2` image. The old `stable` channel remains unchanged.
+
+For a new installation, use Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL is included. No GitHub account or registry login is required.
+
+1. Download [compose.yaml](https://github.com/Nilleftw/beacon/releases/latest/download/compose.yaml) into a new directory.
+2. Start Beacon from that directory:
 
    ```sh
    docker compose up -d
    ```
 
-3. Open `https://127.0.0.1:19444` on the Docker host. For access from another
-   computer, set `BEACON_BIND_ADDRESS` to the server's private IP address in an
-   optional `.env` file **before starting**. See the [installation guide](docs/COMPOSE.md)
-   for network access, custom ports and optional overlays.
+3. Open `https://127.0.0.1:19444` on the host. For access from another computer, [configure the private bind address](docs/COMPOSE.md#prebuilt-docker-install) before starting. Verify the HTTPS certificate before signing in.
+4. Retrieve the initial password in a private terminal:
 
-Check readiness with `docker compose ps -a` if needed. Verify the HTTPS
-certificate at the chosen URL. From the same directory on the Docker
-host, display the generated password in a private, unrecorded terminal.
+   ```sh
+   docker compose --profile host-admin run --rm --no-deps initial-password
+   ```
 
-```sh
-docker compose --profile host-admin run --rm --no-deps initial-password
-```
+5. Sign in as `operator` and choose a new password of at least 16 characters. The initial password expires after one hour; rerun the retrieval command if needed.
 
-Sign in as `operator` at the chosen URL. The generated password expires after one
-hour. If it expires before setup is finished, rerun the same host command to
-issue a fresh password. The password is never printed in
-normal startup logs. Choose a different password of at least
-16 characters to finish signing in. Save it securely for local access if
-Microsoft sign-in fails. For later changes use **Account → Change password**.
-Configure and verify **Account → Recovery email** once SMTP is available.
-
-For an installer-supplied password, follow the [private prompt
-instructions](docs/COMPOSE.md#prebuilt-docker-install) before startup.
-Skip retrieval in that case. The [source build](docs/COMPOSE.md#build-from-source)
-prompts for a password and defaults to `https://127.0.0.1:8443`.
-
-Check **Settings → System status** for the running build and feed progress.
-An initial empty advisory list is not
-proof that your inventory is clear.
-
-The image `ghcr.io/nilleftw/beacon-app:stable-v2` tracks verified builds from `main` and can lag behind it. Existing installations through v0.1.1 must follow the [namespace migration guide](docs/OPERATIONS.md#namespace-migration-from-v011) before switching to this channel. Their original `stable` image remains available and does not advance across this boundary.
-With the matching prebuilt stack, Operators can download an encrypted full Beacon or
-database backup under **Settings → Maintenance** while Beacon runs. See the
-[limits and isolated recovery procedure](docs/OPERATIONS.md#online-application-backup).
-
-For compatible Compose files, source builds, offline use, updates and backups,
-see the [installation guide](docs/COMPOSE.md). The database, configuration,
-TLS keys and source data live in [Docker volumes](docs/COMPOSE.md#where-beacon-stores-data).
-
-## In action
-
-**Overview:** See critical advisories, remaining work, findings needing review
-and My work across teams. The notification bell shows new assignments;
-optional email reminders can be enabled in Account.
-
-![Beacon Overview with priority advisories and work counts](docs/images/beacon-overview.png)
-
-**Advisory details:** Compare installed firmware with source-backed fix
-information, assess devices, assign technicians and track progress. Separate
-inventory facts, assessment evidence and technician decisions.
-
-![Beacon Advisory details showing device assessments and progress](docs/images/beacon-advisory-details.png)
-
-*Screenshots from the running application using demonstration data. Inventory,
-users, assignments, counts and assessment results are synthetic.*
-
-## Coverage in this source checkout
-
-| Capability | Supported sources |
-| --- | --- |
-| Public advisories | Fortinet PSIRT; Cisco CSAF (IOS, IOS XE, ASA, FTD, reviewed Meraki MX/Z/MR/MS and bounded ISE, Catalyst and WLC applicability); optional Microsoft MSRC (initial Windows Server 2019/2022/2025 LTSC support) |
-| Firmware catalogs | FortiOS, FortiManager, FortiAnalyzer, FortiClient EMS, FortiAuthenticator, FortiSwitchOS, FortiAP and FortiAP-W2; Cisco ASA, bounded FTD and ISE release references |
-| Enrichment | CISA KEV and optional authenticated Cisco Software Checker for eligible ASA and FTD findings |
-
-Coverage varies by product, release and available vendor evidence. See
-[advisory sources](docs/SOURCES.md) and [firmware catalog coverage](docs/fortios-release-catalog.md).
-See the [Windows Server guide](docs/WINDOWS_SERVER.md) for precise build coverage, source controls and import requirements.
-Different product families use different assessment evidence: an OS build alone
-does not establish applicability for unsupported Windows components, and a firmware
-catalog entry is not proof of vulnerability coverage.
+See the [installation guide](docs/COMPOSE.md) for certificates, network access, source builds and updates. Check **Settings → System status** for source sync progress before assessing your inventory.
 
 ## Documentation
 
-- [Release notes by version](docs/releases/README.md) and [GitHub releases](https://github.com/Nilleftw/beacon/releases).
-- [Administrator quick start](docs/ADMIN_GUIDE.md): customers, devices, CSV import, SSO, SMTP and source configuration.
-- [Installation and updates](docs/COMPOSE.md): Docker, source builds, offline use and backups.
-- [Authentication and permissions](docs/AUTH.md), [operations](docs/OPERATIONS.md) and [network requirements](docs/NETWORK.md).
-- [Advisory reports](docs/REPORTS.md), [email invitations](docs/account-invitations.md) and [notification subscriptions](docs/vulnerability-notifications.md). Personal subscriptions support authorized local accounts; Microsoft account subscriptions require optional read-only Graph authorization synchronization configured in Settings → Single sign-on (direct user app roles).
-- **Help** inside Beacon: opens the active workspace guide. Choose General, Network & Security or Servers in English or Swedish.
-- [Contributing](CONTRIBUTING.md) and [documentation map](docs/DOCUMENTATION.md): development, tests and guidance for AI-assisted changes.
-- [Security policy](SECURITY.md).
+- [Administrator quick start](docs/ADMIN_GUIDE.md); Help is also available inside Beacon.
+- [Authentication and permissions](docs/AUTH.md), [operations and backups](docs/OPERATIONS.md), [network requirements](docs/NETWORK.md)
+- [Reports](docs/REPORTS.md) and [notifications](docs/vulnerability-notifications.md)
+- [Release notes](docs/releases/README.md) and [full documentation](docs/DOCUMENTATION.md)
 
-## Request a feature
+## Contributing
 
-Open an [issue](https://github.com/Nilleftw/beacon/issues) with the
-workflow you need, relevant vendor/product and a synthetic example. To add
-support yourself, follow the [feature contribution guide](CONTRIBUTING.md#request-or-add-a-feature).
-
-Built with Python, FastAPI, PostgreSQL, React and IBM Carbon. This independent
-project uses public vendor evidence and is not affiliated with the vendors.
+Feedback, bug reports and feature requests are welcome. [Open an issue](https://github.com/Nilleftw/beacon/issues), read the [contribution guide](CONTRIBUTING.md) or see the [security policy](SECURITY.md).
 
 ## License
 
-Beacon's original source code is licensed under the [Apache License 2.0](LICENSE).
-Commercial and enterprise use, modification, and redistribution are permitted
-under its terms. Retain the applicable notices, including [NOTICE](NOTICE).
-Forks can use a different product name; attribution to the original project is
-required as specified in the license. Third-party components and vendor material
-are subject to their own terms and are not relicensed by Beacon.
+[Apache License 2.0](LICENSE). Commercial and enterprise use, modification and redistribution are permitted under its terms. Retain the applicable notices, including [NOTICE](NOTICE). Third-party components and vendor material remain subject to their own terms.
+
+Beacon is an independent project built with Python, FastAPI, PostgreSQL, React and IBM Carbon.
