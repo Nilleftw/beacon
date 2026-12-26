@@ -5873,7 +5873,9 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
         assert count == 1
     # The latest audit migration requires recovery from a verified backup
     # instead of destructive schema downgrade. Verify that guard and the operator.
-    with pytest.raises(RuntimeError, match="Restore a verified backup to preserve audit records\\."):
+    with pytest.raises(
+        RuntimeError, match="Restore a verified pre-upgrade backup to preserve audit records\\."
+    ):
         command.downgrade(Config("alembic.ini"), "0042_long_site_code")
     with owner.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == EXPECTED_MIGRATION

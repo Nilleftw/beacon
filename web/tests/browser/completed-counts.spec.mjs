@@ -183,6 +183,6 @@ test('advisory lists and detail progress count the same completed work',async({p
  await expect(details.getByText('excluded.example.test',{exact:true})).toHaveCount(0);
  await page.screenshot({path:testInfo.outputPath('details-1512.png')});
  await page.setViewportSize({width:390,height:844});
- await expect(team).toContainText('Unresolved: 1 · Needs review: 2 · Completed: 1');
+ await expect(team).toContainText('Unresolved: 1, Needs review: 2, Completed: 1');
  await team.screenshot({path:testInfo.outputPath('teams-390.png')});
 });

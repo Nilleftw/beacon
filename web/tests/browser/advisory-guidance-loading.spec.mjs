@@ -819,7 +819,8 @@ test('branded report preview remains legible in light mode',async({page,baseURL}
  await page.getByRole('menuitem',{name:'Create internal report',exact:true}).click();
  const preview=page.getByRole('region',{name:'Formatted email preview'});
  await expect(preview).toContainText('Synthetic internal snapshot');
- expect(await preview.locator('div[lang="en"]').evaluate(node=>getComputedStyle(node).color)).toBe('rgb(22, 22, 22)');
+ await expect(preview.locator('div[lang="en"]')).toHaveCSS('color','rgb(244, 244, 244)');
+ await expect(preview.locator('div[lang="en"] > table')).toHaveCSS('background-color','rgb(22, 22, 22)');
  await page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Internal advisory report',exact:true})}).screenshot({path:info.outputPath('internal-light.png'),animations:'disabled'});
 });
 test('read-only viewers do not see reporting actions',async({page,baseURL})=>{

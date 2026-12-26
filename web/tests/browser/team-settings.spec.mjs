@@ -160,7 +160,7 @@ test('non-Operators keep status and audit but cannot open team management',async
  await page.goto('/#/settings');
  const main=page.getByRole('main');
  await expect(main.getByRole('heading',{level:2})).toHaveText(['Integrations','Operations']);
- await expect(main.getByRole('link')).toHaveText(['Sources','SMTP','System status','Audit log','Region settings']);
+ await expect(main.getByRole('link')).toHaveText(['Sources','SMTP','Notifications','System status','Audit log','Region settings']);
  await page.goto('/#/settings/teams');
  await expect(page.getByText('Only Operators can manage teams.')).toBeVisible();
  await expect(action(page,'Create team')).toHaveCount(0);

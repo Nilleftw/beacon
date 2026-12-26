@@ -792,14 +792,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         elif isinstance(settings.oidc, LocalAuthSettings):
             tenant = settings.oidc.customer_tenant_id
         else:
-            tenant = settings.oidc.default_workspace_id
-            if tenant is None:
+            default_tenant = settings.oidc.default_workspace_id
+            if default_tenant is None:
                 # Legacy OIDC may have no configured default. Use the actual
                 # session workspace, never the request's selected customer.
                 scope = session_scope(engine, settings.oidc.session_key, request.cookies.get(COOKIE_NAME, ""))
                 if scope is None:
                     raise PermissionError("authenticated session required")
-                tenant = scope[1]
+                default_tenant = scope[1]
+            tenant = default_tenant
         installation_tenant = tenant
         requested: UUID | None = None
 

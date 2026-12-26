@@ -6,7 +6,7 @@ const sections=[
  ['Single sign-on','Saving a draft does not change the active sign-in settings'],
  ['Sources','Check vendor advisory sync in System status'],
  ['SMTP','Beacon uses the SMTP configuration on the server, if one is set'],
- ['Notifications','Manage vulnerability email notifications for customers.'],
+ ['Notifications','Manage email and assignment notifications.'],
  ['System status','see Settings → Sources'],
  ['Audit log','Custom date ranges use the same time zone.'],
  ['Region settings','These preferences apply to this browser'],
@@ -24,6 +24,8 @@ async function settingsFixture(page,operator=true,authMode="local"){
    case '/api/system/team-memberships':return route.fulfill({json:{items:[{id:'synthetic-entra',provider:'entra',name:'Synthetic Microsoft user',handle:'synthetic@example.test',role:'Viewer',team:null}],teams:[]}});
    case '/api/settings/entra':return route.fulfill({json:{available:true,active:false,managed:false,redirect_uri:'https://beacon.example.test/auth/callback'}});
    case '/api/sources/msrc':return route.fulfill({json:{available:true,can_manage:true,automatic_enabled:false,status:'COMPLETE',month:'2026-Dec',known_months:36,confirmed_months:1}});
+   case '/api/account/advisory-subscription':return route.fulfill({json:{available:false,enabled:false,vendors:[]}});
+   case '/api/account/assignment-notifications':return route.fulfill({json:{preference:{available:false,enabled:false},items:[],unread:0,total:0}});
    case '/api/settings/smtp':return route.fulfill({json:{source:'deployment',managed:true,can_manage:operator}});
    case '/api/context':return route.fulfill({json:{running_build_revision:'0123456789abcdef',fortinet_history_enabled:false}});
    case '/api/kev/sync':return route.fulfill({json:{phase:'ready',enabled:true,can_manage:operator}});
@@ -82,6 +84,7 @@ for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('settings
    await role.screenshot({path:info.outputPath('create-role.png'),animations:'disabled'});
    await role.getByRole('button',{name:'Cancel'}).press('Escape');
    await expect(role).toHaveCount(0);
+   await expect(roleButton).toBeFocused();
   }
   expect(await main.locator('.settings-section-description,.page-description').evaluateAll(nodes=>nodes.every(el=>{
    const ref=document.createElement('span');ref.style.color='var(--cds-text-secondary)';el.append(ref);

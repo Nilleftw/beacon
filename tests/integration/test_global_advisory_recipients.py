@@ -18,8 +18,8 @@ from fortiwatch.global_advisory_recipients import (
     deliver_global_advisory_one,
     deliver_global_invite_one,
     deliver_global_verification_one,
-    list_recipients,
     list_external_recipients,
+    list_recipients,
     save_contact,
     stage_global_advisories,
 )

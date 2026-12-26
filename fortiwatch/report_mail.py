@@ -7,14 +7,14 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, RowMapping, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.sql import bindparam
@@ -22,8 +22,14 @@ from sqlalchemy.sql import bindparam
 from fortiwatch.audit import record_audit
 from fortiwatch.internal_advisory_report import AdvisoryReportTooLarge, internal_advisory_report
 from fortiwatch.inventory import TrustedPrincipal, authorize
-from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings, send_text, valid_mailbox
-from fortiwatch.smtp_settings import SMTPConfigurationError, diagnostic_worker_ready, load_smtp_settings
+from fortiwatch.smtp_delivery import (
+    SMTPConfigurationError,
+    SMTPDeliveryError,
+    SMTPSettings,
+    send_text,
+    valid_mailbox,
+)
+from fortiwatch.smtp_settings import diagnostic_worker_ready, load_smtp_settings
 
 PATH = "/api/report-mail"
 MAX_BODY_BYTES = 262144
@@ -107,7 +113,7 @@ def _fetch_report(
         raise _error("REPORT_TOO_LARGE", 413) from None
     except LookupError:
         raise _error("ADVISORY_OR_CUSTOMER_NOT_FOUND", 404) from None
-    ids = sorted(UUID(value) for value in report.pop("_mail_scope"))
+    ids = sorted(UUID(value) for value in cast(list[str], report.pop("_mail_scope")))
     affected_products = report.pop("_mail_affected_products")
     uncertain = report.pop("_mail_uncertain_count")
     # Reports always carry an explicit as-of time. A new fetch's timestamp/derived
@@ -431,14 +437,14 @@ def install_routes(
         batch = _identifier(data["batch_id"])
         parameters = {"tenant": tenant, "actor": principal.id, "batch": batch}
 
-        def current_jobs(conn: Connection, *, lock: bool = False):
+        def current_jobs(conn: Connection, *, lock: bool = False) -> Sequence[RowMapping]:
             query = """SELECT q.id,q.status,q.session_hash,q.vendor,q.advisory_id,q.customer_id,
                       q.snapshot_digest,
                       q.queued_at,public.report_mail_ready(q) AS ready FROM report_mail_jobs q
                       WHERE q.tenant_id=:tenant AND q.actor_id=:actor AND q.batch_id=:batch ORDER BY q.id"""
             return conn.execute(text(query + (" FOR UPDATE" if lock else "")), parameters).mappings().all()
 
-        def verify(rows):
+        def verify(rows: Sequence[RowMapping]) -> bool:
             if not 1 <= len(rows) <= 10:
                 raise _error("REPORT_MAIL_NOT_FOUND", 404)
             if all(row["queued_at"] is not None for row in rows):
@@ -453,7 +459,7 @@ def install_routes(
                 raise _error("REPORT_MAIL_PREVIEW_CHANGED", 409)
             return True
 
-        def statuses(rows):
+        def statuses(rows: Sequence[RowMapping]) -> dict[str, object]:
             return {"items": [{"id": str(row["id"]), "status": row["status"]} for row in rows]}
 
         with engine.begin() as conn:
@@ -611,7 +617,7 @@ def deliver_report_mail_one(
     except Exception:  # noqa: BLE001 - ambiguous result, never replay
         result = "UNCERTAIN"
     with engine.begin() as conn:
-        return conn.scalar(
+        return cast(str | None, conn.scalar(
             text("SELECT public.finish_report_mail(:tenant,:id,:attempt,:result)"),
             {"tenant": job.tenant_id, "id": job.id, "attempt": job.attempt, "result": result},
-        )
+        ))

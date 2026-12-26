@@ -242,6 +242,7 @@ def _customer_evidence(
                     if item_expires <= checked_at:
                         continue
                     cves.update(exact_cves)
+                    matched_ratings = cast(list[dict[str, Any]], row.get("matched_cvss_scores", []))
                     items.append(
                         {
                             "asset": str(asset_id),
@@ -252,12 +253,12 @@ def _customer_evidence(
                             "expires": item_expires.isoformat(),
                             "checked_at": checked_at.isoformat(),
                             "mail_cves": sorted(exact_cves),
-                            "mail_critical_cves": sorted({r["cve"] for r in row.get("matched_cvss_scores", [])
+                            "mail_critical_cves": sorted({r["cve"] for r in matched_ratings
                                 if r.get("cve") in exact_cves and r.get("severity") == "CRITICAL"}),
-                            "mail_high_cves": sorted({r["cve"] for r in row.get("matched_cvss_scores", [])
+                            "mail_high_cves": sorted({r["cve"] for r in matched_ratings
                                 if r.get("cve") in exact_cves and r.get("severity") == "HIGH"}),
                             "mail_ratings": [{"cve": r["cve"], "severity": r["severity"]}
-                                for r in row.get("matched_cvss_scores", [])
+                                for r in matched_ratings
                                 if r.get("cve") in exact_cves and r.get("severity") in SEVERITY_RANK],
                             **_matched_mail_rating(row, exact_cves),
                             **_matched_mail_context(row, exact_cves),

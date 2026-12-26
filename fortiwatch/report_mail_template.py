@@ -139,7 +139,7 @@ def _header(report: dict[str, Any], sv: bool, label: str, scope: str) -> str:
     raw = _text(report.get("severity"))
     grade = GRADES.get(raw.lower(), "Ej angiven") if sv else raw.capitalize() or "Unscored"
     score = report.get("cvss_base_score")
-    if type(score) in {int, float} and 0 <= score <= 10:
+    if isinstance(score, (int, float)) and type(score) in {int, float} and 0 <= score <= 10:
         grade += f" {score:.1f}"
     tags = _pill(grade, raw.lower()) + (_pill("KEV", "kev") if report.get("kev_matches") else "")
     context = "".join(_p((_text(entry.get("cve")) + ": " if len(cves) > 1 else "")
@@ -341,7 +341,7 @@ def _notification_body(report: dict[str, Any], sv: bool) -> tuple[str, str, str,
     grade = _text(report.get("severity"))
     grade = GRADES.get(grade.lower(), "Ej angiven") if sv else grade.capitalize() or "Unscored"
     score = report.get("cvss_base_score")
-    if type(score) in {int, float} and 0 <= score <= 10:
+    if isinstance(score, (int, float)) and type(score) in {int, float} and 0 <= score <= 10:
         grade += f" {score:.1f}"
     from fortiwatch.internal_advisory_report import _cve_links, _kev_text
 

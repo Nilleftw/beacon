@@ -250,7 +250,8 @@ def deliver_global_invite_one(
     title = "Subscribe to new vulnerabilities"
     paragraphs = [
         "You have been invited to receive Beacon advisory notifications.",
-        "Sign in and open Settings → Notifications → My notifications to choose your preferences and subscribe.",
+        "Sign in and open Settings → Notifications → My notifications "
+        "to choose your preferences and subscribe.",
         "You will not receive recurring emails unless you choose to subscribe.",
     ]
     result = _send(
@@ -326,7 +327,8 @@ def global_digest_mail(advisories: Sequence[dict[str, Any]], unsubscribe: str) -
         raw_score = advisory.get("cvss_base_score")
         score = (
             float(raw_score)
-            if severity != "Unscored" and type(raw_score) in (float, int) and 0 <= raw_score <= 10
+            if severity != "Unscored" and isinstance(raw_score, (float, int))
+            and type(raw_score) in (float, int) and 0 <= raw_score <= 10
             else None
         )
         note = ", ".join(kev) if kev and set(kev) != set(cves) else ""

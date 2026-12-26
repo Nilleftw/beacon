@@ -224,7 +224,8 @@ def deliver_assignment_notice_one(
                 html_body=render_email(
                     title, paragraphs, action=("Open My work", url),
                     footer_link=("Sign in to Beacon", f"{origin}/#/notifications"),
-                    footer_suffix="and open Settings → Notifications → My notifications to change email preferences.",
+                    footer_suffix=("and open Settings → Notifications → My notifications "
+                                   "to change email preferences."),
                 ),
                 message_id=job.batch,
             )

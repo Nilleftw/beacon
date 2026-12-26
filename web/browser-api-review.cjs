@@ -63,7 +63,7 @@ async function checkAdvisoryWorkflow(page) {
       await expect(event).toHaveCount(1);
       await expect(event.getByText(evidence.reason, {exact:true})).toBeVisible();
       await expect(event.getByText('Resolved', {exact:true})).toBeVisible();
-      await expect(event.getByText(/^operator · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} .+$/)).toBeVisible();
+      await expect(event.getByText(/^operator, \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} .+$/)).toBeVisible();
       await expect(event.getByText('Reference: '+evidence.ticket, {exact:true})).toBeVisible();
     }else{
       await expect(history.getByText('No status changes recorded.', {exact:true})).toBeVisible();
@@ -926,8 +926,10 @@ async function run() {
     await expect(fortiManagerBranch.getByRole('cell',{name:'7.4.12 or later',exact:true})).toBeVisible();
     await expect(guidance).toContainText('Synthetic workaround for the layout harness only.');
     await expect(page.getByRole('main').locator('a[href="https://fortiguard.fortinet.com/psirt/FG-IR-26-247"]')).toHaveCount(1);
-    await expect(overview.getByRole('link',{name:'Vendor advisory',exact:true})).toBeVisible();
-    await expect(page.locator('dl[aria-label="Vendor advisory details"]').getByText('Adjacent access')).toBeVisible();
+    await expect(overview.getByRole('link',{name:'Vendor advisory',exact:true})).toHaveCount(0);
+    await expect(vendorDialog.getByRole('link',{name:'FG-IR-26-247',exact:true})).toHaveAttribute(
+      'href','https://fortiguard.fortinet.com/psirt/FG-IR-26-247');
+    await expect(vendorDialog.getByText('CVSS conditions: Adjacent access / No privileges required', {exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(vendorDialog).toHaveCount(0);
     await expect(guidanceDisclosure).toBeFocused();
@@ -1030,7 +1032,7 @@ async function run() {
     await page.getByRole('button',{name:'Actions for manager.example',exact:true}).press('Enter');
     await page.getByRole('menuitem',{name:'View work history',exact:true}).press('Enter');
     await expect(page.getByText('Synthetic follow-up only',{exact:true})).toBeVisible();
-    await expect(page.getByRole('dialog',{name:'Work history'}).getByText(/^operator · /).first()).toBeVisible();
+    await expect(page.getByRole('dialog',{name:'Work history'}).getByText(/^operator, /).first()).toBeVisible();
     await page.keyboard.press('Escape');
     await page.getByRole('link', {name: 'Inventory', exact: true}).click();
     await page.getByRole('button', {name: 'Import & export', exact: true}).click();
@@ -1087,7 +1089,7 @@ async function run() {
     await expect(remediation.getByText('No affected or fixed versions could be displayed. Check the source advisory.',
       {exact:true})).toBeVisible();
     await expect(remediationTable).toHaveCount(0);
-    await expect(page.getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute(
+    await expect(vendorDialog.getByRole('link',{name:'FG-IR-21-165',exact:true})).toHaveAttribute(
       'href','https://fortiguard.fortinet.com/psirt/FG-IR-21-165');
     console.log('Web application: real API, directory CSV approval, customer and site lifecycle, inventory and advisories passed.');
   } finally {

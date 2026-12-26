@@ -293,7 +293,7 @@ test('advisory rows explain fixed firmware and outstanding exposure checks',asyn
    await expect(details).toContainText('Actual exposure has not been determined.');
   }else{
    await expect(details.getByRole('region',{name:'Next step'})).toContainText('The recorded firmware includes the fix.');
-   await expect(details.getByRole('region',{name:'Firmware and support'})).toContainText('7.6.2 or later in the same branch');
+   await expect(details.getByRole('region',{name:'Next step'})).toContainText(/7\.6\.2\s*or later in the same branch/);
   }
   await details.screenshot({path:testInfo.outputPath('explanation-'+width+'.png')});
   await trigger.press('Enter');
