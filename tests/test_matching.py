@@ -780,3 +780,53 @@ def test_documented_fix_can_replace_only_its_prior_assessment_inputs():
     assert _assessment_fingerprint(asset, aid, revision, reason=matching.DOCUMENTED_FORTIOS_FIX) == fixed
     assert _assessment_fingerprint({**asset, "version": "7.4.14"}, aid, revision,
                                    reason=matching.DOCUMENTED_FORTIOS_FIX) != fixed
+
+
+def test_fortinet_first_fixed_requires_current_explicit_upgrade_and_whole_source():
+    from fortiwatch.csaf import normalize_csaf
+
+    document = json.loads(RAW)
+    entry = copy.deepcopy(document["vulnerabilities"][0])
+    entry["notes"] = [{"category": "summary", "text": "Synthetic status."}]
+    entry["product_status"] = {
+        "known_affected": ["FortiOS >=7.4.0|<=7.4.12"],
+        "known_not_affected": ["FortiOS-7.4.13"],
+    }
+    entry["remediations"] = [{
+        "category": "vendor_fix", "product_ids": ["FortiOS"],
+        "details": "FortiOS 7.4: Upgrade to 7.4.13 or above",
+    }]
+    document["vulnerabilities"] = [entry]
+    asset = AssetSoftware("fortios", "v7.4.11.M-build2878")
+
+    def candidate(doc, device=asset, *, digest=None, pointers=None):
+        raw = json.dumps(doc).encode()
+        parsed = normalize_csaf(raw, URL)
+        result = evaluate_csaf(raw, URL, device)
+        return matching.fortinet_first_fixed(
+            parsed["entries"], device, list(result.evidence_pointers) if pointers is None else pointers,
+            raw, URL, result.advisory_id, digest or result.revision_sha256,
+        )
+
+    assert candidate(document) == "7.4.13"
+    assert candidate(document, digest="f" * 64) is None
+    assert candidate(document, pointers=["/unverified"]) is None
+    assert candidate(document, AssetSoftware("fortios", "7.6.1")) is None
+    assert candidate(document, AssetSoftware("fortios", "v7.4.11.M-build9999")) is None
+    assert candidate(document, AssetSoftware("fortios", "7.4.11", platform="unverified")) is None
+    for copy_text in ("", "FortiOS 7.4: Upgrade to upcoming 7.4.13",
+                      "FortiOS 7.4: Upgrade to 7.4.13 build 9999 or above",
+                      "FortiOS 7.4: Upgrade to 7.4.13 or above only on hardware",
+                      "FortiOS 7.6: Upgrade to 7.6.13 or above"):
+        changed = copy.deepcopy(document)
+        changed["vulnerabilities"][0]["remediations"][0]["details"] = copy_text
+        assert candidate(changed) is None
+    changed = copy.deepcopy(document)
+    changed["vulnerabilities"][0]["product_status"].pop("known_not_affected")
+    assert candidate(changed) is None
+    changed = copy.deepcopy(document)
+    conflict = copy.deepcopy(entry)
+    conflict["product_status"] = {"known_affected": ["FortiOS >=7.4.13|<=7.4.14"]}
+    conflict["remediations"] = []
+    changed["vulnerabilities"].append(conflict)
+    assert candidate(changed) is None

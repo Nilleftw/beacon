@@ -122,7 +122,9 @@ both with the same project. Never point a fresh install at populated volumes.
    **observed** old project. The former prebuilt default was
    `fortiwatch-quickstart`. Source installs often used the directory name.
    Check shell, manager and `-p` overrides. Keep the same project for every
-   command. Preserve offline overrides and profiles. Do not run first-time
+   command. If a service manager automatically starts Beacon on host boot,
+   record its working directory, Compose files, environment and image mapping.
+   Preserve offline overrides and profiles. Do not run first-time
    setup, set a new initial password, rename volumes or use `down -v`.
 4. Run `docker compose config --quiet` and compare the resolved volume names
    and bind sources to the inventory locally. Inspect only selected fields,
@@ -135,7 +137,11 @@ both with the same project. Never point a fresh install at populated volumes.
    with the same project and `docker compose up -d`. Check initializer/setup
    exit codes, revision, database migration level, TLS fingerprint, existing
    Operator login, customer and device counts, evaluator and enabled workers
-   before reopening access. An empty workspace is a stop condition.
+   before reopening access. An empty workspace is a stop condition. Update
+   any host automatic-start configuration to reference the same staged Compose
+   files, project, environment and approved images. Verify its effective
+   configuration against the running containers before returning the service
+   to normal operation; do not rely on an older checkout at the next boot.
 6. On failure stop the new services and preserve diagnostics without secrets.
    If no state changed, return to the original files and digest. After any
    migration or uncertain write, restore the complete matching cold snapshot,
@@ -190,7 +196,7 @@ only with a versioned reader, tested conversion and rollback for each format.
 ### Online recovery release gate
 
 Ship the prebuilt Compose definition and image together. Verify the Debian
-trixie runtime includes PostgreSQL client 17, migration 0099_backup_audit,
+trixie runtime includes PostgreSQL client 17, migration 0106_login_protection,
 the private backup credential projection, internal backup service and optional
 host-admin recover service. On both fresh and upgraded stacks, download both
 modes during writes and complete the [isolated drill](OPERATIONS.md#online-application-backup).

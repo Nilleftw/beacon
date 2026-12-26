@@ -86,16 +86,16 @@ test('the built Carbon pilot renders the scoped inventory and documented firmwar
  await chooseColumn('Team').click();
  await columnDialog.getByRole('button',{name:'Apply columns',exact:true}).click();
  await expect(locationColumn).toBeVisible();
- await expect(inventory.getByRole('cell',{name:'7.4.9 · build 2776',exact:true})).toBeVisible();
+ await expect(inventory.getByRole('cell',{name:'7.4.9 build 2776',exact:true})).toBeVisible();
  await expect(inventory.getByRole('cell',{name:'17.9.1',exact:true})).toBeVisible();
  await expect(inventory).not.toContainText('build2776');
  const hostname=inventory.getByRole('link',{name:'Open team-manager.example',exact:true});
  await hostname.focus();await hostname.press('Enter');
  await expect(page.getByRole('heading',{name:'team-manager.example',level:1})).toBeVisible();
  await expect(page.getByRole('region',{name:'Assignment'})).toContainText('Synthetic customer');
- await expect(page.getByRole('region',{name:'Device information'})).toContainText('Installed firmware7.4.9 · build 2776');
+ await expect(page.getByRole('region',{name:'Device information'})).toContainText('Installed firmware7.4.9 build 2776');
  await page.getByRole('link',{name:'Edit device',exact:true}).click();
- await expect(page.getByRole('combobox',{name:'Installed firmware version'})).toHaveValue('7.4.9 · build 2776');
+ await expect(page.getByRole('combobox',{name:'Installed firmware version'})).toHaveValue('7.4.9 build 2776');
  await expect(page.getByRole('button',{name:'Save changes'})).toBeDisabled();
  await page.getByRole('textbox',{name:'Hostname',exact:true}).fill('renamed-device.example');
  await page.getByRole('button',{name:'Save changes'}).press('Enter');
@@ -148,7 +148,7 @@ test('the built Carbon pilot renders the scoped inventory and documented firmwar
  const releases=page.getByRole('table',{name:'Firmware releases',exact:true});
  const firmwareSearch=page.getByRole('searchbox',{name:'Search firmware releases',exact:true});
  await firmwareSearch.fill('7.4.9');
- const source=page.getByRole('link',{name:'Release notes for FortiOS 7.4.9 · build 2800',exact:true});
+ const source=page.getByRole('link',{name:'Release notes for FortiOS 7.4.9 build 2800',exact:true});
  await expect(source).toBeVisible();
  await expect(source).toHaveAttribute('href',/^https:\/\/docs\.fortinet\.com\//);
  await expect(source).toHaveAttribute('target','_blank');
@@ -844,7 +844,7 @@ test('recorded firmware becomes Fixed once reassessed, without a new status deci
  await page.getByRole('menuitem',{name:'Change firmware',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:/Record installed firmware/});
  await dialog.getByRole('combobox').fill('7.6.8');
- await dialog.getByRole('option',{name:'7.6.8 · build 3744',exact:true}).click();
+ await dialog.getByRole('option',{name:'7.6.8 build 3744',exact:true}).click();
  await dialog.getByRole('button',{name:'Save firmware',exact:true}).click();
  await expect(table.getByRole('cell',{name:'Reassessment pending',exact:true})).toBeVisible();
  verified=true;

@@ -26,7 +26,8 @@ def _metadata(settings):
     }
 
 
-def test_discovery_and_authorization_contract(settings):
+@pytest.mark.parametrize("renewable", [False, True])
+def test_discovery_and_authorization_contract(settings, renewable):
     metadata = _metadata(settings)
     visited = []
 
@@ -40,13 +41,15 @@ def test_discovery_and_authorization_contract(settings):
         provider = load_provider(client, settings)
     assert visited == [settings.metadata_url, metadata["jwks_uri"]]
     request = new_oauth_request()
-    parsed = urlsplit(authorization_url(settings, provider, request))
+    parsed = urlsplit(authorization_url(settings, provider, request, renewable=renewable))
     params = parse_qs(parsed.query)
     assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == metadata["authorization_endpoint"]
     assert params == {
         "client_id": [str(settings.client_id)], "response_type": ["code"],
         "redirect_uri": [settings.redirect_uri], "response_mode": ["query"],
-        "scope": ["openid profile"], "state": [request.state],
+        "scope": ["openid profile offline_access" if renewable else "openid profile"],
+        "state": [request.state],
+        "prompt": ["select_account"],
         "nonce": [request.nonce], "code_challenge": [request.code_challenge],
         "code_challenge_method": ["S256"],
     }

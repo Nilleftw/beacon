@@ -44,7 +44,7 @@ for(const width of [1512,1065,390,320])test('firmware support and source at '+wi
  await expect(lifecycle.getByText('2033-02-01',{exact:true})).toHaveCount(1);
  await expect(table.getByText('2033-02-01',{exact:true})).toHaveCount(0);
  await expect(table.getByRole('link',{name:/Release notes for FortiOS 7\.4/})).toHaveCount(3);
- await expect(table.getByRole('link',{name:'Release notes for FortiOS 7.4.13 · build 2933',exact:true})).toHaveText('Release notes');
+ await expect(table.getByRole('link',{name:'Release notes for FortiOS 7.4.13 build 2933',exact:true})).toHaveText('Release notes');
  const modelsButton=page.getByRole('button',{name:'Supported models for FortiOS 7.4',exact:true});
  await modelsButton.click();
  const models=page.getByRole('dialog');
@@ -112,7 +112,7 @@ test('desktop Dark shows the exact FTD reference build, scope, date and source w
  await table.getByRole('link',{name:'Browse Cisco FTD 7.6 releases',exact:true}).click();
  const row=table.getByRole('row').filter({hasText:'7.6.10'});
  await expect(row).toContainText('Reference only · 7.6 Firepower 1000');
- await expect(row).toContainText('7.6.10 · build 30');
+ await expect(row).toContainText('7.6.10 build 30');
  await expect(row).toContainText('Not tracked');
  await expect(row.getByRole('link',{name:/installed device/})).toHaveCount(0);
  await page.screenshot({path:info.outputPath('ftd-reference.png'),animations:'disabled'});
@@ -124,7 +124,7 @@ test('desktop Dark shows the exact FTD reference build, scope, date and source w
  const dialog=page.getByRole('dialog');
  await expect(dialog).toContainText('Model lists apply only to the releases shown with each list.');
  await expect(dialog).toContainText('FPR1010, FPR1120');
- await expect(dialog).toContainText('7.6.10 · build 30');
+ await expect(dialog).toContainText('7.6.10 build 30');
  await expect(dialog.getByRole('link',{name:'Vendor compatibility data'})).toHaveAttribute('href',compatibility);
  await page.screenshot({path:info.outputPath('ftd-reference-models.png'),animations:'disabled'});
  await dialog.getByRole('button',{name:'Close',exact:true}).click();

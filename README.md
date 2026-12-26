@@ -18,6 +18,11 @@ and vendor coverage is not exhaustive.
 [Try the interactive demo](https://nilleftw.github.io/beacon/) (synthetic data, no account required),
 or [run the demo locally](web/pages-demo/README.md).
 
+**Post-quantum-ready TLS:** Beacon's native HTTPS supports hybrid
+X25519 + ML-KEM-768 key exchange and ML-DSA-65 server certificates with
+compatible clients. Both were verified with the TLS library in Beacon v0.1.0.
+Conventional ECDSA certificates remain the default. See [TLS compatibility](docs/COMPOSE.md#post-quantum-ready-tls).
+
 ## Install
 
 **Existing installation?** Follow the [migration guide](docs/RELEASING.md#existing-installations)

@@ -120,16 +120,29 @@ try{
   await expect(main.getByRole('link',{name:'Open lab-3-vpn.example',exact:true})).toHaveCount(0);
   await page.goto(base+'#/settings');
   await expect(main.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
-  for(const name of ['Teams','Users & roles','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings'])await expect(main.getByRole('link',{name,exact:true})).toBeVisible();
+  for(const name of ['Teams','Users & roles','Security','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings'])await expect(main.getByRole('link',{name,exact:true})).toBeVisible();
   await snapshot('settings');
+  await main.getByRole('link',{name:'Security',exact:true}).press('Enter');
+  await expect(main.getByRole('heading',{name:'Security',exact:true})).toBeVisible();
+  await expect(main.getByLabel('Failed attempts',{exact:true})).toHaveValue('5');
+  await expect(main.getByLabel('Initial lockout (seconds)',{exact:true})).toHaveValue('60');
+  await expect(main.getByLabel('Maximum lockout (minutes)',{exact:true})).toHaveValue('15');
+  await main.getByLabel('Failed attempts',{exact:true}).fill('3');
+  await main.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(main.getByText('Security settings saved.',{exact:true})).toBeVisible();
+  await snapshot('security');
+  await page.reload();
+  await expect(main.getByLabel('Failed attempts',{exact:true})).toHaveValue('5');
   await main.getByRole('link',{name:'SMTP',exact:true}).click();
   await expect(main).toContainText('SMTP settings are unavailable.');
   await expect(main.getByRole('button',{name:'Send test email',exact:true})).toHaveCount(0);
   await snapshot('smtp');
-  await page.goto(base+'#/settings/notifications');
+  await page.goto(base+'#/settings/notifications/recipients');
   await expect(main.getByRole('heading',{name:'Vulnerability notifications',exact:true})).toBeVisible();
   await main.getByLabel('Customer',{exact:true}).selectOption('demo-a');
   await expect(main.getByText('Taylor Example',{exact:true})).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Internal notifications',exact:true})).toHaveCount(0);
+  await expect(main.getByRole('table',{name:'Advisory recipients',exact:true}).getByText('demo-operator',{exact:true})).toHaveCount(0);
   await snapshot('notifications');
   await page.goto(base+'#/settings/maintenance');
   await expect(main.getByRole('heading',{name:'Maintenance',exact:true})).toBeVisible();
@@ -170,17 +183,15 @@ try{
   await snapshot('help');
   const account=page.getByRole('button',{name:'Account: demo-operator',exact:true});
   await account.press('Enter');
-  await page.getByRole('button',{name:'Advisory notifications',exact:true}).press('Enter');
-  const subscription=page.getByRole('dialog',{name:'Advisory notifications',exact:true});
+  await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');
+  const subscription=page.getByRole('region',{name:'Advisory notifications',exact:true});
   await expect(subscription).toBeVisible();
   await subscription.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
-  await subscription.getByRole('checkbox',{name:'All',exact:true}).press('Space');
+  await subscription.getByRole('checkbox',{name:'All vendors',exact:true}).press('Space');
   await subscription.getByRole('checkbox',{name:'Fortinet',exact:true}).press('Space');
-  await subscription.getByRole('button',{name:'Save',exact:true}).click();
-  await expect(subscription).toContainText('No email was sent by saving.');
+  await subscription.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(subscription).toContainText('Notification settings saved.');
   await snapshot('subscription');
-  await subscription.getByRole('button',{name:'Close',exact:true}).last().click();
-  await expect(subscription).toHaveCount(0);
   await page.getByRole('button',{name:'Notifications (1 unread)',exact:true}).click();
   await page.getByRole('link',{name:'View all notifications',exact:true}).click();
   await expect(main.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
@@ -224,7 +235,9 @@ try{
   await page.getByRole('menuitem',{name:'Create internal report',exact:true}).click();
   const report=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Internal advisory report',exact:true})});
   await expect(report.getByRole('button',{name:'Download Excel',exact:true})).toBeVisible();
-  await expect(report.getByText('KB9999001 (build 20348.8200)',{exact:true})).toBeVisible();
+  for(const build of ['20348.8000','20348.8100']){
+   await expect(report.getByRole('row',{name:'Windows Server 2022 '+build+' 1 KB9999001 (build 20348.8200)',exact:true})).toBeVisible();
+  }
   await snapshot('servers-report');
   if(width===1512){
    const [download]=await Promise.all([page.waitForEvent('download'),report.getByRole('button',{name:'Download Excel',exact:true}).click()]);

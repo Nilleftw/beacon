@@ -410,3 +410,33 @@ def test_mature_login_rejects_stale_credential_and_serializes_with_rotation(cuto
     with owner.begin() as writer:
         writer.execute(text("UPDATE bootstrap_local_credential SET password_hash=:hash WHERE singleton"),
                        {"hash": stale_hash})
+
+
+@pytest.mark.parametrize("mode", ["local", "hybrid"])
+def test_disabled_operator_requires_replacement(cutover, mode):
+    from tools.recover_operator import replace_disabled
+
+    owner, app, url, old, entra, backup = cutover
+    with owner.begin() as conn:
+        plan = begin_cutover(conn, old, mode=mode, verified_backup_id=backup,
+                             current_password=OLD, new_password=NEW)
+        auth = replace(old, password_hash=plan.marker, bootstrap_database_credential=True)
+        activate_cutover(conn, auth, mode=mode, verified_backup_id=backup)
+        conn.execute(text("INSERT INTO local_login_attempts(username, failures) VALUES (:name,99) "
+                          "ON CONFLICT(username) DO UPDATE SET failures=99,locked_until=NULL"),
+                     {"name": auth.username})
+    args = (str(auth.principal_id), str(auth.customer_tenant_id), plan.marker)
+    replacement = secrets.token_urlsafe(32)
+    with _client(auth, entra, url, mode) as browser:
+        with pytest.raises(PermissionError), owner.begin() as conn:
+            replace_disabled(conn, *args, replacement)
+        assert _login(browser, auth.username, "wrong").status_code == 401
+        assert _login(browser, auth.username, NEW).status_code == 401
+        with pytest.raises(ProgrammingError), app.begin() as conn:
+            replace_disabled(conn, *args, replacement)
+        with pytest.raises(ValueError), owner.begin() as conn:
+            replace_disabled(conn, *args, NEW)
+        with owner.begin() as conn:
+            replace_disabled(conn, *args, replacement)
+        assert _login(browser, auth.username, NEW).status_code == 401
+        assert _login(browser, auth.username, replacement).status_code == 204

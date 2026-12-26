@@ -15,7 +15,7 @@ function savedLanguage(){
 }
 
 function NotificationHelp(){
- return <p>Open <strong>Account → Advisory notifications</strong> for new confirmed matches. Local users verify a recovery email, select vendors and opt in. Microsoft account subscriptions require the separate Graph authorization worker, configured and tested by an Operator under Single sign-on settings. Check access and verify your mailbox before opting in.</p>;
+ return <p>Open <strong>Settings → Notifications → My notifications</strong> for new confirmed matches. Local users verify a recovery email, select customers and vendors and opt in. Operators manage email recipients without Beacon accounts under Settings → Notifications → Recipients; recipients must confirm before receiving recurring mail. Previously configured customer rules can be reviewed by Operators in <Link href="#/settings/notifications/legacy-internal">legacy internal settings</Link>. Microsoft account subscriptions require the separate Graph authorization worker, configured and tested by an Operator under Single sign-on settings. Check access and verify your mailbox before opting in.</p>;
 }
 
 export function QuickStart({Page,section}) {
@@ -81,7 +81,7 @@ function SwedishGuide(){
       <section aria-labelledby="help-assess">
        <h2 id="help-assess">2. Läs bedömningen för enheten</h2>
        <Stack gap={3}>
-        <p>Öppna säkerhetsmeddelandet. Under <strong lang="en">Vulnerability summary</strong> finns typ, autentisering och påverkan. Välj <strong lang="en">Details</strong> för att läsa uppgifterna i Beacon eller <strong lang="en">Vendor advisory</strong> för att öppna leverantörens original, när länken finns. Fäll ut enhetens rad under <strong lang="en">Devices</strong>. Läs <strong lang="en">Next step</strong> och <strong lang="en">Assessment evidence</strong>. Kontrollera modell, installerad firmware och de villkor som leverantören anger.</p>
+        <p>Öppna säkerhetsmeddelandet. Under <strong lang="en">Vulnerability summary</strong> finns typ, autentisering och påverkan. Välj <strong lang="en">Details</strong> för att läsa uppgifterna i Beacon. Klicka på leverantörens advisory-ID (eller CVE-ID för Microsoft) för att öppna originalet, när länken finns. Fäll ut enhetens rad under <strong lang="en">Devices</strong>. Läs <strong lang="en">Next step</strong> och <strong lang="en">Assessment evidence</strong>. Kontrollera modell, installerad firmware och de villkor som leverantören anger.</p>
         <p><strong lang="en">Affected</strong> betyder att bedömningen pekar ut enheten som påverkad. Det betyder inte att den faktiska exponeringen har verifierats. <strong lang="en">First fixed</strong> visas när en fixversion kan anges; kontrollera att den passar enheten. Om kompatibiliteten är oklar, kontrollera leverantörens råd innan du väljer åtgärd. Firmware- och livscykeluppgifter finns under <strong lang="en">Firmware and support</strong> när det finns underlag.</p>
         <p>Om modellen saknas eller är fel, öppna radens trepunktsmeny och välj <strong lang="en">Change model</strong> om alternativet visas. Ange den verifierade modellen och välj <strong lang="en">Save model</strong>. Beacon uppdaterar inventariet och köar en ny bedömning. Du behöver inte tilldela dig arbetet först.</p>
        </Stack>
@@ -136,7 +136,7 @@ function EnglishGuide(){
       <section aria-labelledby="help-assess">
        <h2 id="help-assess">2. Review the device assessment</h2>
        <Stack gap={3}>
-        <p>Open the advisory. <strong>Vulnerability summary</strong> shows the type, authentication and impact. Choose <strong>Details</strong> to read the evidence in Beacon, or <strong>Vendor advisory</strong> to open the original when a link is available. Under <strong>Devices</strong>, expand the row and read <strong>Next step</strong> and <strong>Assessment evidence</strong>. Check the model, installed firmware and any conditions the vendor specifies.</p>
+        <p>Open the advisory. <strong>Vulnerability summary</strong> shows the type, authentication and impact. Choose <strong>Details</strong> to read the evidence in Beacon. Select the vendor advisory ID (or CVE ID for Microsoft) to open the original when a link is available. Under <strong>Devices</strong>, expand the row and read <strong>Next step</strong> and <strong>Assessment evidence</strong>. Check the model, installed firmware and any conditions the vendor specifies.</p>
         <p><strong>Affected</strong> means the assessment identifies the device as affected. It does not mean actual exposure has been verified. <strong>First fixed</strong> appears when a fixed release can be identified. Check that the release is compatible with the device. If compatibility is unclear, check the vendor guidance before deciding what to do. Firmware and lifecycle details appear under <strong>Firmware and support</strong> when evidence is available.</p>
         <p>If the model is missing or incorrect, open the row’s actions menu and choose <strong>Change model</strong> if available. Enter the verified model and select <strong>Save model</strong>. Beacon updates inventory and queues a reassessment. You do not need to assign the work to yourself first.</p>
        </Stack>
@@ -188,13 +188,14 @@ function guideHref(area,hash){
 function GeneralGuide({language}){
  return <Stack gap={6}>{language==='sv'?<>
       <section><h2>Notiser och tilldelningar</h2><Stack gap={3}>
-        <p>Nya tilldelningar från kollegor visas under notisklockan tills de lästs. View all notifications visar de senaste 90 dagarnas notiser. Frivilliga e-postnotiser aktiveras under Account → Assignment notifications. Microsoft-roller för tilldelning speglar senaste verifierade inloggning eller sessionsförnyelse.</p>
+        <p>Nya tilldelningar från kollegor visas under notisklockan tills de lästs. View all notifications visar de senaste 90 dagarnas notiser. Frivilliga e-postnotiser aktiveras och stängs av under Settings → Notifications → My notifications. Microsoft-roller för tilldelning speglar senaste verifierade inloggning eller sessionsförnyelse.</p>
 <p>Välj <strong lang="en">My work</strong> i Overview för öppna tilldelningar i aktuellt arbetsområde. Tilldela arbete via radens åtgärdsmeny, eller markera flera rader för att ändra status eller ansvarig. <strong lang="en">Last change</strong> visar senaste manuella status- eller tilldelningsändring.</p>
 </Stack></section>
       <section aria-labelledby="help-account">
        <h2 id="help-account">Inloggning och lösenord</h2>
        <Stack gap={3}>
         <p>Om din installation erbjuder Microsoft-inloggning kan du välja <strong lang="en">Sign in with Microsoft</strong>. Sessionen kan förnyas automatiskt vid aktivitet. Microsoft kan kräva ett engångsmedgivande eller ny inloggning. Ändra och återställ lösenordet via organisationen. Lokala konton kan ändra sitt eget lösenord via <strong lang="en">Change password</strong> i kontomenyn.</p>
+        <p>Under <strong lang="en">Settings &gt; Security</strong> kan operatörer ange antal försök och spärrtid för lokala lösenord. Som standard ger fem misslyckade försök en minuts spärr. Varje nytt misslyckande fördubblar tiden upp till 15 minuter. Vänta innan du försöker igen. Efter 100 misslyckanden måste du återställa lösenordet eller kontakta administratören.</p>
         <p>Med SMTP aktiverat kan du registrera och verifiera din adress via <strong lang="en">Recovery email</strong>. Därefter kan du använda <strong lang="en">Forgot password?</strong> på inloggningssidan. Öppna återställningslänken på valfri enhet och ange ett nytt lösenord. Operator kan också bjuda in nya lokala användare via e-post så att de väljer sitt eget lösenord.</p>
         <p>Under <Link href="#/system/users" lang="en">Users &amp; roles</Link> hanterar Operator lokala konton och roller. Serverkonfigurerade konton kan inte redigeras där. Microsoft-roller hanteras i Entra ID; Microsoft-användare som har loggat in kan tilldelas ett team i Beacon. Team styr ansvar, inte behörighet. Lokala konton utan verifierad adress kan återställas av Operator med engångslösenord.</p>
         <p>Välj <strong lang="en">Advisory notifications</strong> i kontomenyn för nya bekräftade träffar. Lokala användare verifierar återställningsadressen, väljer leverantörer och aktiverar prenumerationen. Microsoft-konton kräver en separat Graph-synk som Operator konfigurerar och testar under Single sign-on. Kontrollera åtkomsten och verifiera din e-postadress innan du aktiverar prenumerationen.</p>
@@ -206,18 +207,19 @@ function GeneralGuide({language}){
         <p>Skapa kunder och sajter under <Link href="#/customers" lang="en">Customers</Link>. Använd <strong lang="en">Import CSV</strong> under Inventory för CSV-import i valt arbetsområde. Ladda ned mallen, förhandsgranska och godkänn raderna innan du importerar. Befintliga enheter hoppas över om du inte väljer att uppdatera dem.</p>
         <p>Operator konfigurerar <Link href="#/settings" lang="en">Settings</Link>: <strong lang="en">Sources</strong> för firmwarekataloger och sårbarhetskällor, <strong lang="en">SMTP</strong> för e-post, <strong lang="en">Notifications</strong> för kundnotiser och <strong lang="en">Single sign-on</strong> för Microsoft Entra ID. Spara SSO-utkastet, testa och aktivera det. Tilldela användarna approller i Entra. Lokal inloggning finns kvar.</p>
         <p>Kontrollera synkroniseringar och bedömningsjobb i <strong lang="en">System status</strong>. En tom lista är inte bevis på att enheterna är säkra. Under <strong lang="en">Maintenance</strong> kan Operator hämta en krypterad kopia av databasen eller hela Beacon under drift. Spara lösenfrasen separat. Återställ i en ny isolerad installation.</p>
-        <p><strong lang="en">Reports &amp; export</strong> skapar rapporter för kopiering eller intern Excel-export; inget skickas automatiskt.</p>
+        <p><strong lang="en">Reports &amp; export</strong> skapar interna rapporter, kundinformation på engelska eller svenska om påverkan och åtgärder samt intern Excel-export. Förhandsgranska och skicka en rapport eller engångsnotis till valda mottagare om SMTP är aktiverat. Inget skickas automatiskt.</p>
        </Stack>
       </section>
  </>:<>
       <section><h2>Notifications and assignments</h2><Stack gap={3}>
-        <p>New assignments from colleagues appear under the notification bell until read. View all notifications to see your recent 90-day history. Optional email reminders can be enabled in Account → Assignment notifications. Microsoft assignment roles reflect the last verified sign-in or renewal.</p>
+        <p>New assignments from colleagues appear under the notification bell until read. View all notifications to see your recent 90-day history. Optional email reminders can be enabled or disabled in Settings → Notifications → My notifications. Microsoft assignment roles reflect the last verified sign-in or renewal.</p>
 <p>Use <strong>My work</strong> in Overview to see open assignments. Assign work from the row actions menu, or select multiple rows to change status or assignee. <strong>Last change</strong> shows the latest recorded status or assignment change.</p>
 </Stack></section>
       <section aria-labelledby="help-account">
        <h2 id="help-account">Sign-in and passwords</h2>
        <Stack gap={3}>
         <p>If your installation offers Microsoft sign-in, choose <strong>Sign in with Microsoft</strong>. Your session can renew automatically during use. Microsoft may request one-time consent or another sign-in. Change or recover that account’s password through your organisation. Local accounts can change their own password using <strong>Change password</strong> in the account menu.</p>
+        <p>Under <strong>Settings &gt; Security</strong>, Operators can set the failure threshold and lockout times for local passwords. By default, five failures start a one-minute wait. Each further failure doubles it up to 15 minutes. Wait before retrying. After 100 failures, reset the password or contact your administrator.</p>
         <p>With SMTP enabled, register and verify your address using <strong>Recovery email</strong>. Then use <strong>Forgot password?</strong> on the sign-in page. Open the reset link on any device and choose a new password. Operators can invite new local users by email so they choose their own password.</p>
         <p>In <Link href="#/system/users">Users &amp; roles</Link>, Operators manage local accounts and roles. Server-configured accounts cannot be edited there. Microsoft roles are managed in Entra ID; Microsoft users who have signed in can be assigned a Beacon team. Teams track responsibility, not access. Operators can reset local accounts without a verified address using a one-time password.</p>
         <NotificationHelp/>
@@ -227,9 +229,9 @@ function GeneralGuide({language}){
        <h2 id="help-setup">Inventory and configuration</h2>
        <Stack gap={3}>
         <p>Create customers and sites under <Link href="#/customers">Customers</Link>. Use <strong>Import CSV</strong> under Inventory to import records in the selected workspace. Download the template, preview and approve the rows before importing. Existing devices are skipped unless you choose to update them.</p>
-        <p>Operators configure <Link href="#/settings">Settings</Link>: <strong>Sources</strong> for firmware catalogs and vulnerability sources, <strong>SMTP</strong> for email, <Link href="#/settings/notifications">Notifications</Link> for customer alerts and <strong>Single sign-on</strong> for Microsoft Entra ID. Save the SSO draft, test it and enable it. Assign users to app roles in Entra. Local sign-in remains available.</p>
+        <p>Operators configure <Link href="#/settings">Settings</Link>: <strong>Sources</strong> for firmware catalogs and vulnerability sources, <strong>SMTP</strong> for email, <Link href="#/settings/notifications/recipients">Notifications → Recipients</Link> for customer alerts and <strong>Single sign-on</strong> for Microsoft Entra ID. Save the SSO draft, test it and enable it. Assign users to app roles in Entra. Local sign-in remains available.</p>
         <p>Check source sync and assessment jobs in <strong>System status</strong>. An empty list does not prove that devices are safe. Operators can download an encrypted database or full Beacon backup from <strong>Maintenance</strong> while Beacon runs. Keep the passphrase separately. Restore into a new isolated installation.</p>
-        <p><strong>Reports &amp; export</strong> provides report previews for copying and an internal Excel export; nothing is sent automatically.</p>
+        <p><strong>Reports &amp; export</strong> provides internal reports, customer impact and recommended actions for copying in English (default) or Swedish, and an internal Excel export. If SMTP is enabled, preview and send a report or one-time notification to selected recipients. Nothing is sent automatically.</p>
        </Stack>
       </section>
  </>}</Stack>;
@@ -252,7 +254,7 @@ function ServerGuide({language}){
   </Stack></section>
   <section><h2>{sv?'3. Åtgärda och följ upp':'3. Remediate and follow up'}</h2><Stack gap={3}>
    <p>{sv?'Öppna ':'Open '}<Link href={guideHref('servers','#/advisories')}>Advisories</Link>{sv?' och fäll ut serverraden för att läsa build, KB och bedömningsunderlag. Använd Actions för att tilldela arbete och dokumentera status.':' and expand a server row to review its build, KB and assessment evidence. Use Actions to assign work and document status.'}</p>
-   <p>{sv?'Importera en nyare verifierad observation efter patchning och kontrollera ombedömning och arbetshistorik. Reports & export ger rapporter för kopiering och intern Excel-export.':'Import a newer verified observation after patching and review reassessment and work history. Reports & export provides copyable summaries and internal Excel export.'}</p>
+   <p>{sv?'Importera en nyare verifierad observation efter patchning och kontrollera ombedömning och arbetshistorik. Reports & export ger rapporter för kopiering eller e-post, engångsnotiser och intern Excel-export.':'Import a newer verified observation after patching and review reassessment and work history. Reports & export provides copyable or sendable summaries, one-time notifications and internal Excel export.'}</p>
    <InlineNotification kind="info" lowContrast hideCloseButton title={sv?'Beacon uppgraderar inte servern.':'Beacon does not upgrade the server.'} subtitle={sv?'Registrera det buildnummer och den observationstid som faktiskt verifierats.':'Record the build and observation timestamp that were actually verified.'}/>
   </Stack></section>
  </Stack>;

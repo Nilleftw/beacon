@@ -116,7 +116,7 @@ for(const width of [1512,1065,660,390,320])test('header disclosures are compact 
  await expect(logout).toBeVisible();
  const box=await panel.boundingBox();
  // The new menu option is one standard Carbon medium (40px) button.
- const subscription=panel.getByRole('button',{name:'Advisory notifications',exact:true});
+ const subscription=panel.getByRole('button',{name:'Notification settings',exact:true});
  expect((await subscription.boundingBox()).height).toBe(40);
  const accountMetrics=await rowMetrics(subscription);
  expect(accountMetrics.fontSize).toBe(teamMetrics.fontSize);
@@ -135,9 +135,7 @@ for(const width of [1512,1065,660,390,320])test('header disclosures are compact 
  await account.press('Enter');
  await expect(panel.getByRole('button',{name:'Recovery email',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');
- await expect(panel.getByRole('button',{name:'Advisory notifications',exact:true})).toBeFocused();
- await page.keyboard.press('Tab');
- await expect(panel.getByRole('button',{name:'Assignment notifications',exact:true})).toBeFocused();
+ await expect(panel.getByRole('button',{name:'Notification settings',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');
  await expect(logout).toBeFocused();
  await page.screenshot({path:info.outputPath('account.png'),animations:'disabled'});
@@ -145,9 +143,7 @@ for(const width of [1512,1065,660,390,320])test('header disclosures are compact 
  await expect(panel).toBeHidden();
  await expect(account).toBeFocused();
  await account.press('Enter');
- await page.keyboard.press('Tab');
- await page.keyboard.press('Tab');
- await page.keyboard.press('Tab');
+ await page.keyboard.press('End');
  await page.keyboard.press('Enter');
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
 });
@@ -207,7 +203,7 @@ for(const width of [1698,1440,1312,1311,1065,1056,390,320])test('verified Entra 
  await page.screenshot({path:info.outputPath('entra-account-closed.png'),animations:'disabled'});
  await account.press('Enter');
  const panel=page.getByRole('region',{name:'Account',exact:true});
- await expect(panel.getByRole('button',{name:'Advisory notifications',exact:true})).toBeFocused();
+ await expect(panel.getByRole('button',{name:'Notification settings',exact:true})).toBeFocused();
  await expect(panel.getByRole('button',{name:'Log out',exact:true})).toBeVisible();
  await expect(panel.getByText(entraSession.username,{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('entra-account-open.png'),animations:'disabled'});

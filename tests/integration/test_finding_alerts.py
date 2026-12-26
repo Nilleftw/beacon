@@ -81,6 +81,7 @@ def test_opt_in_confirmed_only_dedupe_retry_and_revocation(tenant_context):  # n
     assert messages[1]["recipients"] == ["recipient@example.test"]
     assert "CVE-2026-126232" in messages[1]["body"]
     assert "example.test" not in messages[1]["body"]
+    assert "Ask an Operator to change customer notification settings." in messages[1]["body"]
     assert deliver_finding_alert_one(owner, relay, rejected) is None
     with owner.begin() as conn:
         conn.execute(text("UPDATE finding_alert_subscriptions SET next_digest_at=clock_timestamp()"))

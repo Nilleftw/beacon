@@ -58,6 +58,9 @@ def create_production_app(
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        # Browsers enforce each CSP header, so keep any route-specific policy.
+        response.headers.append("Content-Security-Policy", "frame-ancestors 'none'")
         if recovery_origin is not None:
             response.headers["Referrer-Policy"] = "no-referrer"
         return response

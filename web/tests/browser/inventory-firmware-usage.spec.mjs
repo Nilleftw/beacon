@@ -65,11 +65,11 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await page.keyboard.press('Escape');
  await expect(button('Filter firmware releases')).toBeFocused();
  await capture('firmware-in-use');
- const exact=table('Firmware releases').getByRole('link',{name:'1 installed device using FortiOS 7.4.9 · build 2800',exact:true});
+ const exact=table('Firmware releases').getByRole('link',{name:'1 installed device using FortiOS 7.4.9 build 2800',exact:true});
  if(width===1512)await exact.press('Enter');else await exact.click();
  await expect(tab('Devices')).toHaveAttribute('aria-selected','true');
  await expect(page).toHaveURL(/#\/assets\/by-firmware\//);
- await expect(page.getByText('Firmware: 7.4.9 · build 2800 · FortiOS',{exact:true})).toBeVisible();
+ await expect(page.getByText('Firmware: 7.4.9 build 2800 · FortiOS',{exact:true})).toBeVisible();
  await expect(tab('Devices')).toHaveAttribute('aria-description','5 active devices');
  await expect(rows('Devices')).toHaveCount(1);
  await expect(table('Devices')).toContainText('east-gateway.example.test');
@@ -84,7 +84,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await expect(rows('Firmware releases')).toHaveCount(5);
  await button('Reset filters').click();
  await expect(rows('Firmware releases')).toHaveCount(6);
- const otherBuildLink=releases.getByRole('link',{name:'1 installed device using FortiOS 7.4.12 · build 2902',exact:true});
+ const otherBuildLink=releases.getByRole('link',{name:'1 installed device using FortiOS 7.4.12 build 2902',exact:true});
  await otherBuildLink.press('Enter');
  await expect(rows('Devices')).toHaveCount(1);
  await expect(table('Devices')).toContainText('other-build.example.test');

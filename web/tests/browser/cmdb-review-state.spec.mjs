@@ -40,7 +40,7 @@ for(const width of [1512,390,320])test('CMDB approvals survive edits but do not 
  await page.goto('/#/assets/import');
  await page.locator('input[type=file]').setInputFiles({name:'lab.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
  await button('Preview CSV').click();
- await expect(page.getByText('7.4.13 · build 0000',{exact:true})).toBeVisible();
+ await expect(page.getByText('7.4.13 build 0000',{exact:true})).toBeVisible();
  await expect(page.locator('html')).toHaveClass(/cds--g100/);
  await page.screenshot({path:info.outputPath('cmdb-build.png'),fullPage:true,animations:'disabled'});
  await page.locator('label[for="import-all-customers"]').click();
@@ -52,7 +52,7 @@ for(const width of [1512,390,320])test('CMDB approvals survive edits but do not 
  await expect(page.getByRole('dialog')).toBeVisible();
  const picker=page.locator('#import-firmware-picker');
  await picker.fill('2933');
- await page.getByRole('option',{name:'7.4.13 · build 2933'}).click();
+ await page.getByRole('option',{name:'7.4.13 build 2933'}).click();
  await expect(page.locator('#import-edit-version')).toHaveValue('v7.4.13-build2933');
  await page.locator('#import-edit-version').fill('7.2.11');
  await button('Update preview').click();

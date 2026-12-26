@@ -145,9 +145,14 @@ def test_external_contact_consent_scope_and_digest(tenant_context):  # noqa: F81
     for m in messages:
         assert "Synthetic Customer A" in m["body"] and "Synthetic Customer B" not in m["body"]
         assert "CVE-2026-126232" in m["body"]
+        assert "FortiManager 7.4.9" in m["body"]
+        assert "Synthetic RADIUS certificate validation example" in m["body"]
+        assert "FortiManager 7.4.9" in m["html_body"]
         assert "private-host" not in m["body"] and "foreign-host" not in m["body"]
         assert "private site" not in m["body"]
         assert "#/contact-notifications/unsubscribe/" in m["body"]
+        assert m["html_body"].count("#/contact-notifications/unsubscribe/") == 1
+        assert ">Unsubscribe</a> from vulnerability notifications." in m["html_body"]
     token = message_token(next(m for m in messages if m["recipients"] == ["one@example.test"]))
     with app.begin() as conn:
         assert redeem_token(conn, token, "unsubscribe")
@@ -220,6 +225,7 @@ def test_http_permissions_expiry_resend_and_isolated_worker(tenant_context, monk
         conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
         for signature in (
             "claim_external_verification(text)",
+            "claim_external_verification_priorities(text)",
             "finish_external_verification(uuid,uuid,uuid,text)",
             "claim_external_finding_alert(text)",
             "finish_finding_alert(uuid,uuid,text)",
@@ -585,6 +591,13 @@ def test_synthetic_notification_diagnostic_queue(tenant_context):  # noqa: F811
         assert "Synthetic test notification only" in sent[0]["body"]
         assert "Example customer" in sent[0]["html_body"]
         assert "Test:" in sent[0]["subject"]
+        assert sent[0]["message_id"] == key
+        assert "Synthetic authentication bypass" in sent[0]["html_body"]
+        assert "Example Firewall 99.0.1" in sent[0]["html_body"]
+        assert "Critical 9.8" in sent[0]["html_body"]
+        assert "href=" not in sent[0]["html_body"]
+        assert process_test_one(owner, SETTINGS, sender=lambda _, **message: sent.append(message)) is None
+        assert len(sent) == 1
         with owner.connect() as conn:
             assert conn.scalar(
                 text("SELECT recipient FROM smtp_test_outbox WHERE id=:key"), {"key": key},

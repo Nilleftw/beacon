@@ -252,19 +252,24 @@ const auditActions={
  ACCOUNT_RECOVERY_REQUESTED:'Password recovery requested by Operator',ACCOUNT_RECOVERY_EMAIL_VERIFIED:'Recovery email verified',ACCOUNT_PASSWORD_RECOVERED:'Password recovered',
  ENTRA_SETUP_DRAFT_SUBMITTED:'Microsoft sign-in draft saved',ENTRA_SETUP_TEST_VERIFIED:'Microsoft sign-in test verified',
  ENTRA_SETUP_ACTIVATION_REQUESTED:'Microsoft sign-in enable requested',ENTRA_SETUP_DEACTIVATION_REQUESTED:'Microsoft sign-in disable requested',
- LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',WORKFLOW_CHANGED:'Device finding status updated',
+ LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
+ LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
+ LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
+ SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
+ WORKFLOW_CHANGED:'Device finding status updated',
 };
 
 function AuditEventDetails({row}){
  const authentication=row.action==='LOGIN_SUCCEEDED'||row.action==='LOGOUT_SUCCEEDED';
+ const anonymousFailure=row.action==='LOGIN_FAILED'||row.action==='LOGIN_FAILURES_SUPPRESSED';
  const detailFields=[
   ...(row.reason?[['Reason',row.reason]]:[]),
   ...(row.ticket_reference?[['Ticket reference',row.ticket_reference]]:[]),
  ];
  const technicalFields=[
-  ...(row.actor_id&&row.actor_id===row.object_id
+  ...(!anonymousFailure?(row.actor_id&&row.actor_id===row.object_id
    ?[[authentication||row.record_type==='Account'?'User ID':'Actor and affected record ID',row.actor_id]]
-   :[...(row.actor_id?[['Actor ID',row.actor_id]]:[]),...(row.object_id?[['Affected record ID',row.object_id]]:[])]),
+   :[...(row.actor_id?[['Actor ID',row.actor_id]]:[]),...(row.object_id?[['Affected record ID',row.object_id]]:[])]):[]),
   ...(row.id?[['Audit event ID',row.id]]:[]),
  ];
  return <RowDetailPanel className="audit-event-details"><Stack gap={4}>

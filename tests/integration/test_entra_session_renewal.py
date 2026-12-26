@@ -73,6 +73,7 @@ class Provider:
             return httpx.Response(200, json=self.jwks)
         fields = parse_qs(request.content.decode())
         assert fields["client_secret"] == [SECRET] and fields["client_id"] == [str(self.application)]
+        assert "prompt" not in fields
         refresh = fields["grant_type"] == ["refresh_token"]
         if refresh:
             assert fields["scope"] == ["openid profile offline_access"]
@@ -132,6 +133,7 @@ def scenario(tenant_context, tmp_path, monkeypatch):  # noqa: F811
         start = browser.get("/auth/login" + ("?renewal=off" if fixed else ""), follow_redirects=False)
         query = parse_qs(urlsplit(start.headers["Location"]).query)
         assert query["scope"] == ["openid profile" if fixed else "openid profile offline_access"]
+        assert query["prompt"] == ["select_account"]
         provider.nonce = query["nonce"][0]
         response = browser.get("/auth/callback",
                                params={"state": query["state"][0], "code": "synthetic-code"},

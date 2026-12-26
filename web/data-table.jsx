@@ -193,7 +193,7 @@ function SelectionReset({scope,selectable,active,cancel}){
  return null;
 }
 
-export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=false,title,children,pager=true,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,emptyAction,emptyMessage="No records match this view."}){
+export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=false,title,children,pager=true,pageSizes=tablePageSizes,controlledSelection,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,emptyAction,emptyMessage="No records match this view."}){
  const compact=useCompactLayout(compactQuery);
  const compactView=compact&&Boolean(compactColumns);
  const displayedHeaders=compactView?headers.filter(([key])=>compactColumns.includes(key)):
@@ -201,7 +201,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  const {row:tableSize,controls}=tableDensity[density];
  const batchActions=Array.isArray(batchAction)?batchAction:batchAction?[batchAction]:[];
  const selectable=batchActions.length>0;
- const [localPage,setLocalPage]=useState(1),[localSize,setLocalSize]=useState(tablePageSizes[0]);
+ const [localPage,setLocalPage]=useState(1),[localSize,setLocalSize]=useState(pageSizes[0]);
  const page=listPosition?.page??localPage,size=listPosition?.size??localSize;
  const setPage=next=>setListPosition?setListPosition(old=>({...old,page:next})):setLocalPage(next);
  const sidebar=useTableFilters(title+' filters','Filter '+(title||id).toLowerCase(),id+'-filter');
@@ -228,7 +228,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   return hasTableValue(value)&&String(value).toLowerCase().includes(needle);
  }));
  useEffect(()=>{if(!setListPosition)setLocalPage(1);},[searchText,filtered.length,selectionScope,setListPosition]);
- const hasPagination=pager&&filtered.length>tablePageSizes[0];
+ const hasPagination=pager&&filtered.length>pageSizes[0];
  const hasFilteredCount=countLabels&&filtered.length!==totalCount;
  const resultLabel=countLabels?.[filtered.length===1?0:1]??'items';
  const countText=countLabels&&[
@@ -357,7 +357,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  {canBulkExpand&&<IconButton kind="ghost" size="sm" label={expandLabel} align="bottom-start" autoAlign
   aria-expanded={collapsePage} aria-controls={collapsePage?expandedOnPage.map(rowId=>id+'-row-'+rowId).join(' '):undefined}
   onClick={toggleVisibleExpansion}><BulkIcon size={16} aria-hidden="true"/></IconButton>}
- </TableExpandHeader>}{selectable&&<TableSelectAll {...selectAllProps} disabled={!eligibleCount||mixedSelection||undefined} checked={allEligibleSelected} indeterminate={selectedRows.length>0&&!allEligibleSelected} aria-label="Select eligible rows on this page"/>}
+ </TableExpandHeader>}{selectable&&<TableSelectAll {...selectAllProps} disabled={!eligibleCount||mixedSelection||undefined} checked={allEligibleSelected} indeterminate={selectedRows.length>0&&!allEligibleSelected} aria-label="Select eligible rows on this page"/>}{controlledSelection&&<TableSelectAll id={id+'-select-all'} name={id+'-select-all'} aria-label={controlledSelection.label} checked={controlledSelection.checked} indeterminate={controlledSelection.indeterminate} disabled={controlledSelection.disabled} onSelect={controlledSelection.toggleAll}/>}
  {hs.map(h=>{
   const {key,id:headerId,isSortable}=getHeaderProps({header:h});
   const isSortHeader=sort.key===h.key;
@@ -374,6 +374,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  if(!data)return null;
  const {key,...props}=getRowProps({row});
  const cells=<>{selectable&&<TableSelectRow {...getSelectionProps({row})} disabled={!canSelect(data)||undefined} aria-label={'Select '+data.selectionLabel}/>}
+ {controlledSelection&&<TableSelectRow id={id+'-select-'+data.id} name={id+'-select-'+data.id} aria-label={data.selectionLabel??data.name} checked={controlledSelection.isSelected(data)} disabled={controlledSelection.isDisabled(data)} onSelect={()=>controlledSelection.toggleRow(data)}/>}
  {row.cells.map(cell=>{
   const value=batchActive&&batchActionColumns.includes(cell.info.header)&&React.isValidElement(cell.value)
    ?React.cloneElement(cell.value,{disabled:true}):cell.value;
@@ -385,14 +386,17 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   return {...old,expanded:ids.includes(row.id)?ids.filter(value=>value!==row.id):[...ids,row.id]};
  }):props.onExpand;
  const navigationHref=compactView?(data.compactHref??data.href):data.href;
- return expand?<Fragment key={key}><TableExpandRow {...props} isExpanded={isExpanded} onExpand={onExpand} className="navigable-row" onClick={event=>{if(navigationHref)followRow(event,navigationHref);else if(isRowShortcut(event))onExpand(event);}} aria-label={expandedLabel(data)} expandIconDescription={expandHint?.(isExpanded)} aria-controls={id+'-row-'+row.id}>{cells}</TableExpandRow>{isExpanded&&<TableExpandedRow id={id+'-row-'+row.id} colSpan={hs.length+1+Number(selectable)}>{expand(data,{batchActive})}</TableExpandedRow>}</Fragment>:<TableRow key={key} {...props} className={navigationHref?'navigable-row':undefined} onClick={navigationHref?event=>followRow(event,navigationHref):undefined}>{cells}</TableRow>;
+ return expand?<Fragment key={key}><TableExpandRow {...props} isExpanded={isExpanded} onExpand={onExpand} className="navigable-row" onClick={event=>{if(navigationHref)followRow(event,navigationHref);else if(isRowShortcut(event))onExpand(event);}} aria-label={expandedLabel(data)} expandIconDescription={expandHint?.(isExpanded)} aria-controls={id+'-row-'+row.id}>{cells}</TableExpandRow>{isExpanded&&<TableExpandedRow id={id+'-row-'+row.id} colSpan={hs.length+1+Number(selectable)}>{expand(data,{batchActive})}</TableExpandedRow>}</Fragment>:<TableRow key={key} {...props} {...(controlledSelection?{isSelected:controlledSelection.isSelected(data)}:{})} className={navigationHref?'navigable-row':undefined} onClick={navigationHref?event=>followRow(event,navigationHref):undefined}>{cells}</TableRow>;
  })}</TableBody></Table></div></TableContainer>
  {!filtered.length&&<Stack className="table-empty-state" gap={3}>
   <p>{emptyMessage}</p>
   {emptyAction}
  </Stack>}
  {!hasPagination&&countText&&<small className="table-results-count" role="status" aria-label={(title||id)+' result count'}>{countText}</small>}
- {hasPagination&&<Pagination size={controls} id={id+'-pagination'} aria-label={(title||id)+' pagination'} itemRangeText={paginationRange} pageRangeText={(_,total)=>'of '+total} page={safePage} pageSize={size} pageSizes={tablePageSizes} totalItems={filtered.length} onChange={({page:nextPage,pageSize})=>{
+ {hasPagination&&controlledSelection&&<div><Select id={id+'-page-size'} size={controls} inline labelText="Items per page" value={String(size)}
+ onChange={event=>{const nextSize=Number(event.target.value);if(setListPosition)setListPosition(old=>({...old,page:1,size:nextSize}));else{setLocalSize(nextSize);setLocalPage(1);}}}>
+ {pageSizes.map(value=><SelectItem key={value} value={String(value)} text={String(value)}/>)}</Select></div>}
+ {hasPagination&&<Pagination size={controls} id={id+'-pagination'} aria-label={(title||id)+' pagination'} itemRangeText={paginationRange} pageRangeText={(_,total)=>'of '+total} page={safePage} pageSize={size} pageSizes={controlledSelection?undefined:pageSizes} totalItems={filtered.length} onChange={({page:nextPage,pageSize})=>{
   if(selectable)batchProps.onCancel();
   if(setListPosition)setListPosition(old=>({...old,page:nextPage,size:pageSize}));
   else{setLocalSize(pageSize);setLocalPage(nextPage);}

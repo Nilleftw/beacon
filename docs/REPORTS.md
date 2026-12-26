@@ -6,8 +6,9 @@ roles can prepare reports in their customer scope; the table's search, filters,
 pagination and team selection do not limit this snapshot.
 
 - **Create internal report** previews a cross-customer status email. It includes
-  the advisory ID/title, vendor dates, advisory-level severity and positive CISA
-  KEV evidence with saved catalog date (or unavailable). Counts distinguish
+  the linked CVE/advisory ID, vendor title, published date, advisory-level severity
+  and positive CISA KEV evidence (or unavailable). It includes a short source description or
+  impact where the current matched evidence supports one. Counts distinguish
   unresolved, pending/uncertain, unassessed, completed and assessed not affected.
   A completed finding may be a verified fix, accepted risk or another documented
   decision; it is not automatically a patched asset.
@@ -16,9 +17,11 @@ pagination and team selection do not limit this snapshot.
   current assessment status, documented compatible fix/KB when confirmed, work
   status, assigned technician and responsible team. It is for internal use.
 - **Customer information** requires selecting one customer and previews a short
-  Swedish advisory update. This aggregate contains no device or site names,
+  advisory update in English by default; choose Swedish with the Report language selector. This aggregate contains no device or site names,
   IDs, internal notes, or assignment identities. It includes documented targets
   and explicit uncertainty; no matching devices is not proof of no exposure.
+  It reports customer impact and recommended action, not internal work status,
+  and includes all currently affected installed versions even when a finding has been closed.
 
 Both email previews support formatted HTML and plain text. Copying rich text
 doesn't send an email; the browser provides plain text fallback, and the sender
@@ -34,8 +37,14 @@ not a new device scan, automated remediation or guarantee of complete coverage.
 Windows evidence is limited to the supported conventional LTSC OS update path;
 stale catalog or inventory assessments never yield a current verified fix. Unknown
 vendor remediation remains unconfirmed and directs the reader to vendor guidance.
-Only groups of unresolved devices with current, documented fixes show a patch
-target; the email lists at most 12 groups with the number of additional groups
-disclosed. The complete internal worksheet is limited to 5,000 devices and 500
+Internal targets group unresolved devices by product, actual installed version and known fix;
+customer targets group all current affected versions. Missing fixes are clearly marked.
+Each email lists at most 12 groups, with the exact number of remaining groups and devices disclosed. The complete internal worksheet is limited to 5,000 devices and 500
 customers; exceeding a limit fails the report rather than silently dropping rows.
-No actual customer email is sent from this feature.
+The **Send by email** action prepares an addressed server-generated preview for an internal report
+or customer information. Review the full recipient and subject, then choose Send email.
+SMTP must be enabled and the caller authorized. The status shows whether the configured mail server
+accepted the message; this is not proof of inbox delivery. A one-time **Send notification** action
+allows up to ten recipients in the selected authorized scope. It describes current affected products
+and versions, not new subscriptions, assignments or internal work status. A failed or uncertain send
+is not automatically retried by the user interface. The demo does not send mail.

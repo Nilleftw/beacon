@@ -30,8 +30,8 @@ export function FirmwarePicker({id,items,value,onChange,disabled=false,helperTex
   items={items} itemToString={item=>item==null?'':formatVersion(item)} selectedItem={value||null} disabled={disabled} helperText={helperText}
   itemToElement={item=>{
    const label=formatVersion(item);
-   const [version,build]=label.split(' · build ');
-   return build?<span>{version} <span className="firmware-build">· build {build}</span></span>:label;
+   const match=/^(.*) (build \d+)$/.exec(label);
+   return match?<span>{match[1]} <span className="firmware-build">{match[2]}</span></span>:label;
   }}
   allowCustomValue={allowCustom} autoAlign
   // Carbon moves focus to the input when the chevron opens the list. On touch,

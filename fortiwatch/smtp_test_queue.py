@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fortiwatch.db import Base
-from fortiwatch.mail_templates import render_email
+from fortiwatch.mail_templates import external_alert_html
 from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings, send_text, valid_mailbox
 
 MAX_ATTEMPTS = 3
@@ -121,21 +121,38 @@ def process_test_one(
         return None
     try:
         if claim.kind == "notification":
-            from fortiwatch.finding_alerts import finding_alert_paragraphs
-            title = "Test: New priority vulnerability matches"
+            title = "Test: New vulnerabilities matched to your devices"
+            cve = "CVE-2099-0000"
+            product = "Example Firewall 99.0.1 (2 new matches)"
+            advisory = "Synthetic authentication bypass"
+            description = "An unauthorized user could bypass sign-in protections in this fictional product."
             paragraphs = [
-                "Synthetic test notification only. No actual vulnerability or customer data.",
-                *finding_alert_paragraphs([{
-                    "cves": ["CVE-2099-0000"], "critical_cves": ["CVE-2099-0000"], "kev_cves": [],
-                }], "Example customer"),
+                "Synthetic test notification only. No actual vulnerability or customer data. "
+                "No action is required.",
+                "Example customer",
+                f"{cve}: 2 new matches (Critical 9.8)",
+                advisory,
+                description,
+                f"Affected product / version: {product}",
+                "Recommended action (example): Review the affected software and install a compatible, "
+                "supported fix.",
+                "This test did not create a subscription.",
             ]
-            sender(settings, recipients=[claim.address], subject=f"Beacon: {title}",
-                   body="\n\n".join(paragraphs),
-                   html_body=render_email(title, paragraphs, emphasize_cve=True))
+            sender(
+                settings, recipients=[claim.address], subject=f"Beacon: {title}",
+                body="\n\n".join(paragraphs),
+                html_body=external_alert_html(
+                    "Example customer",
+                    [(cve, 2, "Critical", 9.8, False, [(advisory, description, [product])])],
+                    None, synthetic=True,
+                ),
+                message_id=claim.event_id,
+            )
         else:
             sender(
                 settings, recipients=[claim.address], subject="Beacon SMTP test",
                 body="Beacon sent this email to test your SMTP settings.",
+                message_id=claim.event_id,
             )
         state = "ACCEPTED"
     except SMTPDeliveryError as exc:

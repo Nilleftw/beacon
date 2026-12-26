@@ -292,6 +292,9 @@ def test_operator_recovery_fallback_and_verified_link_only(http_setup, worker, r
         _signal(worker)
         assert user.get(PATH).json()["email"] == ADDRESS
         assert user.get(PATH).json()["email_verified"] is False
+        with owner.begin() as conn:
+            conn.execute(text("INSERT INTO local_login_attempts(username, failures) VALUES (:name,100) "
+                              "ON CONFLICT(username) DO UPDATE SET failures=100"), {"name": username})
         result = admin.post(path + "/reset", headers=headers)
         assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
         otp = result.json()["temporary_password"]
@@ -316,7 +319,13 @@ def test_operator_recovery_fallback_and_verified_link_only(http_setup, worker, r
             assert verify_enrollment(conn, principal=principal, token=proof.link.rsplit("/", 1)[1],
                                      tenant=tenant)
         assert admin.put(path + "/profile", headers=headers, json=profile).status_code == 409
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE local_login_attempts SET failures=100 WHERE username=:name"),
+                         {"name": username})
         reply = admin.post(path + "/reset", headers=headers)
+        with owner.connect() as conn:
+            assert conn.scalar(text("SELECT failures FROM local_login_attempts WHERE username=:name"),
+                               {"name": username}) == 100
         assert reply.status_code == 202 and reply.json() == {"reset_requested": True}
         assert user.get("/auth/session").json()["authenticated"]
         with worker.begin() as conn:
@@ -331,6 +340,9 @@ def test_operator_recovery_fallback_and_verified_link_only(http_setup, worker, r
             assert fresh.post(PATH + "/redeem", headers=ORIGIN_HEADER,
                               json={"token": reset_token, "new_password": OLD}).status_code == 204
         assert not user.get("/auth/session").json()["authenticated"]
+        with owner.connect() as conn:
+            assert conn.scalar(text("SELECT failures FROM local_login_attempts WHERE username=:name"),
+                               {"name": username}) == 0
 
 
 def test_managed_password_change_rotates_only_own_local_sessions(http_setup, worker):  # noqa: F811

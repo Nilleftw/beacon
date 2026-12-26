@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from fortiwatch.findings import list_findings
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.mail_templates import render_email
 from fortiwatch.smtp_delivery import SMTPDeliveryError, SMTPSettings, send_text
+from fortiwatch.software_identity import inventory_product, inventory_vendor
 from fortiwatch.windows import max_age_setting
 from fortiwatch.workflow_status import COMPLETED_DECISIONS
 
@@ -30,7 +32,7 @@ def alert_settings(conn: Connection, tenant: UUID) -> dict[str, object]:
     subscription = (
         conn.execute(
             text("""
-        SELECT s.recipient_id,s.enabled,s.critical,s.kev,
+        SELECT s.recipient_id,s.enabled,s.critical,s.high,s.kev,
           EXISTS(SELECT 1 FROM public.finding_alert_options() r
                  WHERE r.principal_id=s.recipient_id AND r.verified_at=s.verified_at) AS recipient_valid
         FROM finding_alert_subscriptions s WHERE tenant_id=:tenant
@@ -59,7 +61,8 @@ def alert_settings(conn: Connection, tenant: UUID) -> dict[str, object]:
 
 
 def configure_alerts(
-    conn: Connection, tenant: UUID, recipient: UUID | None, *, enabled: bool, critical: bool, kev: bool
+    conn: Connection, tenant: UUID, recipient: UUID | None, *, enabled: bool, critical: bool, kev: bool,
+    high: bool | None = None,
 ) -> None:
     if not enabled:
         conn.execute(
@@ -69,7 +72,11 @@ def configure_alerts(
             {"tenant": tenant},
         )
         return
-    if not (critical or kev) or recipient is None:
+    if high is None:
+        # Older callers must not clear an already selected High priority.
+        high = bool(conn.scalar(text("SELECT high FROM finding_alert_subscriptions WHERE tenant_id=:tenant"),
+                                {"tenant": tenant}))
+    if not (critical or high or kev) or recipient is None:
         raise ValueError("Select recipient and priority")
     verified = conn.scalar(
         text("""
@@ -82,14 +89,15 @@ def configure_alerts(
     conn.execute(
         text("""
         INSERT INTO finding_alert_subscriptions AS s
-          (tenant_id,generation,recipient_id,verified_at,enabled,critical,kev)
-        VALUES (:tenant,:generation,:recipient,:verified,true,:critical,:kev)
+          (tenant_id,generation,recipient_id,verified_at,enabled,critical,high,kev)
+        VALUES (:tenant,:generation,:recipient,:verified,true,:critical,:high,:kev)
         ON CONFLICT (tenant_id) DO UPDATE SET generation=EXCLUDED.generation,
           recipient_id=EXCLUDED.recipient_id,verified_at=EXCLUDED.verified_at,enabled=true,
-          critical=EXCLUDED.critical,kev=EXCLUDED.kev,
+          critical=EXCLUDED.critical,high=EXCLUDED.high,kev=EXCLUDED.kev,
           enabled_at=clock_timestamp(),next_digest_at=clock_timestamp()
         WHERE NOT s.enabled OR s.recipient_id<>EXCLUDED.recipient_id OR
-          s.verified_at<>EXCLUDED.verified_at OR s.critical<>EXCLUDED.critical OR s.kev<>EXCLUDED.kev
+          s.verified_at<>EXCLUDED.verified_at OR s.critical<>EXCLUDED.critical
+           OR s.high<>EXCLUDED.high OR s.kev<>EXCLUDED.kev
     """),
         {
             "tenant": tenant,
@@ -97,6 +105,7 @@ def configure_alerts(
             "recipient": recipient,
             "verified": verified,
             "critical": critical,
+            "high": high,
             "kev": kev,
         },
     )
@@ -136,6 +145,53 @@ def stage_digest(engine: Engine, principal: TrustedPrincipal, tenant: UUID) -> i
             count += _stage_subscription(engine, conn, principal, tenant, dict(contact), contact["id"])
         return count
 
+
+
+def _external_alert_context(row: Mapping[str, object], cves: list[str]) -> dict[str, object]:
+    """Only public vendor title and canonical product label from a scoped current finding."""
+    from fortiwatch.device_models import model_scope
+    from fortiwatch.fortinet import PRODUCTS
+    from fortiwatch.windows import PRODUCTS as WINDOWS_PRODUCTS
+
+    vendor = inventory_vendor(str(row.get("vendor", "")))
+    product = inventory_product(vendor, str(row.get("product", "")))
+    label = None
+    if vendor == "microsoft":
+        label = WINDOWS_PRODUCTS.get(product)
+    elif vendor == "fortinet":
+        label = next((name for name, (family, platform) in PRODUCTS.items()
+                      if family == product and platform is None), None)
+        if product == "forticlient":
+            label = "FortiClient"
+    elif vendor == "cisco":
+        scope = model_scope(vendor, product)
+        label = scope[1] if scope else None
+    title = row.get("advisory_title")
+    normalized = " ".join(title.split()) if isinstance(title, str) else ""
+    normalized = "".join(char for char in normalized if char.isprintable())
+    details: dict[str, dict[str, object]] = {}
+    from fortiwatch.source_descriptions import short_matched_description
+
+    ratings = cast(list[dict[str, object]], row.get("matched_cvss_scores", []))
+    for cve in cves:
+        impact = short_matched_description(row, cve)
+        exact = [rating for rating in ratings if rating.get("cve") == cve]
+        grades = {str(rating.get("severity", "")).upper() for rating in exact}
+        scores = {rating.get("score") for rating in exact}
+        grade = next(iter(grades)) if len(grades) == 1 else None
+        score = next(iter(scores)) if len(scores) == 1 else None
+        details[cve] = {"description": impact, "severity": grade,
+                        "score": score if isinstance(score, (int, float)) and 0 <= score <= 10 else None}
+    raw_version = row.get("version")
+    # Keep only conventional version notation; never send arbitrary inventory text.
+    version = (raw_version if isinstance(raw_version, str) and len(raw_version) <= 64
+               and re.fullmatch(r"v?\d[\d.()]*[a-z]?", raw_version, re.I) else None)
+    return {
+        "advisory_title": (normalized[:239] + "…" if len(normalized) > 240 else normalized) or None,
+        "matched_product": label,
+        "matched_version": version,
+        "cve_details": details,
+    }
 
 def _stage_subscription(
     engine: Engine,
@@ -222,10 +278,15 @@ def _stage_subscription(
             for score in cast(list[dict[str, str]], row.get("matched_cvss_scores", []))
             if sub["critical"] and score["severity"].upper() == "CRITICAL"
         }
+        high_cves = {
+            score["cve"]
+            for score in cast(list[dict[str, str]], row.get("matched_cvss_scores", []))
+            if sub.get("high", False) and score["severity"].upper() == "HIGH"
+        }
         kev_cves = {
             entry["cve"] for entry in cast(list[dict[str, str]], row.get("matched_kev", [])) if sub["kev"]
         }
-        cves = sorted(critical_cves | kev_cves)
+        cves = sorted(critical_cves | high_cves | kev_cves)
         if not cves:
             continue
         identity = hashlib.sha256(
@@ -266,9 +327,11 @@ def _stage_subscription(
                 "expires": expires.isoformat(),
                 "cves": cves,
                 "critical_cves": sorted(critical_cves),
+                "high_cves": sorted(high_cves),
                 "kev_cves": sorted(kev_cves),
                 "kev": bool(kev_cves),
                 "kev_snapshot": snapshot,
+                **(_external_alert_context(row, cves) if contact_id is not None else {}),
             }
         )
     if items:
@@ -321,6 +384,8 @@ def finding_alert_paragraphs(items: list[dict[str, Any]], customer: str) -> list
         for cve in item["cves"]:
             if cve in item["critical_cves"]:
                 flags[cve].add("Critical")
+            if cve in item.get("high_cves", []):
+                flags[cve].add("High")
             if cve in item["kev_cves"]:
                 flags[cve].add("KEV")
     # No hostnames, site IDs, IP addresses, or technical inventory data in email.
@@ -339,7 +404,8 @@ def finding_alert_paragraphs(items: list[dict[str, Any]], customer: str) -> list
 
 
 def deliver_finding_alert_one(
-    engine: Engine, settings: SMTPSettings | None, sender: Callable[..., None] = send_text
+    engine: Engine, settings: SMTPSettings | None, sender: Callable[..., None] = send_text,
+    *, origin: str = "",
 ) -> str | None:
     if settings is None:
         return None
@@ -349,13 +415,25 @@ def deliver_finding_alert_one(
         return None
     title = "New priority vulnerability matches"
     paragraphs = finding_alert_paragraphs(job.items, job.customer)
+    from fortiwatch.local_recovery import _validate_origin
+
+    try:
+        preference_url = f"{_validate_origin(origin)}/#/settings/notifications/legacy-internal"
+    except ValueError:
+        preference_url = None
+    footer = "Ask an Operator to change customer notification settings."
+    plain_footer = footer + (f" Settings: {preference_url}" if preference_url else "")
     try:
         sender(
             settings,
             recipients=[job.address],
             subject=f"Beacon: {title}",
-            body="\n\n".join(paragraphs),
-            html_body=render_email(title, paragraphs, emphasize_cve=True),
+            body="\n\n".join([*paragraphs, plain_footer]),
+            html_body=render_email(
+                title, paragraphs, emphasize_cve=True, footer=footer,
+                footer_link=("Customer notification settings", preference_url) if preference_url else None,
+                footer_suffix="(Operator access required).",
+            ),
             message_id=job.id,
         )
         result = "ACCEPTED"

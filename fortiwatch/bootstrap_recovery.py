@@ -9,6 +9,7 @@ from sqlalchemy import Connection, text
 from fortiwatch.bootstrap_credential import BootMode, bootstrap_password_hash, initial_password_hash
 from fortiwatch.local_auth import LocalAuthSettings, hash_password, verify_password
 from fortiwatch.local_recovery import RecoveryPasswordReuse, _digest, _token_digest
+from fortiwatch.login_protection import available, lock_attempts, result
 from fortiwatch.password_policy import PasswordPolicyError, origin_context, validate_new_password
 from fortiwatch.smtp_delivery import valid_mailbox
 
@@ -70,6 +71,9 @@ def redeem_bootstrap_recovery(
     digest = _token_digest(token)
     if digest is None or not local.bootstrap_database_credential or not 16 <= len(new_password) <= 1024:
         return False
+    # Match sign-in lock order before the proof check locks the credential.
+    # Recovery remains available even when password verification is disabled.
+    lock_attempts(conn, local.username)
     try:
         current = bootstrap_password_hash(conn, local, mode)
     except PermissionError:
@@ -126,11 +130,13 @@ def enqueue_bootstrap_enrollment(
         or not valid_mailbox(proposed_email)
     ):
         return False
+    if not available(conn, local.username):
+        return False
     try:
         current = bootstrap_password_hash(conn, local, mode)
     except PermissionError:
         return False
-    if not verify_password(current_password, current):
+    if not result(conn, local.username, verify_password(current_password, current)):
         return False
     mailbox, domain = proposed_email.rsplit("@", 1)
     return (

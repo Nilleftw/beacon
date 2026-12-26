@@ -19,6 +19,7 @@ from fortiwatch.audit import record_audit
 from fortiwatch.db import AuthSession, Base, ManagedLocalAccount
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.local_auth import hash_password, verify_password
+from fortiwatch.login_protection import verify_enrollment_password
 from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
 from fortiwatch.smtp_delivery import valid_mailbox
 
@@ -112,10 +113,12 @@ def start_enrollment(
         return None
     local, domain = email.rsplit("@", 1)
     email = f"{local}@{domain.lower()}"
-    account = conn.execute(select(Account.password_hash).where(
+    account = conn.execute(select(Account.password_hash, Account.username).where(
         Account.principal_id == principal, Account.blocked_at.is_(None), Account.temporary_until.is_(None),
     ).with_for_update()).one_or_none()
-    if account is None or not verify_password(current_password, account.password_hash):
+    if account is None or not verify_enrollment_password(
+            conn, account.username, current_password, account.password_hash,
+        ):
         return None
     stamp = _digest(account.password_hash)
     if _active_challenge(conn, principal, "verify", stamp):

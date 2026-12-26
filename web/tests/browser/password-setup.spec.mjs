@@ -113,7 +113,7 @@ for(const width of [1512,390,320])test('compact account disclosure keeps identit
  const logout=panel.getByRole('button',{name:'Log out'});
  await expect(change).toBeFocused();
  await page.keyboard.press('ArrowDown');await expect(recovery).toBeFocused();
- await page.keyboard.press('ArrowDown');await expect(panel.getByRole('button',{name:'Advisory notifications'})).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(panel.getByRole('button',{name:'Notification settings'})).toBeFocused();
  await page.keyboard.press('End');await expect(logout).toBeFocused();
  await page.keyboard.press('Home');await expect(change).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -133,7 +133,7 @@ test('Entra account keeps advisory notifications and logout without local-only a
  await page.goto('/');
  await page.getByRole('button',{name:/^Account/}).press('Enter');
  const panel=page.getByRole('region',{name:'Account'});
- await expect(panel.getByRole('button',{name:'Advisory notifications'})).toBeFocused();
+ await expect(panel.getByRole('button',{name:'Notification settings'})).toBeFocused();
  await page.keyboard.press('End');
  await expect(panel.getByRole('button',{name:'Log out'})).toBeFocused();
  await expect(panel.getByRole('button',{name:'Change password'})).toHaveCount(0);

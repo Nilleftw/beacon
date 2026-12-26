@@ -8,6 +8,7 @@ async function fixture(page,{state=defaultState,mode='local',username='local-use
  await page.route(/\/(?:api|auth)\//,route=>{
   const request=route.request(),{pathname}=new URL(request.url());
   if(pathname==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:mode,username,can_manage_accounts:false}});
+  if(pathname==='/api/account/assignment-notifications')return route.fulfill({json:{items:[],unread:0,preference:{enabled:false,available:true}}});
   if(pathname===path){
    if(request.method()==='PUT'){
     const value=request.postDataJSON();writes.push(value);current={...current,...value,...(value.enabled?{reason:null}:{})};
@@ -21,8 +22,8 @@ async function fixture(page,{state=defaultState,mode='local',username='local-use
 }
 async function open(page){
  await page.getByRole('button',{name:/^Account(?::.*)?$/}).press('Enter');
- await page.getByRole('button',{name:'Advisory notifications',exact:true}).press('Enter');
- const dialog=page.getByRole('dialog',{name:'Advisory notifications',exact:true});
+ await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');
+ const dialog=page.getByRole('region',{name:'Advisory notifications',exact:true});
  await expect(dialog).toBeVisible();
  return dialog;
 }
@@ -35,36 +36,55 @@ for(const width of [1440,390])test('own vendor subscription uses derived checkbo
  let dialog=await open(page);
  await expect(dialog).toContainText('l•••@example.test');
  await expect(dialog.getByRole('switch',{name:'Personal advisory notifications'})).toHaveAttribute('aria-checked','false');
- await expect(check(dialog,'All')).toBeDisabled();
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+ await expect(check(dialog,'All vendors')).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await dialog.screenshot({path:testInfo.outputPath('subscription-off.png'),animations:'disabled'});
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
  await expect(dialog).toContainText('Select at least one vendor');
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
- await check(dialog,'All').press('Space');
- for(const name of ['All','Network & Security','Fortinet','Cisco','Servers','Windows Server'])await expect(check(dialog,name)).toBeChecked();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('heading',{name:'Vendors',exact:true})).toBeVisible();
+ await check(dialog,'All vendors').press('Space');
+ await expect(dialog.getByText('3 vendors selected',{exact:true})).toBeVisible();
+ const groupLabel=dialog.locator('label[for="advisory-subscription-network"]');
+ const control=dialog.getByRole('button',{name:'Collapse Network & Security',exact:true});
+ const cb=await groupLabel.boundingBox(), arrow=await control.boundingBox();
+ expect(arrow.x+arrow.width).toBeLessThanOrEqual(cb.x);
+ expect(cb.x-arrow.x).toBeLessThan(72);
+
+ for(const name of ['All vendors','Network & Security','Fortinet','Cisco','Servers','Windows Server'])await expect(check(dialog,name)).toBeChecked();
  if(width===390)await dialog.locator('label[for="advisory-subscription-cisco"]').click();
  else await check(dialog,'Cisco').press('Space');
- await mixed(check(dialog,'All'));await mixed(check(dialog,'Network & Security'));
+ await mixed(check(dialog,'All vendors'));await mixed(check(dialog,'Network & Security'));
+ const collapse=dialog.getByRole('button',{name:'Collapse Network & Security',exact:true});
+ if(width===390)await collapse.click();else await collapse.press('Enter');
+ await expect(check(dialog,'Cisco')).toBeHidden();
+ await mixed(check(dialog,'Network & Security'));
+ await expect(dialog.getByRole('button',{name:'Expand Network & Security',exact:true})).toHaveAttribute('aria-expanded','false');
+ await page.mouse.move(1,1);
+ await dialog.screenshot({path:testInfo.outputPath('vendor-groups-collapsed.png'),animations:'disabled'});
+ await dialog.getByRole('button',{name:'Expand Network & Security',exact:true}).press('Space');
+ await expect(check(dialog,'Cisco')).not.toBeChecked();
+ await expect(check(dialog,'Fortinet')).toBeChecked();
+
  await expect(check(dialog,'Servers')).toBeChecked();
  await check(dialog,'Servers').press('Space');
  await expect(check(dialog,'Windows Server')).not.toBeChecked();
  await dialog.screenshot({path:testInfo.outputPath('subscription-indeterminate.png'),animations:'disabled'});
  await check(dialog,'Network & Security').press('Space');
- await expect(check(dialog,'Cisco')).toBeChecked();await mixed(check(dialog,'All'));
+ await expect(check(dialog,'Cisco')).toBeChecked();await mixed(check(dialog,'All vendors'));
  expect(writes).toEqual([]);
- await dialog.getByRole('button',{name:'Save',exact:true}).click();
- await expect(dialog).toContainText('No email was sent by saving.');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
+ await expect(dialog).toContainText('Notification settings saved.');
  expect(writes).toEqual([{enabled:true,vendors:['fortinet','cisco']}]);
- await dialog.locator('button.cds--btn--secondary').filter({hasText:'Close'}).click();
- await expect(page.getByRole('button',{name:/^Account(?::.*)?$/})).toBeFocused();
- dialog=await open(page);
+ await page.reload();
+ await expect(dialog).toBeVisible();
  await expect(check(dialog,'Network & Security')).toBeChecked();
  await expect(check(dialog,'Windows Server')).not.toBeChecked();
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
- await dialog.getByRole('button',{name:'Save',exact:true}).press('Enter');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
  expect(writes.at(-1)).toEqual({enabled:false,vendors:['fortinet','cisco']});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await expect(page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'Recipients'})).toHaveCount(0);
 });
 test('Entra account shows unavailable explanation without writes',async({page},testInfo)=>{
  await page.setViewportSize({width:1440,height:900});
@@ -72,7 +92,7 @@ test('Entra account shows unavailable explanation without writes',async({page},t
  await page.goto('/#/settings');const dialog=await open(page);
  await expect(dialog).toContainText('Microsoft Entra ID');
  await expect(dialog.getByRole('switch',{name:'Personal advisory notifications'})).toHaveCount(0);
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await dialog.screenshot({path:testInfo.outputPath('subscription-entra.png'),animations:'disabled'});expect(writes).toEqual([]);
 });
 test('formerly eligible account can disable even after losing its verified address',async({page},testInfo)=>{
@@ -82,7 +102,7 @@ test('formerly eligible account can disable even after losing its verified addre
  await expect(dialog).toContainText('Verify your recovery email');
  await expect(check(dialog,'Windows Server')).toBeDisabled();
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
- await dialog.getByRole('button',{name:'Save',exact:true}).press('Enter');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
  expect(writes).toEqual([{enabled:false,vendors:['microsoft']}]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
  await dialog.screenshot({path:testInfo.outputPath('subscription-disabled-unavailable.png'),animations:'disabled'});
@@ -99,7 +119,7 @@ test('long masked address and last result fit narrow dialog',async({page},testIn
 test('failed subscription load differs from off and cannot save',async({page})=>{
  const writes=await fixture(page,{failure:true});await page.goto('/#/settings');const dialog=await open(page);
  await expect(dialog).toContainText('Unable to load your notification settings');
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();expect(writes).toEqual([]);
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();expect(writes).toEqual([]);
 });
 for(const width of [1440,390])test('public personal unsubscribe requires explicit anonymous POST '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:820});
@@ -136,11 +156,11 @@ test('verified address changed requires deliberate fresh opt-in',async({page},te
  const writes=await fixture(page,{state:{...defaultState,available:true,reason:'ADDRESS_CHANGED',enabled:false,vendors:['cisco']}});
  await page.goto('/#/settings');const dialog=await open(page);
  await expect(dialog).toContainText('Verified email changed');
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
  await expect(check(dialog,'Cisco')).toBeChecked();
- await dialog.getByRole('button',{name:'Save',exact:true}).click();
- await expect(dialog).toContainText('No email was sent by saving.');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
+ await expect(dialog).toContainText('Notification settings saved.');
  expect(writes).toEqual([{enabled:true,vendors:['cisco']}]);
  await dialog.screenshot({path:testInfo.outputPath('subscription-email-changed.png'),animations:'disabled'});
 });
@@ -182,11 +202,12 @@ for(const width of [1440,320])test('Entra verifies a mailbox before enabling via
  await dialog.getByRole('switch').press('Space');
  await check(dialog,'Servers').press('Space');
  await dialog.screenshot({path:info.outputPath('entra-enabled.png'),animations:'disabled'});
- await dialog.getByRole('button',{name:'Save',exact:true}).press('Enter');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
  await expect(dialog).toContainText('Notification settings saved');
  expect(writes).toEqual([{email:'lab@example.test'},{code:'a'.repeat(32)},
   {enabled:true,vendors:['microsoft'],verification:'proof'}]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await expect(page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'Recipients'})).toHaveCount(0);
 });
 
 for(const width of [1440,320])test('Microsoft account requests automatic access check '+width,async({page},info)=>{
@@ -203,7 +224,7 @@ for(const width of [1440,320])test('Microsoft account requests automatic access 
   return route.fulfill({json:{items:[],total:0,has_more:false}});
  });
  await page.goto('/#/settings');const dialog=await open(page);
- await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await expect(dialog.getByLabel('Notification email')).toHaveCount(0);
  await dialog.screenshot({path:info.outputPath('entra-sync-required.png'),animations:'disabled'});
  await dialog.getByRole('button',{name:'Check Microsoft access'}).press('Enter');
@@ -213,5 +234,104 @@ for(const width of [1440,320])test('Microsoft account requests automatic access 
  await expect(dialog.getByLabel('Notification email')).toBeVisible({timeout:8000});
  expect(writes).toEqual(['POST']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await expect(page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'Recipients'})).toHaveCount(0);
  await dialog.screenshot({path:info.outputPath('entra-sync-ready.png'),animations:'disabled'});
+});
+
+for(const width of [1440,390,320])test('own customer scope shares persistent customer selection '+width,async({page},testInfo)=>{
+ await page.setViewportSize({width,height:950});
+ const customers=Array.from({length:34},(_,index)=>({id:'00000000-0000-4000-8000-'+String(index+1).padStart(12,'0'),name:index===0?'Northwind Lab':index===33?'Cedar Test Company':'Customer '+String(index+1).padStart(2,'0')}));
+ const writes=await fixture(page,{state:{...defaultState,scope:'all',customer_ids:[],customers}});
+ await page.goto('/#/settings');const dialog=await open(page);
+ await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
+ await dialog.getByRole('checkbox',{name:'Cisco',exact:true}).press('Space');
+ const table=dialog.getByRole('table',{name:'Customers',exact:true});
+ await expect(table.getByRole('row')).toHaveCount(11);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.mouse.move(1,1);
+ await page.screenshot({path:testInfo.outputPath('customer-table-default.png'),animations:'disabled',fullPage:true});
+ const pageSize=dialog.getByLabel(/Items per page/i);
+ await expect(pageSize).toHaveValue('10');
+ await pageSize.selectOption('25');
+ await expect(table.getByRole('row')).toHaveCount(26);
+ await pageSize.selectOption('50');
+ await expect(table.getByRole('row')).toHaveCount(35);
+ await pageSize.selectOption('10');
+ await expect(table.getByRole('row')).toHaveCount(11);
+ await expect(table.getByRole('checkbox',{name:'Deselect all customers'})).toBeChecked();
+ await table.getByRole('checkbox',{name:'Deselect all customers'}).press('Space');
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
+ const search=dialog.getByPlaceholder('Search customers');
+ await search.fill('Northwind');await check(dialog,'Northwind Lab').press('Space');
+ await search.fill('');
+ await expect(table.getByRole('row')).toHaveCount(11);
+ await dialog.getByRole('button',{name:'Next page',exact:true}).press('Enter');
+ await expect(table.getByRole('row')).toHaveCount(11);
+ await dialog.getByRole('button',{name:'Previous page',exact:true}).press('Enter');
+ await expect(check(dialog,'Northwind Lab')).toBeChecked();
+ await search.fill('Cedar');await check(dialog,'Cedar Test Company').press('Space');
+ await expect(dialog.getByText('2 customers selected',{exact:true})).toBeVisible();
+ await search.fill('Northwind');await expect(check(dialog,'Northwind Lab')).toBeChecked();
+ await page.evaluate(()=>window.scrollTo(0,0));await page.mouse.move(1,1);
+ await dialog.screenshot({path:testInfo.outputPath('personal-customer-scope.png'),animations:'disabled'});
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
+ await expect(dialog).toContainText('Notification settings saved.');
+ expect(writes.at(-1)).toEqual({enabled:true,vendors:['cisco'],scope:'customers',customer_ids:[customers[0].id,customers[33].id]});
+ await table.getByRole('checkbox',{name:'Select all customers'}).press('Space');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
+ expect(writes.at(-1)).toEqual({enabled:true,vendors:['cisco'],scope:'all',customer_ids:[]});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await expect(page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'Recipients'})).toHaveCount(0);
+});
+
+test('restricted Viewer notification entry cannot open recipients or call administrator APIs',async({page})=>{
+ const requests=[];
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const request=route.request(),pathname=new URL(request.url()).pathname;requests.push(pathname);
+  if(pathname==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:'local',username:'Reader',restricted_features:true,feature_permissions:['advisories_read']}});
+  if(pathname===path)return route.fulfill({json:defaultState});
+  if(pathname==='/api/account/assignment-notifications')return route.fulfill({json:{items:[],unread:0,preference:{enabled:false,available:true}}});
+  return route.fulfill({json:{items:[],total:0,has_more:false}});
+ });
+ await page.goto('/#/settings/notifications/recipients');
+ await expect(page.getByRole('region',{name:'Advisory notifications',exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Recipients',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Add recipient',exact:true})).toHaveCount(0);
+ expect(requests).not.toContain('/api/settings/advisory-recipients');
+ expect(requests).not.toContain('/api/settings/smtp');
+ await page.getByRole('button',{name:'Notifications',exact:true}).click();
+ await page.getByRole('region',{name:'Notifications',exact:true}).getByRole('link',{name:'Notification settings'}).click();
+ await expect(page).toHaveURL(/#\/settings\/notifications$/);
+});
+
+test('all-customer scope can exclude one customer without silently selecting future customers',async({page})=>{
+ const customers=Array.from({length:12},(_,i)=>({id:'c'+i,name:'Customer '+i}));
+ const writes=await fixture(page,{state:{...defaultState,enabled:true,vendors:['cisco'],scope:'all',customer_ids:[],customers}});
+ await page.goto('/#/settings/notifications');
+ const section=page.getByRole('region',{name:'Advisory notifications',exact:true});
+ const table=section.getByRole('table',{name:'Customers',exact:true});
+ await expect(table.getByRole('checkbox',{name:'Customer 0',exact:true})).toBeChecked();
+ await table.getByRole('checkbox',{name:'Customer 0',exact:true}).press('Space');
+ await expect(section.getByText('11 customers selected',{exact:true})).toBeVisible();
+ await section.getByRole('button',{name:'Save changes'}).click();
+ expect(writes.at(-1)).toEqual({enabled:true,vendors:['cisco'],scope:'customers',customer_ids:customers.slice(1).map(row=>row.id)});
+ await expect(section.getByText('Notification settings saved.',{exact:true})).toBeVisible();
+ await expect(section.getByRole('checkbox',{name:'Select all customers'})).toBeEnabled();
+ await section.getByRole('checkbox',{name:'Select all customers'}).press('Space');
+ await section.getByRole('button',{name:'Save changes'}).click();
+ expect(writes.at(-1)).toEqual({enabled:true,vendors:['cisco'],scope:'all',customer_ids:[]});
+});
+test('large all-customer subscriptions preserve the explicit selection cap',async({page})=>{
+ const customers=Array.from({length:502},(_,i)=>({id:'c'+i,name:'Customer '+i}));
+ const writes=await fixture(page,{state:{...defaultState,enabled:true,vendors:['cisco'],scope:'all',customer_ids:[],customers}});
+ await page.goto('/#/settings/notifications');
+ const section=page.getByRole('region',{name:'Advisory notifications',exact:true});
+ const table=section.getByRole('table',{name:'Customers'});
+ await expect(table.getByRole('checkbox',{name:'Customer 0',exact:true})).toBeDisabled();
+ await expect(section.getByText('Clear all to select up to 500 individual customers.')).toBeVisible();
+ await table.getByRole('columnheader',{name:'Deselect all customers'}).locator('label').click();
+ await expect(table.getByRole('checkbox',{name:'Customer 0',exact:true})).toBeEnabled();
+ await table.getByRole('checkbox',{name:'Customer 0',exact:true}).press('Space');
+ await section.getByRole('button',{name:'Save changes'}).click();
+ expect(writes.at(-1)).toEqual({enabled:true,vendors:['cisco'],scope:'customers',customer_ids:['c0']});
 });

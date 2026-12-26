@@ -136,11 +136,12 @@ export function EnrollRecovery({onClose,canEnroll,available,checking,emailHint,e
 // Strip the bearer token synchronously before any app or session data is loaded.
 export function readContactNotificationLink() {
  const parts=location.hash.split('/');
- if(parts[0]!=='#'||parts[1]!=='contact-notifications')return null;
+ if(parts[0]!=='#'||!['contact-notifications','advisory-recipients'].includes(parts[1]))return null;
+ const recipient=parts[1]==='advisory-recipients';
  history.replaceState(null,'',location.pathname+location.search);
  const [, ,purpose,token]=parts;
  return parts.length===4&&['verify','unsubscribe'].includes(purpose)&&tokenShape.test(token)
-  ?{purpose,token}:{purpose:'invalid'};
+  ?{purpose,token,...(recipient?{recipient:true}:{})}:{purpose:'invalid',...(recipient?{recipient:true}:{})};
 }
 
 // New personal subscriptions share the anonymous entry guard but use a
@@ -157,7 +158,7 @@ export function readAdvisorySubscriptionLink() {
 export function ContactNotificationLink({link,onForgetToken,brand}) {
  const [status,setStatus]=useState('idle');
  const pending=useRef(false);
- const personal=link.personal===true;
+ const personal=link.personal===true,recipient=link.recipient===true;
  const verifying=!personal&&link.purpose==='verify',unsubscribing=link.purpose==='unsubscribe';
  const canSubmit=Boolean(link.token&&(verifying||unsubscribing));
  const title=verifying?'Confirm vulnerability notifications':unsubscribing?(personal?'Unsubscribe from advisory notifications':'Unsubscribe from vulnerability notifications'):'Notification link';
@@ -166,7 +167,7 @@ export function ContactNotificationLink({link,onForgetToken,brand}) {
   if(pending.current||!canSubmit)return;
   pending.current=true;setStatus('busy');
   try {
-   const result=await fetch(personal?'/api/public/advisory-subscription/unsubscribe':'/api/public/notification-contacts/'+link.purpose,{
+   const result=await fetch(personal?'/api/public/advisory-subscription/unsubscribe':recipient?'/api/public/advisory-recipients/'+link.purpose:'/api/public/notification-contacts/'+link.purpose,{
     method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({token:link.token}),
    });
@@ -176,11 +177,11 @@ export function ContactNotificationLink({link,onForgetToken,brand}) {
   finally{pending.current=false;}
  }
  return <RecoveryPanel title={title} brand={brand}>
-  {status==='complete'?<Message kind="success">{verifying?'Your consent to receive vulnerability notifications is confirmed. Your administrator can now enable notifications.':personal?'You are unsubscribed from personal advisory notifications.':'You are unsubscribed from vulnerability notifications.'}</Message>:
+  {status==='complete'?<Message kind="success">{verifying?(recipient?'Your advisory notification subscription is confirmed. You can unsubscribe from any notification.':'Your consent to receive vulnerability notifications is confirmed. Your administrator can now enable notifications.'):personal?'You are unsubscribed from personal advisory notifications.':'You are unsubscribed from vulnerability notifications.'}</Message>:
    status==='error'?<Message>This notification link could not be used. Contact your administrator.</Message>:
    status==='busy'?<p role="status">Submitting…</p>:
    canSubmit?<form onSubmit={submit}><Stack gap={5}>
-    <p>{verifying?'Confirm that you agree to receive vulnerability notification emails for the customer your administrator has registered you with. You can unsubscribe at any time using the link in each message. This does not create a Beacon account or give access to Beacon.':personal?'Confirm that you want to stop receiving your personal advisory notification emails. Other customer notification preferences and your Beacon account are not changed.':'Confirm that you want to stop receiving vulnerability notification emails. This does not change any Beacon account.'}</p>
+    <p>{verifying?(recipient?'Confirm the advisory notification subscription described in your invitation email. You can unsubscribe at any time. This does not create a Beacon account or give access to Beacon.':'Confirm that you agree to receive vulnerability notification emails for the customer your administrator has registered you with. You can unsubscribe at any time using the link in each message. This does not create a Beacon account or give access to Beacon.'):personal?'Confirm that you want to stop receiving your personal advisory notification emails. Other customer notification preferences and your Beacon account are not changed.':'Confirm that you want to stop receiving vulnerability notification emails. This does not change any Beacon account.'}</p>
     <Button size="md" type="submit">{verifying?'Confirm notifications':'Unsubscribe'}</Button>
    </Stack></form>:<Message>This notification link is invalid.</Message>}
   {(status==='complete'||status==='error'||!canSubmit)&&<p>You can close this tab.</p>}

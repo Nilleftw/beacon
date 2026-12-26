@@ -17,7 +17,7 @@ import psycopg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-SCHEMA = "0099_backup_audit"
+SCHEMA = "0106_login_protection"
 LIMIT = 64 * 1024**2
 MAX_PACKAGE = LIMIT + 9 * 1024**2
 MAGIC = b"Beacon-1\0"

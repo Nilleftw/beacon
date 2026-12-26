@@ -11,6 +11,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
+from fortiwatch.global_advisory_recipients import QUARANTINE as GLOBAL_QUARANTINE
 from tools.online_backup import MAX_PACKAGE, SCHEMA, unpack
 
 ROLES = {
@@ -27,6 +28,7 @@ QUARANTINE = """
 DELETE FROM auth_sessions;
 DELETE FROM account_security_notices;
 DELETE FROM smtp_test_outbox;
+DELETE FROM report_mail_jobs;
 DELETE FROM local_reset_intake;
 DELETE FROM bootstrap_reset_intake;
 DELETE FROM local_reset_mail_jobs;
@@ -52,7 +54,7 @@ UPDATE notification_outbox SET status='FAILED' WHERE status IN ('PENDING','RUNNI
 UPDATE entra_sync_context SET graph_enabled=false, graph_test_result=NULL;
 UPDATE entra_advisory_accounts SET approved=false, eligible=false, sync_requested=false,
  graph_proof_until=NULL, digest=NULL, pending=NULL;
-"""
+""" + GLOBAL_QUARANTINE
 
 
 def recover(blob, password, master, review, host="db", port=5432):

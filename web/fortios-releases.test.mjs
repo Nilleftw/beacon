@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {firmwareReleases as examples} from './lab-firmware.mjs';
 import assert from 'node:assert/strict';
-import {firmwareReleases,installedFirmware,versionsForProduct,catalogRelease,deviceFirmwareVersions,firmwareLabel,loadFortios,recordedFirmwareBranch,recordedFirmwareIdentity,recordedFirmwareOptions} from './firmware-releases.mjs';
+import {firmwareReleases,installedFirmware,versionsForProduct,catalogRelease,deviceFirmwareVersions,firmwareLabel,advisoryFirmwareLabel,loadFortios,recordedFirmwareBranch,recordedFirmwareIdentity,recordedFirmwareOptions} from './firmware-releases.mjs';
 
 test('model, product, build and raw observations remain distinct across refreshes',()=>{
  assert.deepEqual(firmwareReleases,[]);
@@ -19,7 +19,7 @@ test('model, product, build and raw observations remain distinct across refreshe
   assert.deepEqual(deviceFirmwareVersions('Fortinet','FortiManager','FG-60F'),[]);
   assert.equal(catalogRelease('Fortinet','FortiOS','7.4.13','FG-60F'),null);
   assert.equal(catalogRelease('Fortinet','FortiOS','v7.4.13-build2933','FG-60F-POE'),null);
-  assert.equal(label('v7.4.13-build0000'),'7.4.13 · build 0000');
+  assert.equal(label('v7.4.13-build0000'),'7.4.13 build 0000');
   assert.equal(label('7.4.13'),'7.4.13');
   assert.deepEqual(recordedFirmwareOptions('v7.4.13.M-build2933',options('60F'),label),
    ['v7.4.13.M-build2933','v7.4.13-build0071']);
@@ -61,7 +61,7 @@ test('additional catalogs scope picker choices without making family-only eviden
  assert.deepEqual(versionsForProduct('Fortinet','FortiAnalyzer','FAZ-810G'),['v7.2.4-build6042']);
  assert.deepEqual(versionsForProduct('Fortinet','FortiAnalyzer','FAZ-999G'),[]);
  assert.deepEqual(versionsForProduct('Fortinet','FortiClient EMS','VM'),[]);
- assert.equal(firmwareLabel('Fortinet','FortiClient EMS','v7.4.8-build2245'),'7.4.8 · build 2245');
+ assert.equal(firmwareLabel('Fortinet','FortiClient EMS','v7.4.8-build2245'),'7.4.8 build 2245');
  loadProductReleases([]);
 });
 
@@ -154,4 +154,27 @@ test('ISE patch observations preserve their recorded spelling',()=>{
  assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3.1 p3'),null);
  assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3.0.430 p3'),null);
  assert.equal(recordedFirmwareBranch('Cisco','Cisco ISE','3.3 P3 hotfix'),null);
+});
+
+
+test('advisory labels omit only catalog-verified ordinary Fortinet builds',()=>{
+ const row={version:'7.4.13',build:'2933',models:['FG-60F'],kind:'standard'};
+ loadFortios([row,{...row,build:'0071',kind:'special'}]);
+ const label=(value,model='FG-60F')=>advisoryFirmwareLabel('Fortinet','FortiOS',value,model);
+ assert.equal(label('v7.4.13-build2933'),'7.4.13');
+ assert.equal(label('v7.4.13-build0071'),'7.4.13 build 0071');
+ assert.equal(label('v7.4.13-build0000'),'7.4.13 build 0000');
+ assert.equal(label('v7.4.13-build2933','FG-90G'),'7.4.13 build 2933');
+ assert.equal(label('v7.4.13.M-build2933'),'7.4.13');
+ assert.equal(label('v7.4.13.F-build2933'),'7.4.13');
+ assert.equal(label('v7.4.13M-build2933'),'7.4.13');
+ assert.equal(label('v7.4.13.M-build0071'),'v7.4.13.M-build0071');
+ assert.equal(label('v7.4.13.F-build0000'),'v7.4.13.F-build0000');
+ assert.equal(label('v7.4.13.M-build2933','FG-90G'),'v7.4.13.M-build2933');
+ assert.equal(label('v7.4.13.M-build2933-261225'),'v7.4.13.M-build2933-261225');
+ assert.equal(label('v7.4.13.X-build2933'),'v7.4.13.X-build2933');
+ assert.equal(label('v7.4.13-build2933-261225'),'v7.4.13-build2933-261225');
+ assert.equal(label('7.4.13-rc1'),'7.4.13-rc1');
+ assert.equal(advisoryFirmwareLabel('Cisco','Cisco ASA','9.16(4)103','ASA 5506-X'),'9.16.4.103');
+ assert.equal(advisoryFirmwareLabel('Microsoft','Windows Server 2022','20348.6016'),'20348.6016');
 });

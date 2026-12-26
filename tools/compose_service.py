@@ -23,8 +23,11 @@ from cryptography.x509.oid import NameOID
 from psycopg import sql
 from sqlalchemy import create_engine
 
+from fortiwatch.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
+from fortiwatch.global_advisory_recipients import SMTP_GRANTS as GLOBAL_SMTP_GRANTS
 from fortiwatch.local_auth import hash_password
 from fortiwatch.password_policy import PasswordPolicyError, validate_new_password
+from fortiwatch.personal_advisories import SCOPE_GRANTS
 from fortiwatch.production_guard import verify_production_database
 
 TLS = Path("/run/fortiwatch/tls")
@@ -44,7 +47,10 @@ ENTRA_SYNC_GRANTS = (
     "EXECUTE ON FUNCTION public.finish_entra_graph_test(uuid,uuid,uuid,text)",
 )
 SMTP = "fortiwatch_smtp"
-SMTP_GRANTS = (
+SMTP_GRANTS = (*GLOBAL_SMTP_GRANTS,
+    "EXECUTE ON FUNCTION public.claim_report_mail()",
+    "EXECUTE ON FUNCTION public.prune_report_mail()",
+    "EXECUTE ON FUNCTION public.finish_report_mail(uuid,uuid,integer,text)",
     "EXECUTE ON FUNCTION public.claim_assignment_notice_mail()",
     "EXECUTE ON FUNCTION public.request_assignment_notice_recheck(uuid,text)",
     "EXECUTE ON FUNCTION public.assignment_notice_recheck_status(uuid)",
@@ -60,6 +66,7 @@ SMTP_GRANTS = (
     "EXECUTE ON FUNCTION public.claim_finding_alert()",
     "EXECUTE ON FUNCTION public.claim_external_finding_alert(text)",
     "EXECUTE ON FUNCTION public.claim_external_verification(text)",
+    "EXECUTE ON FUNCTION public.claim_external_verification_priorities(text)",
     "EXECUTE ON FUNCTION public.finish_external_verification(uuid,uuid,uuid,text)",
     "EXECUTE ON FUNCTION public.finish_finding_alert(uuid,uuid,text)",
 )
@@ -86,6 +93,7 @@ RECOVERY_MAIL_GRANTS = (
 RECOVERY_CLEANUP_GRANTS = (
     "EXECUTE ON FUNCTION public.prune_expired_auth_sessions()",
     "EXECUTE ON FUNCTION public.prune_assignment_notices()",
+    "EXECUTE ON FUNCTION public.prune_report_mail()",
     "EXECUTE ON FUNCTION public.prune_account_invitations()",
     "EXECUTE ON FUNCTION public.prune_account_security_notices()",
     "USAGE ON SCHEMA public", "EXECUTE ON FUNCTION public.prune_local_recovery()",
@@ -118,7 +126,13 @@ RECOVERY_APP_GRANTS = (
 )
 LOCK = 1198874301
 
-APP_GRANTS = (
+APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+    "SELECT, INSERT, UPDATE ON report_mail_jobs",
+    "EXECUTE ON FUNCTION public.report_mail_actor_valid(uuid,text,uuid[])",
+    "EXECUTE ON FUNCTION public.report_mail_ready(public.report_mail_jobs)",
+    "EXECUTE ON FUNCTION public.report_mail_rate(uuid,text,uuid[],boolean,integer)",
+    "EXECUTE ON FUNCTION public.report_mail_account_options(uuid,text,uuid[],boolean)",
+    "EXECUTE ON FUNCTION public.report_mail_account_address(uuid,text,uuid[],uuid,boolean)",
     "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
     "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
     "EXECUTE ON FUNCTION public.set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)",
@@ -161,6 +175,7 @@ APP_GRANTS = (
     "INSERT ON sites, assets, evaluation_history, audit_events, asset_observations",
     "SELECT, INSERT ON workflow_events, finding_assignment_events, managed_local_roles",
     "SELECT, INSERT, UPDATE ON entra_assignment_profiles",
+    "SELECT, UPDATE ON local_login_policy",
     "SELECT, INSERT, UPDATE ON findings, notification_outbox, evaluation_jobs, local_login_attempts, "
     "local_login_rate_windows,"
     " managed_local_accounts",

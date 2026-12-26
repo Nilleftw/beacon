@@ -99,7 +99,7 @@ export function ServerUpdates({Page,team,refresh}){
   const review=item.needs_review+item.reassessment_pending;
   const customer=<CustomerSiteValue customer={item.workspace} code={item.site_code} name={item.site}/>;
   const installed=item.installed_build||'—';
-  const product=<Stack gap={2}><span>{item.product}</span>{(item.track||item.edition)&&<small>{[item.edition,item.track].filter(Boolean).join(' · ')}</small>}</Stack>;
+  const product=<Stack gap={2}><span>{item.product}</span>{(item.track||item.edition)&&<small>{[item.edition,item.track].filter(Boolean) .join(', ')}</small>}</Stack>;
   const reviewCount=<Stack gap={2}><span>{numbers.format(review)}</span>
    {item.reassessment_pending>0&&<small>{numbers.format(item.reassessment_pending)} pending reassessment</small>}</Stack>;
   const compactRow=<CompactDeviceSummary hostname={item.hostname} context={<>{customer}{product}</>}

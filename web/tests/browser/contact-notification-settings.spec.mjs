@@ -24,7 +24,7 @@ async function fixture(page,seed=[]) {
    else if(pathname.endsWith('/verify'))items=items.map(row=>({...row,verification_status:'ACCEPTED'}));
    else if(pathname.endsWith('/disable'))items=items.map(row=>({...row,enabled:false,verification_status:row.verified?row.verification_status:'CANCELLED'}));
    else if(method==='DELETE')items=[];
-   else if(method==='PUT')items=items.map(row=>({...row,...body,...(body.email?{email_masked:'n***@example.test',verified:false,enabled:false,verification_status:'NOT_REQUESTED'}:{})}));
+   else if(method==='PUT')items=items.map(row=>({...row,...body,...(body.email?{email_masked:'n***@example.test',verified:false,enabled:false,verification_status:'NOT_REQUESTED'}:{}),...(body.high&&!row.high?{verified:false,enabled:false,verification_status:'NOT_REQUESTED'}:{})}));
    return route.fulfill({status:204});
   }
   return route.fulfill({json:{items:[],total:0,has_more:false}});
@@ -35,10 +35,10 @@ async function menu(page,name) {
  await page.getByRole('button',{name:'Actions for Customer contact',exact:true}).click();
  await page.getByText(name,{exact:true}).click();
 }
-for(const width of [1440,390])test('external contact consent and separate subscription '+width,async({page},testInfo)=>{
+for(const width of [1440,390,320])test('external contact consent and separate subscription '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});
  const {writes,confirm}=await fixture(page);
- await page.goto('/#/settings/notifications');
+ await page.goto('/#/settings/notifications/recipients');
  if(width===390){await page.getByRole('button',{name:'Light mode',exact:true}).click();await expect(page.locator('html')).toHaveClass('cds--white');}
  const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
@@ -56,7 +56,7 @@ for(const width of [1440,390])test('external contact consent and separate subscr
  await dialog.getByRole('button',{name:'Add and send confirmation'}).press('Enter');
  await expect(panel).toContainText('Contact added. Confirmation email queued.');
  await expect(panel).toContainText('Confirmation queued');
- expect(writes).toEqual([{method:'POST',pathname:path,body:{name:'Customer contact',role:'Security coordinator',critical:true,kev:true,email:'contact@example.test'}}]);
+ expect(writes).toEqual([{method:'POST',pathname:path,body:{name:'Customer contact',role:'Security coordinator',critical:true,high:false,kev:true,email:'contact@example.test'}}]);
  await expect(panel).toContainText('Disabled');
  confirm();await page.reload();await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  await expect(panel).toContainText('Confirmed');
@@ -77,6 +77,18 @@ for(const width of [1440,390])test('external contact consent and separate subscr
  await expect(panel).toContainText('Contact saved. No email was sent.');
  expect(writes.at(-1).body.email).toBeUndefined();
  expect(writes.at(-1).body.enabled).toBe(true);
+ await menu(page,'Edit contact');
+ dialog=page.getByRole('dialog',{name:'Edit contact'});
+ await expect(dialog.getByRole('checkbox',{name:'High severity'})).not.toBeChecked();
+ await dialog.getByRole('checkbox',{name:'High severity'}).press('Space');
+ await expect(dialog).toContainText('Adding High severity requires a new confirmation.');
+ await dialog.getByRole('button',{name:'Save contact'}).press('Enter');
+ await expect(panel).toContainText('Contact saved. Request confirmation for High severity.');
+ await expect(panel).toContainText('Not confirmed');
+ expect(writes.at(-1).body.high).toBe(true);
+ expect(writes.at(-1).body.enabled).toBe(false);
+ confirm();await page.reload();await page.getByLabel('Customer',{exact:true}).selectOption(customer);
+ await expect(panel).toContainText('Confirmed');
  await menu(page,'Edit contact');
  dialog=page.getByRole('dialog',{name:'Edit contact'});
  await dialog.getByLabel('New email address (optional)').fill('new@example.test');
@@ -147,7 +159,7 @@ test('public link entered in a signed-in tab drops private UI and omits credenti
   return route.fulfill({status:204});
  });
  await page.addInitScript(()=>{document.cookie='fixture-session=sensitive-synthetic; Path=/';});
- await page.goto('/#/settings/notifications');
+ await page.goto('/#/settings/notifications/recipients');
  await expect(page.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
  await page.evaluate(value=>{location.hash='/contact-notifications/verify/'+value;},token);
  await expect(page.getByRole('heading',{name:'Confirm vulnerability notifications'})).toBeVisible();
@@ -163,7 +175,7 @@ test('dense compact list with long contact names fits 320px',async({page},testIn
  await page.setViewportSize({width:320,height:820});
  const seed=Array.from({length:8},(_,index)=>({id:contact.slice(0,-1)+String(index),name:index===0?'Security coordinator for '+('long-name '.repeat(9)).trim():'Contact '+(index+1),role:index===0?'Responsible for vulnerability mitigation and customer communications':'Coordinator',email_masked:'c•••@'+('long-domain-segment.'.repeat(4))+'example.test',verified:index%2===0,enabled:index%4===0,critical:true,kev:true,verification_status:index%2===0?'VERIFIED':'PENDING',last_result:null}));
  await fixture(page,seed);
- await page.goto('/#/settings/notifications');
+ await page.goto('/#/settings/notifications/recipients');
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
  await expect(panel).toContainText('8 contacts');
@@ -175,7 +187,7 @@ test('pending contact confirmation refreshes quietly without reselecting custome
  await page.clock.install();
  const seed=[{id:contact,name:'Customer contact',role:'Coordinator',email_masked:'c•••@example.test',verified:false,enabled:false,critical:true,kev:true,verification_status:'ACCEPTED',last_result:null}];
  const {confirm,writes}=await fixture(page,seed);
- await page.goto('/#/settings/notifications');
+ await page.goto('/#/settings/notifications/recipients');
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
  await expect(panel).toContainText('Confirmation requested');

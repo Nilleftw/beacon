@@ -61,11 +61,16 @@ for(const width of [1440,390])test('revalidation and fixed sign-in fallback at '
  await page.goto('/?microsoft=renewal-unavailable#/');
  await expect(page.getByText('Microsoft could not authorize session renewal.',{exact:false})).toBeVisible();
  await expect(page.getByRole('link',{name:'Sign in without renewal'})).toHaveAttribute('href','/auth/login?renewal=off');
+ await expect(page).not.toHaveURL(/microsoft=renewal-unavailable/);
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('fixed-fallback.png'),animations:'disabled'});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.reload();
+ await expect(page.getByRole('link',{name:'Sign in with Microsoft'})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Sign in without renewal'})).toHaveCount(0);
  need=true;
  await page.goto('/#/assets');
+ await page.reload(); // The consumed error query means this hash navigation does not reload the document.
  await expect(page.getByRole('button',{name:'Continue session'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toHaveClass(/cds--btn--tertiary/);
  await expect(page.getByRole('button',{name:'Continue session'})).toHaveClass(/cds--btn--primary/);

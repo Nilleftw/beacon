@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,HeaderGlobalAction,InlineLoading,InlineNotification,Link,Modal,Stack,Tag,Toggle,ContentSwitcher,Switch,Pagination} from '@carbon/react';
+import {Button,HeaderGlobalAction,InlineLoading,InlineNotification,Link,Stack,Tag,Tile,Toggle,ContentSwitcher,Switch,Pagination} from '@carbon/react';
 import {Notification} from '@carbon/react/icons';
 import {TableView,useCompactLayout} from './data-table.jsx';
 import {api} from './live-api.mjs';
@@ -10,6 +10,7 @@ const path='/api/account/assignment-notifications';
 const changedEvent='beacon-assignment-notifications-changed';
 const bellQuery='?unread_only=true&history=true&limit=5';
 export const notificationsHref='#/notifications';
+export const notificationSettingsHref='#/settings/notifications';
 function findingLink(item){
  const url=new URL(window.location.href);
  if(item.vendor==='microsoft')url.searchParams.set('area','servers');
@@ -62,6 +63,7 @@ export function AssignmentNotifications({onOpen}){
   {open&&<HeaderDisclosurePanel ref={panel} id="assignment-notification-panel" label="Notifications"
    heading={'Notifications'+(unread>0?' ('+counts.format(unread)+' unread)':'')} onKeyDown={escape}>
    <Link className="workspace-header-row" href={notificationsHref}>View all notifications</Link>
+   <Link className="workspace-header-row" href={notificationSettingsHref}>Notification settings</Link>
    {unread>0&&<Button className="workspace-header-row" kind="ghost" size="md" onClick={()=>read(null)}>Mark all as read</Button>}
    {error&&<InlineNotification kind="error" lowContrast title="Could not load notifications" hideCloseButton/>}
    {!data&&!error&&<InlineLoading description="Loading notifications"/>}
@@ -147,7 +149,7 @@ export function NotificationHistory({Page}){
   </ContentSwitcher></div>;
  return <Page className="notification-history-page" title="Notifications" returnLink={['#/','Overview']}
   description="Your assignment notifications from the last 90 days."
-  actions={<Button kind="secondary" size="md" disabled={!result?.unread||writing} onClick={()=>read(null)}>Mark all as read</Button>}>
+  actions={<><Button kind="ghost" size="md" href={notificationSettingsHref}>Notification settings</Button><Button kind="secondary" size="md" disabled={!result?.unread||writing} onClick={()=>read(null)}>Mark all as read</Button></>}>
   <Stack gap={4}>
    {error&&<InlineNotification lowContrast kind="error" hideCloseButton title="Notifications could not be loaded or updated."/>}
    {switcher}
@@ -164,24 +166,26 @@ export function NotificationHistory({Page}){
  </Page>;
 }
 
-export function AssignmentNotificationPreferences({onClose}){
- const [data,setData]=useState(null),[enabled,setEnabled]=useState(false),[error,setError]=useState(false),[busy,setBusy]=useState(false);
+export function AssignmentNotificationPreferences(){
+ const [data,setData]=useState(null),[enabled,setEnabled]=useState(false),[error,setError]=useState(false),[busy,setBusy]=useState(false),[saved,setSaved]=useState(false);
  useEffect(()=>{api(path).then(result=>{setData(result.preference);setEnabled(result.preference.enabled);}).catch(()=>setError(true));},[]);
  async function save(){
-  setBusy(true);setError(false);
-  try{await api(path+'/preference',{method:'PUT',json:{enabled}});onClose();}
-  catch{setError(true);setBusy(false);}
+  if(busy||!data||enabled===data.enabled)return;
+  setBusy(true);setError(false);setSaved(false);
+  try{await api(path+'/preference',{method:'PUT',json:{enabled}});setData(current=>({...current,enabled}));setSaved(true);}
+  catch{setError(true);}finally{setBusy(false);}
  }
- return <Modal open modalHeading="Assignment notifications" primaryButtonText="Save" secondaryButtonText="Cancel"
-  primaryButtonDisabled={!data||busy||enabled===data.enabled} onRequestClose={onClose} onSecondarySubmit={onClose}
-  onRequestSubmit={save} size="sm">
-  <Stack gap={5}>
-   <p>Assignment notifications always appear under the bell. You can also receive email reminders.</p>
+ return <Tile><section aria-labelledby="assignment-notification-heading">
+  <Stack gap={4}>
+   <h2 id="assignment-notification-heading">Assignment notifications</h2>
+   <p className="settings-section-description">Get optional email reminders when a colleague assigns work to you.</p>
    {!data&&!error&&<InlineLoading description="Loading preferences"/>}
    {data&&<Toggle id="assignment-notice-email" labelText="Assignment email" labelA="Off" labelB="On" toggled={enabled}
-    disabled={busy||(!data.available&&!enabled)} onToggle={setEnabled}/>}
+    disabled={busy||(!data.available&&!enabled)} onToggle={value=>{setEnabled(value);setSaved(false);}}/>}
    {data&&!data.available&&<p>A verified mailbox is required to enable email reminders.</p>}
    {error&&<InlineNotification kind="error" lowContrast title="Could not save or load preferences" hideCloseButton/>}
+   {saved&&<p role="status">Assignment preferences saved.</p>}
+   <div><Button disabled={!data||busy||enabled===data.enabled} onClick={save}>Save changes</Button></div>
   </Stack>
- </Modal>;
+ </section></Tile>;
 }

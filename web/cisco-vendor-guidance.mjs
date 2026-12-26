@@ -31,5 +31,5 @@ export function firstFixed(advisory,f){
     (ise&&(evidence.source!=='csaf'||evidence.platform!=='Cisco ISE'))||
     !evidence.version||!evidence.platform)return {reason:'Fix version not confirmed'};
  const source=fixSources.get(evidence.source);
- return {version:evidence.version,source:source+' · '+evidence.platform.replace(/^Cisco /,'')};
+ return {version:evidence.version,source:source+' ('+evidence.platform.replace(/^Cisco /,'')+')'};
 }

@@ -220,6 +220,17 @@ def edit_account(
     if (name, note, hint) != (row.username, row.comment, row.recovery_email_hint):
         connection.execute(update(Account).where(Account.principal_id == principal)
                            .values(username=name, comment=note, recovery_email_hint=hint))
+        if name != row.username:
+            # The account row is locked before its attempts, as in password verification.
+            connection.execute(text("""
+                INSERT INTO public.local_login_attempts(username, failures, locked_until)
+                SELECT :new, failures, locked_until FROM public.local_login_attempts WHERE username=:old
+                ON CONFLICT (username) DO UPDATE SET
+                    failures=excluded.failures, locked_until=excluded.locked_until
+            """), {"old": row.username, "new": name})
+            connection.execute(text("""
+                UPDATE public.local_login_attempts SET failures=0, locked_until=NULL WHERE username=:old
+            """), {"old": row.username})
         _audit(connection, auth, actor, "ACCOUNT_EDITED", principal)
 
 
@@ -266,7 +277,7 @@ def change_account(
         AuthSession.principal_id == principal, AuthSession.entra_tenant_id == UUID(int=0),
     ))
     keep_usable_operator(connection, auth)
-    if action in {"unblock", "remove"}:
+    if action == "remove":
         connection.execute(text(
             "UPDATE local_login_attempts SET failures = 0, locked_until = NULL WHERE username = :username"
         ), {"username": row.username})

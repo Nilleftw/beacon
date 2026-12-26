@@ -83,11 +83,11 @@ for(const width of [1440,1065,390,320])test('Inventory batch picker scopes model
  await firmware.focus();
  await firmware.pressSequentially('2902');
  await expect(dialog.getByRole('option')).toHaveCount(1);
- await expect(dialog.getByRole('option',{name:'7.4.12 · build 2902',exact:true})).toBeVisible();
+ await expect(dialog.getByRole('option',{name:'7.4.12 build 2902',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('firmware.png'),animations:'disabled'});
  if(!await firmware.getAttribute('aria-activedescendant'))await firmware.press('ArrowDown');
  await firmware.press('Enter');
- await expect(firmware).toHaveValue('7.4.12 · build 2902');
+ await expect(firmware).toHaveValue('7.4.12 build 2902');
  await dialog.getByRole('button',{name:'Save changes'}).click();
  await expect(dialog).toHaveCount(0);
  expect(writes[0].body).toMatchObject({model:null,version:'v7.4.12-build2902',items:[{asset_id:'first',model:source.name}]});

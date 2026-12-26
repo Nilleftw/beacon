@@ -50,8 +50,8 @@ for(const width of [1512,320])test('special builds are opt-in without changing i
  await page.keyboard.press('Escape');
  await expect(filter).toBeFocused();
  await expect(rows).toHaveCount(1);
- await expect(table.getByRole('link',{name:'1 installed device using FortiOS 7.4.13 · build 0071',exact:true})).toBeVisible();
- await expect(table.getByRole('link',{name:'Release notes for FortiOS 7.4.13 · build 0071',exact:true})).toHaveAttribute('href',notes);
+ await expect(table.getByRole('link',{name:'1 installed device using FortiOS 7.4.13 build 0071',exact:true})).toBeVisible();
+ await expect(table.getByRole('link',{name:'Release notes for FortiOS 7.4.13 build 0071',exact:true})).toHaveAttribute('href',notes);
  await search.fill('');
  await expect(rows).toHaveCount(2);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);

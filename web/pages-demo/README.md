@@ -1,6 +1,6 @@
 # Beacon interactive demo
 
-This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic `demo-operator` sees Operator menus and both work areas. Assignment, finding status and selected notification preferences (including Microsoft advisory-email approval/revocation) are simulated and reset on reload; Reports & export renders synthetic snapshots. Other administrative writes, credential handling, mail, backup requests, CSV uploads and external integrations are disabled. Use fictional information only. The demo does not represent actual vulnerability assessments.
+This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic `demo-operator` sees Operator menus and both work areas. Assignment, finding status, local sign-in protection settings and selected notification preferences (including Microsoft advisory-email approval/revocation) are simulated and reset on reload; Reports & export renders synthetic snapshots. Other administrative writes, credential handling, mail, backup requests, CSV uploads and external integrations are disabled. Use fictional information only. The demo does not represent actual vulnerability assessments.
 
 From `web`, install the locked dependencies with `pnpm install --frozen-lockfile`, then run:
 

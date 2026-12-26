@@ -30,11 +30,13 @@ from sqlalchemy import create_engine, insert
 from fortiwatch.cisco_db import import_cisco, sync_reviewed_firewall
 from fortiwatch.db import Base, MspGrant, PrincipalGrant, Tenant
 from fortiwatch.findings import evaluate_asset
+from fortiwatch.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
 from fortiwatch.importer import import_csaf, import_cvrf, sync_current_to_db
 from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site, update_asset_team
 from fortiwatch.kev import KEV_URL
 from fortiwatch.kev_db import import_kev
 from fortiwatch.local_auth import hash_password
+from fortiwatch.personal_advisories import SCOPE_GRANTS
 from fortiwatch.production_guard import EXPECTED_MIGRATION, TENANT_TABLES
 from tools.work_demo import SITE_NAME, seed_work_demo
 
@@ -149,7 +151,7 @@ def restore_drill(project: str, port: int, password: str) -> int:
         print("Synthetic database restore failed.", file=sys.stderr)
         return 2
     tables = sorted(set(Base.metadata.tables) | {
-        "local_login_attempts", "local_login_rate_windows", "entra_advisory_accounts",
+        "local_login_policy", "local_login_attempts", "local_login_rate_windows", "entra_advisory_accounts",
         "personal_advisory_subscriptions", "personal_advisory_jobs", "personal_advisory_tokens",
         "assignment_notices", "assignment_notice_preferences",
     })
@@ -333,7 +335,7 @@ def main() -> int:
             connection.execute(
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_role))
             )
-            for grant in (
+            for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
                 "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
                 "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
                 "EXECUTE ON FUNCTION public.set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)",
@@ -367,6 +369,12 @@ def main() -> int:
                 "EXECUTE ON FUNCTION public.request_notification_test(uuid,text)",
                 "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
                 "SELECT, INSERT, UPDATE ON finding_alert_subscriptions, finding_alert_jobs",
+                "SELECT, INSERT, UPDATE ON report_mail_jobs",
+                "EXECUTE ON FUNCTION public.report_mail_actor_valid(uuid,text,uuid[])",
+                "EXECUTE ON FUNCTION public.report_mail_ready(public.report_mail_jobs)",
+                "EXECUTE ON FUNCTION public.report_mail_rate(uuid,text,uuid[],boolean,integer)",
+                "EXECUTE ON FUNCTION public.report_mail_account_options(uuid,text,uuid[],boolean)",
+                "EXECUTE ON FUNCTION public.report_mail_account_address(uuid,text,uuid[],uuid,boolean)",
                 "SELECT, INSERT ON finding_alert_seen",
                 "EXECUTE ON FUNCTION public.finding_alert_options()",
             ):
@@ -455,6 +463,9 @@ def main() -> int:
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, UPDATE, DELETE ON auth_sessions TO {}"
+            ).format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT SELECT, UPDATE ON local_login_policy TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, UPDATE ON local_login_attempts, local_login_rate_windows, "

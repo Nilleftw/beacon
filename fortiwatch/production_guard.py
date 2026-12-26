@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, text
 
-EXPECTED_MIGRATION = "0099_backup_audit"
+EXPECTED_MIGRATION = "0106_login_protection"
 TENANT_TABLES = (
     "tenants", "principal_grants", "sites", "assets", "findings", "evaluation_history",
     "workflow_events", "notification_outbox", "evaluation_jobs", "audit_events",
     "asset_observations", "finding_assignment_events", "entra_assignment_profiles",
     "finding_alert_subscriptions", "finding_alert_seen", "finding_alert_jobs",
-    "external_notification_contacts", "external_notification_tokens",
+    "external_notification_contacts", "external_notification_tokens", "report_mail_jobs",
 )
 
 
@@ -29,11 +29,13 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
         if connection.scalar(text("""
             SELECT EXISTS (SELECT 1 FROM unnest(ARRAY['personal_advisory_subscriptions',
               'entra_advisory_accounts','personal_advisory_jobs','personal_advisory_tokens',
-              'entra_sync_context','assignment_notices','assignment_notice_preferences']) AS t(name)
+              'entra_sync_context','assignment_notices','assignment_notice_preferences',
+              'global_advisory_contacts','global_advisory_tokens',
+              'global_advisory_jobs','global_advisory_invites']) AS t(name)
               WHERE has_table_privilege(current_user,'public.'||t.name,
                 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
         """)):
-            raise RuntimeError("production app can directly access private personal subscription storage")
+            raise RuntimeError("production app can directly access private subscription storage")
         bootstrap_access = connection.execute(text(
             "SELECT has_table_privilege(current_user, 'public.bootstrap_local_credential', 'SELECT'), "
             "has_table_privilege(current_user, 'public.bootstrap_local_credential', "
@@ -57,6 +59,14 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
             or any(not row.relrowsecurity or not row.relforcerowsecurity
                    or row.role_owns_table for row in rows)):
             raise RuntimeError("production tenant RLS is unsafe")
+        report_mail_access = connection.execute(text(
+            "SELECT has_table_privilege(current_user, 'public.report_mail_jobs', 'SELECT') "
+            "AND has_table_privilege(current_user, 'public.report_mail_jobs', 'INSERT') "
+            "AND has_table_privilege(current_user, 'public.report_mail_jobs', 'UPDATE'), "
+            "has_table_privilege(current_user, 'public.report_mail_jobs', 'DELETE,TRUNCATE')"
+        )).one()
+        if not report_mail_access[0] or report_mail_access[1]:
+            raise RuntimeError("production report mail queue privileges are unsafe")
         assignment_access = connection.execute(text(
             "SELECT has_table_privilege(current_user, 'public.finding_assignment_events', 'SELECT') "
             "AND has_table_privilege(current_user, 'public.finding_assignment_events', 'INSERT'), "
@@ -85,7 +95,12 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
         can_throttle_local_login = connection.scalar(text(
             "SELECT has_table_privilege(current_user, 'public.local_login_rate_windows', 'SELECT') "
             "AND has_table_privilege(current_user, 'public.local_login_rate_windows', 'INSERT') "
-            "AND has_table_privilege(current_user, 'public.local_login_rate_windows', 'UPDATE')"
+            "AND has_table_privilege(current_user, 'public.local_login_rate_windows', 'UPDATE') "
+            "AND has_table_privilege(current_user, 'public.local_login_attempts', 'SELECT') "
+            "AND has_table_privilege(current_user, 'public.local_login_attempts', 'INSERT') "
+            "AND has_table_privilege(current_user, 'public.local_login_attempts', 'UPDATE') "
+            "AND has_table_privilege(current_user, 'public.local_login_policy', 'SELECT') "
+            "AND has_table_privilege(current_user, 'public.local_login_policy', 'UPDATE')"
         ))
         if not can_throttle_local_login:
             raise RuntimeError("production database role cannot throttle local login")

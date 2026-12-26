@@ -148,6 +148,8 @@ _read(
         "/api/internal-advisory-report",
         "/api/customers/{customer_id}/advisory-response",
         "/api/findings/export.csv",
+        "/api/report-mail/recipients",
+        "/api/report-mail/{key}",
     ),
     "reports_export",
 )
@@ -170,6 +172,9 @@ _read(
 # A successful write authorization is still bounded to this request. The
 # underlying tenant authorization and transaction-level role recheck remain.
 WRITE_REQUIREMENTS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("POST", "/api/report-mail/preview"): ("reports_export",),
+    ("POST", "/api/report-mail/{key}/send"): ("reports_export",),
+    ("POST", "/api/report-mail/batch-send"): ("reports_export",),
     ("POST", "/api/findings/workflow/batch"): ("advisories_write",),
     ("POST", "/api/findings/assignment/batch"): ("advisories_write",),
     ("PUT", "/api/findings/{asset_id}/{vendor}/{advisory_id}/assignment"): ("advisories_write",),

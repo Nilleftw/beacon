@@ -9,12 +9,13 @@ const settingsGroups=[
  ['access','Access',[
   ['teams','Teams','Create teams and review members and responsibilities.','#/settings/teams',true],
   ['users','Users & roles','Manage accounts, roles and team membership.','#/system/users',true],
+  ['security','Security','Set lockout times for failed local sign-ins.','#/settings/security','security'],
   ['sso','Single sign-on','Set up and test Microsoft Entra ID sign-in.','#/settings/sso','sso'],
  ]],
  ['integrations','Integrations',[
   ['sources','Sources','Manage advisory enrichment and firmware catalogs.','#/settings/sources'],
   ['smtp','SMTP','Set up an email relay and send a test message.','#/settings/smtp'],
-  ['notifications','Notifications','Manage customer vulnerability notifications and recipient consent.','#/settings/notifications',true],
+  ['notifications','Notifications','Manage personal notification preferences and recipients.','#/settings/notifications'],
  ]],
  ['operations','Operations',[
   ['maintenance','Maintenance','Download an encrypted Beacon backup.','#/settings/maintenance',true],
@@ -25,11 +26,11 @@ const settingsGroups=[
 ];
 const settingsBack=['#/settings','Settings'];
 
-export function SettingsHub({Page,operator,ssoOperator=operator,auditAllowed=true,onNavigate}){
+export function SettingsHub({Page,operator,securityOperator=operator,ssoOperator=operator,auditAllowed=true,onNavigate}){
  return <Page title="Settings" description="Manage access and integrations, and check system status.">
   <div className="settings-directory">
    {settingsGroups.map(([group,title,links])=>{
-    const visible=links.filter(([, , , ,restricted])=>restricted==='sso'?ssoOperator:restricted==='audit'?auditAllowed:!restricted||operator);
+    const visible=links.filter(([, , , ,restricted])=>restricted==='security'?securityOperator:restricted==='sso'?ssoOperator:restricted==='audit'?auditAllowed:!restricted||operator);
     if(!visible.length)return null;
     return <section key={group} aria-labelledby={'settings-group-'+group}>
      <h2 id={'settings-group-'+group}>{title}</h2>

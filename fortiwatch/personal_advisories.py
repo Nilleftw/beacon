@@ -12,10 +12,12 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from sqlalchemy import Connection, Engine, text
 
+from fortiwatch.advisory_metadata import SEVERITY_RANK
 from fortiwatch.feature_permissions import account_features
 from fortiwatch.findings import list_findings
 from fortiwatch.inventory import TrustedPrincipal, authorize
@@ -46,6 +48,32 @@ def _entra_action(conn: Connection, principal: TrustedPrincipal, operation: str,
     return cast(dict[str, Any], result)
 
 
+SCOPE_GRANTS = (
+    "EXECUTE ON FUNCTION public.personal_scope_status(uuid,text)",
+    "EXECUTE ON FUNCTION public.configure_personal_scope(uuid,text,text,uuid[])",
+)
+
+
+def _scope_status(conn: Connection, principal: TrustedPrincipal) -> dict[str, Any]:
+    value = conn.scalar(text("SELECT public.personal_scope_status(:person,:session)"),
+                        {"person": principal.id, "session": principal.entra_session_hash})
+    return cast(dict[str, Any], value)
+
+
+def _scope_fields(body: dict[str, Any]) -> tuple[str | None, list[UUID] | None]:
+    if not ({"scope", "customer_ids"} & body.keys()):
+        return None, None
+    scope = body.get("scope")
+    values = body.get("customer_ids")
+    if (scope not in ("all", "customers") or not isinstance(values, list) or len(values) > 500
+            or any(not isinstance(item, str) for item in values)):
+        raise ValueError("Invalid customer scope")
+    ids = sorted({UUID(item) for item in values})
+    if len(ids) != len(values) or (scope == "all" and ids) or (scope == "customers" and not ids):
+        raise ValueError("Invalid customer scope")
+    return cast(str, scope), ids
+
+
 def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[str, Any]:
     empty = {
         "available": False,
@@ -54,6 +82,7 @@ def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[s
         "enabled": False,
         "vendors": [],
         "last_result": None,
+        "scope": "all", "customer_ids": [], "customers": [],
     }
     if principal.entra_session_hash is not None:
         try:
@@ -66,6 +95,7 @@ def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[s
             _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
         except ValueError:
             status.update(available=False, reason="ORIGIN_REQUIRED")
+        status.update(_scope_status(conn, principal))
         return status
     status = cast(
         dict[str, Any],
@@ -79,27 +109,66 @@ def subscription_status(conn: Connection, principal: TrustedPrincipal) -> dict[s
     except ValueError:
         if status["available"]:
             status.update(available=False, reason="ORIGIN_REQUIRED")
+    status.update(_scope_status(conn, principal))
     return status
 
 
 def configure_subscription(
     conn: Connection, principal: TrustedPrincipal, enabled: bool, vendors: list[str],
-    verification: str | None = None,
+    verification: str | None = None, *, scope: str | None = None, customer_ids: list[UUID] | None = None,
 ) -> dict[str, Any]:
     status = subscription_status(conn, principal)
     if enabled and not status["available"]:
         raise ValueError("Verified authorized mailbox required")
     if principal.entra_session_hash is not None:
-        return _entra_action(conn, principal, "enable" if enabled else "disable",
-                             verification, vendors=vendors)
-    ok = conn.scalar(
-        text("SELECT public.configure_personal_advisory_subscription(:person,:enabled,:vendors)"),
-        {"person": principal.id, "enabled": enabled, "vendors": sorted(set(vendors))},
-    )
-    if not ok:
-        raise ValueError("Invalid subscription")
+        _entra_action(conn, principal, "enable" if enabled else "disable", verification, vendors=vendors)
+    else:
+        ok = conn.scalar(
+            text("SELECT public.configure_personal_advisory_subscription(:person,:enabled,:vendors)"),
+            {"person": principal.id, "enabled": enabled, "vendors": sorted(set(vendors))},
+        )
+        if not ok:
+            raise ValueError("Invalid subscription")
+    if scope is not None:
+        # Consent/state update and scope selection share one transaction.
+        ok = conn.scalar(
+            text("SELECT public.configure_personal_scope(:person,:session,:scope,CAST(:ids AS uuid[]))"),
+            {"person": principal.id, "session": principal.entra_session_hash,
+             "scope": scope, "ids": customer_ids},
+        )
+        if not ok and enabled:
+            raise ValueError("Invalid or unauthorized customer scope")
     return subscription_status(conn, principal)
 
+
+
+def _matched_mail_rating(row: dict[str, Any], exact_cves: set[str]) -> dict[str, str | float | None]:
+    """Highest exact matched rating; a numeric value requires agreement for every CVE."""
+    ratings = [entry for entry in row.get("matched_cvss_scores", [])
+               if entry.get("cve") in exact_cves and entry.get("severity") in SEVERITY_RANK]
+    grades = {entry["severity"] for entry in ratings}
+    grade = max(grades, key=SEVERITY_RANK.__getitem__) if grades else None
+    numeric = [entry.get("score") for entry in ratings]
+    score = None
+    if (len(grades) == 1 and exact_cves and {entry["cve"] for entry in ratings} == exact_cves
+            and all(isinstance(value, (int, float)) and 0 <= value <= 10 for value in numeric)
+            and len(set(numeric)) == 1):
+        score = float(numeric[0])
+    return {"mail_severity": grade, "mail_score": score}
+
+
+def _matched_mail_context(row: dict[str, Any], exact_cves: set[str]) -> dict[str, object]:
+    from fortiwatch.finding_alerts import _external_alert_context
+
+    context = _external_alert_context(row, sorted(exact_cves))
+    details = cast(dict[str, dict[str, object]], context["cve_details"])
+    # No installed versions or other inventory fields in this personal digest.
+    return {
+        "mail_title": context["advisory_title"],
+        "mail_product": context["matched_product"],
+        "mail_context": [{"cve": cve, "description": detail["description"]}
+                         for cve, detail in sorted(details.items()) if detail["description"]][:2],
+    }
 
 def _customer_evidence(
     engine: Engine, principal: TrustedPrincipal, tenant: Any, vendor: str, advisory: str
@@ -182,6 +251,16 @@ def _customer_evidence(
                             "work_id": snapshot["work_id"],
                             "expires": item_expires.isoformat(),
                             "checked_at": checked_at.isoformat(),
+                            "mail_cves": sorted(exact_cves),
+                            "mail_critical_cves": sorted({r["cve"] for r in row.get("matched_cvss_scores", [])
+                                if r.get("cve") in exact_cves and r.get("severity") == "CRITICAL"}),
+                            "mail_high_cves": sorted({r["cve"] for r in row.get("matched_cvss_scores", [])
+                                if r.get("cve") in exact_cves and r.get("severity") == "HIGH"}),
+                            "mail_ratings": [{"cve": r["cve"], "severity": r["severity"]}
+                                for r in row.get("matched_cvss_scores", [])
+                                if r.get("cve") in exact_cves and r.get("severity") in SEVERITY_RANK],
+                            **_matched_mail_rating(row, exact_cves),
+                            **_matched_mail_context(row, exact_cves),
                         }
                     )
             if len(rows) < 100:
@@ -252,7 +331,7 @@ def deliver_entra_code_one(engine: Engine, settings: SMTPSettings | None, origin
     if address is None:
         return None
     title = "Verify your advisory email"
-    paragraphs = ["Sign in to Beacon and enter this code in Account → Advisory notifications.",
+    paragraphs = ["Sign in to Beacon and enter this code in Settings → Notifications → My notifications.",
                   code, "The code expires 10 minutes after your request. Never share it.",
                   "If you did not request this code, ignore this email."]
     try:
@@ -282,19 +361,50 @@ def deliver_personal_advisory_one(
         ).one_or_none()
     if job is None:
         return None
-    paragraphs = ["Beacon matched newly published security advisories against your authorized inventory."]
-    plain = list(paragraphs)
+    paragraphs: list[str] = []
+    plain: list[str] = []
     links: dict[int, tuple[str, str]] = {}
+    pills: dict[int, tuple[str, float | None, bool, str]] = {}
     for advisory in job.advisories:
         vendor = VENDORS.get(advisory["vendor"], advisory["vendor"])
-        label = f"{vendor} — {advisory['id']}"
         cves = advisory["cves"]
+        identifier = str(advisory["id"])
+        distinct_id = identifier if identifier not in cves else ""
+        label = f"{vendor} — {distinct_id}" if distinct_id else vendor
         if cves:
             label = f"{cves[0]}: {label}"
             if len(cves) > 1:
                 label += f" ({', '.join(cves[1:])})"
+        elif not distinct_id:
+            label += f" — {identifier}"
         paragraphs.append(label)
         plain.append(label)
+        severity = advisory.get("severity", "Unscored")
+        if severity not in {"Critical", "High", "Medium", "Low", "None", "Unscored"}:
+            severity = "Unscored"
+        raw_score = advisory.get("cvss_base_score")
+        score = (float(raw_score) if severity != "Unscored" and isinstance(raw_score, (int, float))
+                 and 0 <= raw_score <= 10 else None)
+        kev = sorted(set(advisory.get("kev_cves", [])) & set(cves))
+        note = ", ".join(kev) if kev and set(kev) != set(cves) else ""
+        pills[len(paragraphs) - 1] = (severity, score, bool(kev), note)
+        plain.append("Highest matched severity: " + severity + (f" {score:.1f}" if score is not None else "")
+                     + (" · KEV" + (f": {note}" if note else "") if kev else ""))
+        source_title = advisory.get("title")
+        if isinstance(source_title, str) and source_title:
+            paragraphs.append(source_title)
+            plain.append(source_title)
+        for context in advisory.get("source_context", []):
+            description = context.get("description")
+            if isinstance(description, str) and description:
+                line = f"{context['cve']}: {description}" if len(cves) > 1 else description
+                paragraphs.append(line)
+                plain.append(line)
+        products = advisory.get("products", [])
+        if products:
+            line = "Affected products: " + ", ".join(products)
+            paragraphs.append(line)
+            plain.append(line)
         customers, devices = advisory["customers"], advisory["devices"]
         count = (
             f"Confirmed affected: {customers} {'customer' if customers == 1 else 'customers'}, "
@@ -311,17 +421,15 @@ def deliver_personal_advisory_one(
         url = f"{origin}/{area}#/advisories/{path}/home"
         links[len(paragraphs) - 1] = ("Open advisory in Beacon", url)
         plain.append(f"Open advisory in Beacon: {url}")
-    explanation = (
-        "Counts reflect confirmed software matches at the assessment snapshot; uncertain matches "
-        "are excluded. Sign in to Beacon to see the current authorized affected inventory and work status."
-    )
-    paragraphs.append(explanation)
+    explanation = "Only confirmed matches are included."
     plain.append(explanation)
     unsubscribe = f"{origin}/#/advisory-subscription/unsubscribe/{token}"
     plain.append(f"Unsubscribe: {unsubscribe}")
     title = "New matched security advisories"
     html = render_email(title, paragraphs, emphasize_cve=True, paragraph_links=links,
-                        footer_link=("Unsubscribe", unsubscribe))
+                        footer_link=("Unsubscribe", unsubscribe),
+                        footer_suffix="from vulnerability notifications.", footer_note=explanation,
+                        paragraph_ratings=pills)
     # For Entra mail, request a new Graph proof for this exact claimed batch.
     # The dedicated worker has directory access; SMTP never sees those credentials.
     with engine.begin() as conn:
@@ -380,6 +488,7 @@ def install_routes(
                 "enabled": False,
                 "vendors": [],
                 "last_result": None,
+                "scope": "all", "customer_ids": [], "customers": [],
             }
         with engine.begin() as conn:
             return subscription_status(conn, principal)
@@ -392,7 +501,7 @@ def install_routes(
         try:
             _validate_origin(os.environ.get("FW_LOCAL_RECOVERY_ORIGIN", ""))
             with engine.begin() as conn:
-                return _entra_action(conn, principal, "sync")
+                return _entra_action(conn, principal, "sync") | _scope_status(conn, principal)
         except ValueError:
             raise HTTPException(422, detail={"code": "ENTRA_SYNC_UNAVAILABLE"}) from None
 
@@ -422,7 +531,7 @@ def install_routes(
             else:
                 raise ValueError
             with engine.begin() as conn:
-                return _entra_action(conn, principal, action, proof)
+                return _entra_action(conn, principal, action, proof) | _scope_status(conn, principal)
         except (ValueError, RecursionError):
             raise HTTPException(422, detail={"code": "INVALID_MAILBOX_REQUEST"}) from None
 
@@ -436,7 +545,7 @@ def install_routes(
             value = json.loads(raw) if len(raw) <= 4096 else None
             if (
                 not isinstance(value, dict)
-                or set(value) != ({"enabled", "vendors", "verification"}
+                or set(value) - {"scope", "customer_ids"} != ({"enabled", "vendors", "verification"}
                                   if principal.entra_session_hash and value.get("enabled")
                                   else {"enabled", "vendors"})
                 or ("verification" in value and not isinstance(value["verification"], str))
@@ -447,9 +556,12 @@ def install_routes(
                 or (value["enabled"] and not value["vendors"])
             ):
                 raise ValueError
+            scope, customer_ids = _scope_fields(value)
             with engine.begin() as conn:
-                return configure_subscription(conn, principal, value["enabled"], value["vendors"],
-                                              value.get("verification"))
+                return configure_subscription(
+                    conn, principal, value["enabled"], value["vendors"], value.get("verification"),
+                    scope=scope, customer_ids=customer_ids,
+                )
         except (ValueError, RecursionError):
             raise HTTPException(422, detail={"code": "INVALID_ADVISORY_SUBSCRIPTION"}) from None
 

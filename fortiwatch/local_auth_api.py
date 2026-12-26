@@ -19,8 +19,9 @@ from sqlalchemy import Connection, Engine, create_engine, delete, func, select, 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from fortiwatch import login_protection
 from fortiwatch.account_invitations import cancel_invitation, queue_invitation
-from fortiwatch.audit import record_audit
+from fortiwatch.audit import record_audit, record_failed_login
 from fortiwatch.auth_config import OidcSettings
 from fortiwatch.bootstrap_credential import (
     BootMode,
@@ -44,7 +45,7 @@ from fortiwatch.entra_setup_http import (
 )
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.local_auth import LocalAuthSettings, hash_password, verify_password
-from fortiwatch.local_login_admission import admit, reserve_hash_lane
+from fortiwatch.local_login_admission import admit, reserve_hash_lane, serialize_name
 from fortiwatch.local_recovery import _validate_origin
 from fortiwatch.local_recovery_http import (
     _submit_reset_intake,
@@ -559,10 +560,10 @@ def register_local_login(
         if not admit(engine, settings.auth.session_key, username, peer, change=change):
             return None
         account = settings.auth.account_for(username)
-        now = datetime.now(UTC)
         with engine.begin() as connection:
             if not reserve_hash_lane(connection, change=change):
                 return None
+            serialize_name(connection, settings.auth.session_key, username)
             if emergency and (account is None or account.principal_id != settings.auth.principal_id):
                 verify_password(password, dummy_password_hash)
                 return None
@@ -578,6 +579,10 @@ def register_local_login(
             if managed and encoded == "!":
                 verify_password(password, dummy_password_hash)
                 return None
+            if not login_protection.available(connection, identity.username):
+                verify_password(password, dummy_password_hash)
+                return None
+            now = datetime.now(UTC)
             primary = account is not None and account.principal_id == settings.auth.principal_id
             mode: BootMode = "hybrid" if emergency else "local"
             initial = None
@@ -594,10 +599,15 @@ def register_local_login(
                       or not active_local_session(connection, settings.auth.session_key, change_cookie,
                                                   settings.auth.principal_id)):
                     raise PermissionError
+            if encoded.startswith("scrypt:32768:8:1:"):
+                # Legacy hashes use one work unit. Match the three-unit dummy and current profiles.
+                legacy_dummy = dummy_password_hash.replace(":8:3:", ":8:1:", 1)
+                verify_password(password, legacy_dummy)
+                verify_password(password, legacy_dummy)
             valid = (verify_password(password, encoded)
                      and (initial != encoded or initial_valid)
                      and not (managed and managed.temporary_until and managed.temporary_until <= now))
-            if not valid:
+            if not login_protection.result(connection, identity.username, valid):
                 return None
             tenant = account.customer_tenant_id if account else settings.auth.customer_tenant_id
             if primary and (initial == encoded or change_cookie is not None):
@@ -704,6 +714,8 @@ def register_local_login(
         except PermissionError:
             tokens = None
         if tokens is None:
+            if not change:
+                await run_in_threadpool(record_failed_login, engine, settings.auth.customer_tenant_id)
             return JSONResponse(status_code=401, content={"error": {"code": "LOGIN_FAILED"}})
         if change and isinstance(tokens, str):
             return Response(status_code=400)

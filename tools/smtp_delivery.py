@@ -21,7 +21,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from fortiwatch.assignment_notifications import deliver_assignment_notice_one
 from fortiwatch.external_contacts import deliver_external_alert_one, deliver_verification_one
 from fortiwatch.finding_alerts import deliver_finding_alert_one
+from fortiwatch.global_advisory_recipients import (
+    deliver_global_advisory_one,
+    deliver_global_invite_one,
+    deliver_global_verification_one,
+)
 from fortiwatch.personal_advisories import deliver_entra_code_one, deliver_personal_advisory_one
+from fortiwatch.report_mail import deliver_report_mail_one
 from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPDeliveryError
 from fortiwatch.smtp_settings import load_smtp_settings
 from fortiwatch.smtp_test_queue import enqueue_test, process_test_one, queue_counts
@@ -93,7 +99,7 @@ def main() -> int:
                     contact_completed = (None if completed is not None
                                          else deliver_verification_one(engine, settings, origin))
                     alert_completed = (None if completed is not None or contact_completed is not None
-                                       else deliver_finding_alert_one(engine, settings))
+                                       else deliver_finding_alert_one(engine, settings, origin=origin))
                     external_completed = (None if any((completed, contact_completed, alert_completed))
                                           else deliver_external_alert_one(engine, settings, origin))
                     personal_completed = (None if any((completed, contact_completed, alert_completed,
@@ -103,8 +109,18 @@ def main() -> int:
                     assignment_completed = (None if any((completed,contact_completed,alert_completed,
                                                          external_completed,personal_completed))
                                             else deliver_assignment_notice_one(engine,settings,origin))
+                    report_completed = (None if any((completed, contact_completed, alert_completed,
+                                                        external_completed,personal_completed,
+                                                        assignment_completed))
+                                        else deliver_report_mail_one(engine, settings))
+                    global_completed = (None if any((completed, contact_completed, alert_completed,
+                                                        external_completed, personal_completed,
+                                                        assignment_completed, report_completed))
+                                        else (deliver_global_verification_one(engine, settings, origin)
+                                              or deliver_global_invite_one(engine, settings, origin)
+                                              or deliver_global_advisory_one(engine, settings, origin)))
                 if not any((completed, contact_completed, alert_completed, external_completed,
-                            personal_completed, assignment_completed)):
+                            personal_completed, assignment_completed, report_completed, global_completed)):
                     time.sleep(2)
         finally:
             engine.dispose()

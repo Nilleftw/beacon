@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from fortiwatch.smtp_delivery import SMTPConfigurationError, SMTPSettings, TLSMode, _relay_host, valid_mailbox
 
@@ -97,6 +101,48 @@ def _write(path: Path, data: dict[str, object]) -> None:
             temporary.unlink(missing_ok=True)
 
 
+@contextmanager
+def _save_lock(path: Path) -> Iterator[None]:
+    # The lock file is private, not part of backup configuration or SMTP data.
+    fd = os.open(path.parent / ".save.lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _save(data: dict[str, object], audit: Callable[[str, UUID], None]) -> dict[str, object]:
+    path = _path(os.environ)
+    if path is None:
+        raise OSError
+    with _save_lock(path):
+        previous = read_config(path)
+        if "password" not in data:
+            data["password"] = ""
+            if previous and data.get("username"):
+                old = previous[1]
+                if (data.get("host"), data.get("port"), data.get("tls"), data.get("username")) == (
+                    old.host, old.port, old.tls, old.username,
+                ):
+                    data["password"] = old.password
+        candidate = _validated(data)
+        if candidate == previous:
+            return _status(path, True)
+        operation = uuid4()
+        # Commit a secret-free, actor-attributed intent before any file mutation.
+        # PostgreSQL and the filesystem cannot be one atomic transaction. A crash
+        # between replacement and outcome is visible as an unmatched request.
+        audit("SMTP_SETTINGS_CHANGE_REQUESTED", operation)
+        try:
+            _write(path, data)
+        except OSError:
+            audit("SMTP_SETTINGS_CHANGE_FAILED", operation)
+            raise
+        audit("SMTP_SETTINGS_CHANGED", operation)
+        return _status(path, True)
+
+
 def diagnostic_worker_ready() -> bool | None:
     directory = os.environ.get("FW_SMTP_HEARTBEAT_DIR")
     if not directory:  # Older deployments have no heartbeat volume.
@@ -141,6 +187,7 @@ async def _body(request: Request) -> dict[str, object]:
 def install_routes(
     app: FastAPI, engine: Engine, can_manage: Callable[[Request], bool],
     require_operator: Callable[[Request], None],
+    audit_writer: Callable[[Request], Callable[[str, UUID], None]],
 ) -> None:
     @app.get("/api/settings/smtp")
     def smtp_status(request: Request) -> dict[str, object]:
@@ -153,27 +200,14 @@ def install_routes(
     @app.put("/api/settings/smtp")
     async def save_smtp(request: Request) -> dict[str, object]:
         require_operator(request)
+        audit = audit_writer(request)
         data = await _body(request)
         try:
-            path = _path(os.environ)
-            if path is None:
-                raise OSError
-            previous = read_config(path)
-            if "password" not in data:
-                data["password"] = ""
-                if previous and data.get("username"):
-                    old = previous[1]
-                    if (data.get("host"), data.get("port"), data.get("tls"), data.get("username")) == (
-                        old.host, old.port, old.tls, old.username,
-                    ):
-                        data["password"] = old.password
-            _validated(data)
-            _write(path, data)
-            return _status(path, True)
+            return await run_in_threadpool(_save, data, audit)
         except SMTPConfigurationError as exc:
             status = 503 if str(exc) == "SMTP_SETTINGS_UNAVAILABLE" else 422
             raise HTTPException(status, detail={"code": str(exc)}) from None
-        except OSError:
+        except (OSError, SQLAlchemyError):
             raise HTTPException(503, detail={"code": "SMTP_SETTINGS_UNAVAILABLE"}) from None
 
 

@@ -129,7 +129,7 @@ credential cutover first. Keep a verified independent recovery copy.
 Schedule a cutover separately. Only restore trusted backups. PostgreSQL warns
 that [pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html) can
 execute code supplied by the source. Use the same image and prebuilt Compose
-release, schema 0099_backup_audit and PostgreSQL 17. On a fresh host with
+release, schema 0106_login_protection and PostgreSQL 17. On a fresh host with
 outbound traffic blocked, use an unused project name, no shared volumes, no
 external credentials and loopback binding. Keep the source intact. Start only
 the new database and its initializer. Place the encrypted file in a private
@@ -257,7 +257,7 @@ there is deliberately no in-browser destructive restore action.
 
 Before starting the restored web/worker services, start only the restored
 database and invalidate restored web sessions and outstanding recovery proofs.
-For schema `0099_backup_audit`, the following transaction invalidates
+For schema `0106_login_protection`, the following transaction invalidates
 sessions and outstanding recovery/enrollment mail requests on the **new** project
 only. Confirm the new name and host before running; use your exact Compose options.
 
@@ -266,6 +266,12 @@ docker compose -p beacon-recovery up -d --no-deps db
 docker compose -p beacon-recovery exec -T db psql -U fortiwatch_owner -d fortiwatch -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 DELETE FROM auth_sessions;
+DELETE FROM report_mail_jobs;
+DELETE FROM global_advisory_tokens;
+UPDATE global_advisory_contacts SET enabled=false,verified_at=NULL,verification_status='CANCELLED',
+  generation=gen_random_uuid(),consent_version=gen_random_uuid(),verification_job=NULL;
+UPDATE global_advisory_jobs SET status='CANCELLED',completed_at=clock_timestamp() WHERE status IN ('PENDING','RUNNING');
+UPDATE global_advisory_invites SET status='CANCELLED' WHERE status IN ('PENDING','RUNNING');
 DELETE FROM local_reset_intake;
 DELETE FROM bootstrap_reset_intake;
 UPDATE notification_outbox SET status='FAILED' WHERE status IN ('PENDING','RUNNING');
@@ -330,3 +336,38 @@ confirmed the synthetic records present at the stopped snapshot, role grants,
 protected configuration, and the original TLS certificate; writes after the
 snapshot are not recovered. Measure your own end-to-end recovery time and data
 loss with representative installation size, disk and host performance.
+
+### One-time advisory report mail
+
+A report sender can select a verified existing recipient or type a valid email address.
+Review the exact address, report type, data scope, language and content before selecting Send.
+A manually addressed report sends once; it is not an advisory subscription.
+The internal report can include every customer in the sender's authorized reporting scope.
+Use Customer information for external recipients who should not see the internal report.
+
+Beacon stores an expiring server-generated mail preview and queues that exact content on
+confirmation. If the recipient or report changes, regenerate the preview. The SMTP worker
+checks the scoped sender session, current source revision and selected contact/address again.
+Do not retry a message whose delivery outcome is uncertain; the receiving relay may already
+have accepted it. Successful status indicates acceptance by the configured SMTP relay,
+not confirmation of inbox delivery. Report jobs restored from backups are discarded rather
+than resent. The mail body and address are removed from terminal and expired jobs; audit
+retains event identifiers and outcome, not message content or a recipient address.
+
+### SMTP configuration audit
+
+An Operator's effective SMTP relay change is recorded in the configured
+installation workspace (legacy OIDC without a configured workspace uses the
+server-bound session workspace). Unchanged saves produce no audit event.
+The same operation ID links a durable, actor-attributed **SMTP settings change
+requested** event to **SMTP settings changed** or **SMTP settings change failed**.
+Neither event contains the relay host, sender, credential or any setting value.
+The records are visible to global Operators only.
+
+Beacon first persists the request audit, then atomically replaces the settings
+file under a private cross-process writer lock, then records the outcome. A
+database failure before intent persistence prevents configuration changes. If
+a crash or database failure interrupts the final outcome, the request remains
+visible, the API does not claim success, and the Operator should reload the
+settings and inspect the actual state. The file and PostgreSQL are not a
+single transaction. No existing audit records may be dropped by downgrade.

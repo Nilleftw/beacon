@@ -57,12 +57,26 @@ for(const width of [1512,390,320])test('Hybrid sign-in puts the local form befor
  await expect(page.getByText('Synthetic Entra redirect')).toBeVisible();
 });
 
-test('Hybrid mode keeps the local form visible when Microsoft is unavailable',async({page})=>{
+for(const width of [1512,390,320])test('Hybrid mode shows a fresh Microsoft failure once at '+width+'px',async({page},info)=>{
+ await page.setViewportSize({width,height:900});
  await page.route('**/auth/session',route=>route.fulfill({json:{authenticated:false,auth_mode:'entra',local_available:true}}));
- await page.goto('/?microsoft=unavailable');
- await expect(page.getByText('Microsoft sign-in is unavailable. Try again later.')).toBeVisible();
+ await page.route('**/auth/login',route=>route.fulfill({status:303,headers:{location:'/?microsoft=unavailable'}}));
+ await page.goto('/?area=servers&keep=other&microsoft=unavailable#/assets');
+ const warning=page.getByText('Microsoft sign-in is unavailable. Try again later.');
+ await expect(warning).toBeVisible();
+ await expect(page).toHaveURL(/\?area=servers&keep=other#\/assets$/);
  await expect(page.getByLabel('Username',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ await page.screenshot({path:info.outputPath('microsoft-failure.png'),animations:'disabled'});
+ await page.reload();
+ await expect(page.getByRole('link',{name:'Sign in with Microsoft'})).toBeVisible();
+ await expect(warning).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('microsoft-after-reload.png'),animations:'disabled'});
+ const microsoft=page.getByRole('link',{name:'Sign in with Microsoft'});
+ if(width===1512)await microsoft.press('Enter');else await microsoft.click();
+ await expect(warning).toBeVisible();
+ await expect(page).not.toHaveURL(/microsoft=unavailable/);
 });
 
 test('Microsoft-only Entra mode does not offer a local form',async({page})=>{

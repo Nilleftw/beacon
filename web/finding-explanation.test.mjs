@@ -10,7 +10,7 @@ test('reviewed configuration checks show the matched scope but not inferred expo
  assert.match(text['Firmware assessment'],/Actual exposure has not been determined/);
  assert.match(text['What to check'],/Agentless VPN/);
  const recorded={...webMode,version:'v7.6.7M-build3704'};
- assert.match(Object.fromEntries(findingExplanation(recorded,'7.6.7 · build 3704'))['What to check'],/Agentless VPN/);
+ assert.match(Object.fromEntries(findingExplanation(recorded,'7.6.7 build 3704'))['What to check'],/Agentless VPN/);
  assert.match(Object.fromEntries(findingExplanation(webMode,'7.4.12'))['What to check'],/^Check whether SSL-VPN Web Mode/);
  for(const [action,pattern] of [['CHECK_SSL_VPN_HISTORY',/ever enabled/],['CHECK_IKE_OVER_TLS',/IKE over TLS/]]){
   assert.match(Object.fromEntries(findingExplanation({...webMode,verification_action:action},'7.6.7'))['What to check'],pattern);

@@ -585,6 +585,36 @@ def documented_fortinet_floor(
     return floor, cast(str, fixed[0]["pointer"])
 
 
+def fortinet_first_fixed(
+    entries: list[dict[str, object]], asset: AssetSoftware, pointers: list[str],
+    raw: bytes, source_url: str, advisory_id: str, digest: str,
+) -> str | None:
+    """Return a shipped vendor upgrade for a current affected assessment, not an inferred range endpoint."""
+    try:
+        version = parse_installed_version(asset.product, asset.version, asset.model)
+    except ValueError:
+        return None
+    if asset.product == "fortios" and build_qualified_fix(entries, version):
+        return None
+    # Compare the same verified installed release used by the matcher; a GA
+    # build observation is not the same string as the vendor's branch minimum.
+    normalized: dict[str, object] = {"entries": entries}
+    minimum = vendor_minimum(
+        normalized, asset.product, f"{version.major}.{version.minor}.{version.patch}",
+        asset.platform, asset.edition, pointers, vendor_remediations(normalized),
+        allow_implicit_minimum=True,
+    )
+    if minimum is None:
+        return None
+    # A target that fixes one CVE must not be suggested if the whole source
+    # revision still affects it, has conflicting evidence, or is incomplete.
+    confirmed = evaluate_csaf(raw, source_url, replace(asset, version=minimum))
+    if (confirmed.advisory_id != advisory_id or confirmed.revision_sha256 != digest
+            or confirmed.state != "NOT_AFFECTED"):
+        return None
+    return minimum
+
+
 def build_qualified_fix(entries: list[dict[str, object]], version: Version) -> bool:
     branch = f"{version.major}.{version.minor}"
     for entry in entries:

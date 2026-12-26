@@ -124,7 +124,7 @@ for(const width of [1512,1065,390,320])test('guide links and documented workflow
  await page.getByRole('menuitem',{name:'Change firmware',exact:true}).click();
  const firmware=page.getByRole('combobox',{name:'Installed firmware version'});
  await firmware.fill(next);
- await page.getByRole('option',{name:next+' · build 2933',exact:true}).click();
+ await page.getByRole('option',{name:next+' build 2933',exact:true}).click();
  await button('Save firmware').click();
  await expect(button('Save firmware')).toHaveCount(0);
  await expect(row(host)).toContainText('Reassessment pending');

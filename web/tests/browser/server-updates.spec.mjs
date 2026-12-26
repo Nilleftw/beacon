@@ -126,6 +126,7 @@ for(const width of [1512,390,320])test('grouped Windows updates and exact Overvi
  await expect(findingNext).toContainText('Fixed build 20348.200');
  await expect(findingNext).toContainText('If affected, install');
  await page.screenshot({path:info.outputPath('server-finding-fix.png'),animations:'disabled'});
+ await page.locator('.advisory-row-details').first().screenshot({path:info.outputPath('server-finding-panel.png'),animations:'disabled'});
  await page.getByRole('link',{name:'Back to Server updates'}).click();
  const unverified=table.getByRole('button',{name:'CVEs for '+host+', no verified update',exact:true});
  if(width===1512)await unverified.press('Enter');else await unverified.click();

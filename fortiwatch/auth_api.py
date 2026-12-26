@@ -162,6 +162,7 @@ def create_auth_app(
                 if scope[0].tenant_id.int == 0 and settings.oidc.emergency:
                     return {"authenticated": True, "auth_mode": "local", "customer_tenant_id": scope[1],
                             "username": settings.oidc.emergency.username, "can_manage_sso": True,
+                            "can_manage_security": True,
                             **({"can_change_password": True} if settings.oidc.emergency.can_change_password
                                else {})}
                 if settings.oidc.viewer_id is None:

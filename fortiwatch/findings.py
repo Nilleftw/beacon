@@ -90,6 +90,7 @@ from fortiwatch.matching import (
     documented_fortinet_floor,
     evaluate_csaf,
     evaluate_cvrf,
+    fortinet_first_fixed,
     redundant_fortianalyzer_platform,
     reviewed_branch_exclusion,
     reviewed_exposure_check,
@@ -652,6 +653,8 @@ def list_findings(
         cisco_sources: dict[tuple[str, str, str], CiscoMetadata] = {}
         fix_memo: dict[CiscoFixScope, tuple[str | None, str | None]] = {}
         cisco_fixed_sources: dict[tuple[str, str, str], bytes] = {}
+        fortinet_sources: dict[tuple[str, str, str], tuple[bytes, str]] = {}
+        fortinet_fix_memo: dict[tuple[tuple[str, str, str], AssetSoftware, tuple[str, ...]], str | None] = {}
         fixed_source_keys = {
             (entry["vendor"], entry["vendor_advisory_id"], entry["latest_revision_sha256"])
             for entry in results if entry["reason"] == VERIFIED_RELEASE_FIX
@@ -689,6 +692,7 @@ def list_findings(
                     cves = {index: cast(str, entry["cve"]) for index, entry in enumerate(entries)
                             if isinstance(entry.get("cve"), str)}
                     summaries[key] = (cast(str | None, parsed["title"]), cves, entries)
+                    fortinet_sources[key] = source["raw_evidence"], source["source_url"]
                     if not entries:
                         source_incomplete_revisions.add(key)
                 except (ValueError, TypeError, UnicodeError, RecursionError):
@@ -741,6 +745,28 @@ def list_findings(
                 scopes = matched_firmware_scopes(entries, product, cast(str, result["match_state"]), pointers)
                 if scopes:
                     result["matched_firmware_scopes"] = scopes
+            if (key in fortinet_sources and result["match_state"] == "AFFECTED"
+                    and not result["evaluation_stale"] and result["workflow_state"] != "RECHECK_PENDING"):
+                software_input = AssetSoftware(
+                    product, cast(str, result["version"]), cast(str | None, result["platform"]),
+                    cast(str | None, result["edition"]), cast(str | None, result["model"]),
+                )
+                fix_key = key, software_input, tuple(pointers)
+                if fix_key not in fortinet_fix_memo:
+                    raw, url = fortinet_sources[key]
+                    try:
+                        fortinet_fix_memo[fix_key] = fortinet_first_fixed(
+                            entries, software_input, pointers, raw, url, key[1], key[2],
+                        )
+                    except (ValueError, TypeError, UnicodeError, RecursionError):
+                        fortinet_fix_memo[fix_key] = None
+                if minimum := fortinet_fix_memo[fix_key]:
+                    result["fortinet_first_fixed"] = {
+                        "version": minimum, "source": "csaf", "revision": key[2], "advisory": key[1],
+                        "product": result["product"], "installed": result["version"],
+                        "model": result["model"], "recorded_platform": result["platform"],
+                        "edition": result["edition"],
+                    }
             if (key[0] == "fortinet" and result["match_state"] == "NOT_AFFECTED"
                 and not result["evaluation_stale"]):
                 fixed_floor = reviewed_fixed_release_floor(

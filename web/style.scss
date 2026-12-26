@@ -112,7 +112,7 @@ html.cds--white {color-scheme:light;}
   &:has(thead th.fw-column-open:nth-child(6):last-child):not(:has(thead .cds--table-column-checkbox)) {
    table-layout:fixed;
    .fw-column-host {inline-size:15%;}
-   .fw-column-customer {inline-size:28%;}
+   thead th.fw-column-customer {inline-size:28%;}
    .fw-column-vendor {inline-size:12%;}
    .fw-column-model {inline-size:16%;}
    .fw-column-firmware {inline-size:20%;}
@@ -394,6 +394,8 @@ html.cds--white {color-scheme:light;}
 // Customer information has a single scrolling surface: Carbon's modal body.
 .customer-information-choices .cds--radio-button__label-text {overflow-wrap:anywhere;}
 .customer-information-heading {@include type.type-style('heading-compact-02');overflow-wrap:anywhere;}
+.customer-information-preview-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:s.$spacing-03;}
+.customer-information-preview-heading .customer-information-heading {min-width:0;}
 .customer-information-text {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
 .advisory-exploitation-note {max-inline-size:80ch;}
 .advisory-work-summary .cds--tag {max-inline-size:100%;}
@@ -484,7 +486,7 @@ html.cds--white {color-scheme:light;}
   }
   .fw-column-host {inline-size:18%;}
   @include b.breakpoint(xlg) {
-   .fw-column-customer {inline-size:16%;}
+   thead th.fw-column-customer {inline-size:16%;}
   }
   &:has(.advisory-device-status-select) .fw-column-decision {
    inline-size:calc(#{s.$spacing-13} + #{s.$spacing-10});
@@ -1288,7 +1290,7 @@ html.cds--white {color-scheme:light;}
 .import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
 .import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
 .account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
-.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"]):not(.cds--data-table--xl) {
+.cds--data-table:is([data-fortiwatch-table="directory-csv-rows"],[data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"],[data-fortiwatch-table="advisory-recipients"]):not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > td[data-table-column="state"] {overflow-wrap:normal;}
  tbody tr:not([data-child-row]) > :is(td,th) {white-space:normal;overflow-wrap:anywhere;}
 }
@@ -1301,7 +1303,7 @@ html.cds--white {color-scheme:light;}
  }
 }
 
-:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"]) {
+:is([data-fortiwatch-table="managed-accounts"],[data-fortiwatch-table="microsoft-accounts"],[data-fortiwatch-table="notification-contacts"],[data-fortiwatch-table="advisory-recipients"]) {
  .managed-account-compact {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
@@ -1479,7 +1481,29 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 @media (width >= 66rem) {
  .advisory-finding-grid {
   grid-template-columns:repeat(2,minmax(0,1fr));
-  &[data-firmware-support] {grid-template-columns:repeat(3,minmax(0,1fr));}
+ }
+}
+// A brief next step precedes the evidence rather than competing with it.
+ .finding-reading-layout {
+ gap:s.$spacing-04 s.$spacing-07;
+ .finding-plan {display:grid;min-inline-size:0;gap:s.$spacing-05;align-content:start;}
+ .finding-plan > :not(.finding-next-step) {border-block-start:1px solid var(--cds-border-subtle);padding-block-start:s.$spacing-03;}
+ .record-facts {
+  grid-template-columns:minmax(0,1fr);
+  > div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:s.$spacing-03;}
+  dd {margin:0;min-inline-size:0;overflow-wrap:anywhere;}
+ }
+ .finding-fixed-version {display:inline-flex;flex-wrap:wrap;gap:s.$spacing-02 s.$spacing-03;overflow-wrap:anywhere;}
+ .finding-fixed-version > span {color:var(--cds-text-secondary);}
+ .finding-fixed-version > strong {@include type.type-style('heading-compact-02');}
+ .finding-technical-disclosure .cds--accordion__content {padding-inline-end:s.$spacing-05;}
+ .finding-technical-disclosure code {overflow-wrap:anywhere;}
+}
+@media (width >= 66rem) {
+ .finding-reading-layout {
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  > .finding-plan {grid-column:2;grid-row:1;}
+  > section {grid-column:1;grid-row:1;}
  }
 }
 
@@ -1502,11 +1526,32 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
  .cds--table-header-label {display:block;text-align:center;padding-inline:0;}
 }
 
-// Nested native checkboxes: use established Carbon spacing, not a bespoke tree widget.
+// Shared headings for notification selection columns.
+.app .advisory-scope-heading h3,
+.advisory-scope-heading h3 {
+ @include type.type-style('heading-02');
+ margin:0 0 s.$spacing-03;
+}
+.advisory-scope-heading p {color:var(--cds-text-secondary);}
+
+// Grouped Carbon checkboxes with independent disclosure controls.
 .advisory-subscription-tree {
- > legend {margin-block-end:s.$spacing-03;}
- ul {list-style:none;padding-inline-start:s.$spacing-05;margin:0;}
- li+li {margin-block-start:s.$spacing-02;}
+ min-inline-size:0;
+ ul {list-style:none;margin:0;padding:0;}
+ .advisory-vendor-row {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  min-block-size:s.$spacing-07;
+  gap:s.$spacing-03;
+  padding-inline:s.$spacing-03;
+  .cds--checkbox-wrapper {min-inline-size:0;flex:1;margin:0;}
+  .cds--checkbox-label {overflow-wrap:anywhere;}
+ }
+ .advisory-vendor-select-all::before,
+ .advisory-vendor-children .advisory-vendor-row::before {content:'';flex:0 0 s.$spacing-07;}
+ .advisory-vendor-group {border-block-start:1px solid var(--cds-border-subtle);}
+ .advisory-vendor-children {padding-inline-start:s.$spacing-05;padding-block-end:s.$spacing-02;}
 }
 .advisory-subscription-recipient {overflow-wrap:anywhere;}
 

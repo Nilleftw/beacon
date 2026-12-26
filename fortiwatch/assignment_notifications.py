@@ -218,8 +218,14 @@ def deliver_assignment_notice_one(
                 settings,
                 recipients=[job.address],
                 subject=f"Beacon: {title}",
-                body=f"{paragraphs[0]}\n\nOpen Beacon: {url}",
-                html_body=render_email(title, paragraphs, action=("Open My work", url)),
+                body=(f"{paragraphs[0]}\n\nOpen Beacon: {url}\n\n"
+                      f"To change email preferences, sign in at {origin}/#/notifications "
+                      "and open Settings → Notifications → My notifications."),
+                html_body=render_email(
+                    title, paragraphs, action=("Open My work", url),
+                    footer_link=("Sign in to Beacon", f"{origin}/#/notifications"),
+                    footer_suffix="and open Settings → Notifications → My notifications to change email preferences.",
+                ),
                 message_id=job.batch,
             )
             result = "ACCEPTED"

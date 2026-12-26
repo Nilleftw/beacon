@@ -228,9 +228,7 @@ for(const width of [1512,390,320]){
   await accountTrigger.press('Enter');
   await expect(button(account,'Recovery email')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(button(account,'Advisory notifications')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(button(account,'Assignment notifications')).toBeFocused();
+  await expect(button(account,'Notification settings')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(account,'Log out')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -506,4 +504,30 @@ for(const width of [1512,1280,390,320])test('Audit column headers stay visible w
  expect(await region.evaluate(el=>[el.scrollTop,el.scrollHeight-el.clientHeight])).toEqual([0,0]);
  await page.screenshot({path:info.outputPath('audit-sticky.png'),animations:'disabled'});
  await fit(page,width);
+});
+
+for(const width of [1512,390,320])test('security audit events are readable without false identity at '+width+'px',async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:width>=1065?982:844});
+ await fixture(page,baseURL);
+ const id='00000000-aaaa-bbbb-cccc-000000000001',anonymous='00000000-0000-0000-0000-000000000000';
+ await page.route(/\/api\/audit\?/,route=>route.fulfill({json:{items:[{
+  id:'00000000-aaaa-bbbb-cccc-000000000002',actor_id:anonymous,object_id:anonymous,action:'LOGIN_FAILED',
+  actor_label:'Not signed in',record_type:'Local sign-in',reason:'Local sign-in was rejected.',created_at:latest,
+ },{
+  id:'00000000-aaaa-bbbb-cccc-000000000003',actor_id:id,object_id:'00000000-aaaa-bbbb-cccc-000000000004',
+  action:'SMTP_SETTINGS_CHANGED',actor_label:'operator',record_type:'SMTP configuration',created_at:latest,
+ }],has_more:false}}));
+ await page.goto('/#/system/audit');
+ const audit=table(page,'Audit events');
+ await expect(audit.getByText('Not signed in',{exact:true})).toBeVisible();
+ await expect(audit.getByText('SMTP settings changed',{exact:true})).toBeVisible();
+ await expect(audit.getByText('SMTP configuration',{exact:true})).toBeVisible();
+ const expand=audit.getByRole('button',{name:/Details for Sign-in failed/});
+ await (width===1512?expand.press('Enter'):expand.click());
+ const panel=audit.locator('.row-detail-panel');
+ await expect(panel.getByText('Local sign-in was rejected.')).toBeVisible();
+ await expect(panel.getByText(anonymous,{exact:true})).toHaveCount(0);
+ await expect(panel.getByText('User ID',{exact:true})).toHaveCount(0);
+ await fit(page,width);
+ await capture(page,info,'security-audit-events');
 });

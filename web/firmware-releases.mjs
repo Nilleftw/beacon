@@ -107,7 +107,8 @@ export function recordedFirmwareBranch(vendor,product,rawVersion){
  return branch&&branch!=='Unknown'?branch:null;
 }
 const observation=row=>row.build?'v'+row.version+'-build'+row.build:row.version;
-export const releaseLabel=row=>row.build?row.version+' · build '+row.build:row.version;
+const withBuild=(version,build)=>build?version+' build '+build:version;
+export const releaseLabel=row=>withBuild(row.version,row.build);
 
 const order=new Intl.Collator('en',{numeric:true});
 export function releasesForProduct(vendor,product,model){
@@ -196,7 +197,7 @@ export function firmwareLabel(vendor,product,rawVersion,model){
   const match=fortinetVersion.exec(raw);
   if(!match)return raw;
   const build=match[2]??match[3];
-  return match[1]+(build?' · build '+build:'');
+  return withBuild(match[1],build);
  }
  if(isIse(vendor,product)){
   return raw;
@@ -213,7 +214,7 @@ export function firmwareLabel(vendor,product,rawVersion,model){
   const shape=fortinetVersion.exec(raw);
   if(shape){
    const build=shape[2]??shape[3];
-   return shape[1]+(build&&publicProducts.has(normal(product))?' · build '+build:'');
+   return withBuild(shape[1],publicProducts.has(normal(product))?build:null);
   }
  }
  if(normal(vendor)==='cisco'&&oneOf(product,['iosxe','ciscoiosxe'])){
@@ -225,6 +226,24 @@ export function firmwareLabel(vendor,product,rawVersion,model){
  if(/^v?\d+(?:\.\d+)+(?:\(\d+[a-z]?\)[a-z0-9]*|[a-z][a-z0-9]*)?$/i.test(raw))
   return raw.replace(/^v(?=\d)/i,'');
  return 'Unrecognized';
+}
+
+// An advisory table may omit a verified standard Fortinet build. The raw
+// observation and full display label still drive evidence, filters and exports.
+export function advisoryFirmwareLabel(vendor,product,rawVersion,model){
+ const full=firmwareLabel(vendor,product,rawVersion,model);
+ if(full==='Unknown'||normal(vendor)!=='fortinet')return full;
+ const raw=String(rawVersion??'').trim();
+ const plain=/^v?(\d+\.\d+\.\d+)(?:-build(\d+)|\.(\d+))?$/i.exec(raw);
+ // FortiOS reports its GA mature/feature channel in installed observations.
+ // Only compact these tagged values with an exact model/build standard match.
+ const channel=isFortios(vendor,product)?/^v?(\d+\.\d+\.\d+)\.?[FM]-build(\d+)$/i.exec(raw):null;
+ const value=plain??channel;
+ if(!value)return raw;
+ const build=value[2]??value[3];
+ if(!build)return value[1];
+ const candidates=releasesForProduct(vendor,product,model).filter(r=>r.version===value[1]&&r.build===build);
+ return candidates.length&&candidates.every(r=>r.kind==='standard')?value[1]:channel?raw:withBuild(value[1],build);
 }
 
 export function recordedFirmwareOptions(current,releases,label){

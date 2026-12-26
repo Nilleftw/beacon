@@ -22,6 +22,7 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [README](../README.md) | Guide | Installing or evaluating the app. Update when the main entry points or supported scope change. |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Current rule | Preparing a change or review. Update the shared workflow, not individual task notes. |
 | [Release notes](releases/README.md) | Index | Find published notes and pending versions. Update for every release and patch. |
+| [Beacon v0.1.1](releases/v0.1.1.md) | Release notes | Changes since v0.1.0, upgrade steps, limitations and verification. |
 | [Beacon v0.1.0](releases/v0.1.0.md) | Release notes | Changes, upgrade steps, limitations and verification. |
 | [Administrator quick start](ADMIN_GUIDE.md) | Guide | Setting up accounts, SSO, SMTP, sources and inventory for a compatible installation. |
 | [Documentation map](DOCUMENTATION.md) | Guide | Choosing what to read. Update when tracked Markdown is added, moved, removed or changes purpose. |

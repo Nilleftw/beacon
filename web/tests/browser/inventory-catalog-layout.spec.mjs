@@ -67,8 +67,8 @@ for(const width of widths)test('Inventory catalog uses actual lists, evidence an
  await table.getByRole('link',{name:'Browse FortiOS 7.4 releases',exact:true}).press('Enter');
  await expect(page.getByText('Branch 7.4',{exact:true})).toBeFocused();
  const releaseRow=table.getByRole('row').filter({hasText:'7.4.13'});
- await expect(releaseRow.getByRole('link',{name:'Release notes for FortiOS 7.4.13 · build 2933',exact:true})).toHaveAttribute('href',notes[3].source);
- await expect(releaseRow.getByRole('link',{name:'1 installed device using FortiOS 7.4.13 · build 2933'})).toBeVisible();
+ await expect(releaseRow.getByRole('link',{name:'Release notes for FortiOS 7.4.13 build 2933',exact:true})).toHaveAttribute('href',notes[3].source);
+ await expect(releaseRow.getByRole('link',{name:'1 installed device using FortiOS 7.4.13 build 2933'})).toBeVisible();
  await expect(table.getByText('Inventory only',{exact:true})).toBeVisible();
  await expect(table.getByText('2033-02-01',{exact:true})).toHaveCount(0);
  await shot(page,info,'03-firmware-releases',width);

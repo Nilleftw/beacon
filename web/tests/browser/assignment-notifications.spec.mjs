@@ -58,13 +58,13 @@ for(const width of [1440,390,320])test('assignment notification workflow '+width
  await expect(page.getByRole('link',{name:sample.hostname})).toBeVisible();
 
  await page.getByRole('button',{name:/^Account(?::.*)?$/}).press('Enter');
- await page.getByRole('button',{name:'Assignment notifications',exact:true}).press('Enter');
- const modal=page.getByRole('dialog',{name:'Assignment notifications'});
+ await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');
+ const modal=page.getByRole('region',{name:'Assignment notifications'});
  await expect(modal.getByRole('switch',{name:'Assignment email'})).toHaveAttribute('aria-checked','false');
  await modal.getByRole('switch',{name:'Assignment email'}).press('Space');
  await page.screenshot({path:info.outputPath('preference.png'),animations:'disabled'});
- await modal.getByRole('button',{name:'Save',exact:true}).press('Enter');
- await expect(modal).toHaveCount(0);
+ await modal.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
+ await expect(modal).toContainText("Assignment preferences saved.");
  expect(writes).toEqual([{id:null},{enabled:true}]);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });

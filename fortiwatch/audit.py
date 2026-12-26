@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from datetime import datetime
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, and_, insert, select, tuple_
+from sqlalchemy import Connection, Engine, and_, insert, select, text, tuple_
+from sqlalchemy.exc import SQLAlchemyError
 
 from fortiwatch.db import Asset, AuditEvent, DeviceModel, NotificationOutbox, Site, Tenant, WorkflowEvent
-from fortiwatch.inventory import TrustedPrincipal, authorize
+from fortiwatch.inventory import TrustedPrincipal, authorize, global_role
+
+FAILED_LOGIN_ACTIONS = frozenset({"LOGIN_FAILED", "LOGIN_FAILURES_SUPPRESSED"})
+SMTP_AUDIT_ACTIONS = frozenset({"SMTP_SETTINGS_CHANGE_REQUESTED", "SMTP_SETTINGS_CHANGED",
+                                "SMTP_SETTINGS_CHANGE_FAILED"})
+SECURITY_ACTIONS = FAILED_LOGIN_ACTIONS | SMTP_AUDIT_ACTIONS | {"LOGIN_POLICY_CHANGED"}
+_ANONYMOUS = UUID(int=0)
+_FAILURE_CAP = 4
+_last_warning = float("-inf")
+_LOG = logging.getLogger(__name__)
 
 AUDIT_ACTIONS = {
+    *SECURITY_ACTIONS,
+    "REPORT_MAIL_QUEUED", "REPORT_MAIL_ACCEPTED", "REPORT_MAIL_FAILED",
+    "REPORT_MAIL_CANCELLED", "REPORT_MAIL_UNCERTAIN",
     "ENTRA_GRAPH_DRAFT_SAVED",
     "ENTRA_GRAPH_TEST_REQUESTED",
     "ENTRA_GRAPH_ENABLED",
@@ -98,6 +113,42 @@ def record_audit(
     ))
 
 
+def record_failed_login(engine: Engine, tenant_id: UUID) -> None:
+    """Record at most four rejected local sign-ins and one overflow marker per minute.
+
+    The configured installation tenant is trusted; no attempted identity or input is
+    persisted. A nonblocking shared lock prevents concurrent inserts exceeding the
+    limit and prevents a flood from queuing on the log writer. Never expose logging
+    failures through an authentication response.
+    """
+    try:
+        with engine.begin() as connection:
+            if not connection.scalar(text("SELECT pg_try_advisory_xact_lock(1842271602, 0)")):
+                return
+            connection.execute(text("SELECT set_config('fortiwatch.tenant_id', :tenant, true)"),
+                               {"tenant": str(tenant_id)})
+            count = connection.scalar(text("""
+                SELECT count(*) FROM (
+                    SELECT 1 FROM public.audit_events
+                    WHERE tenant_id=:tenant
+                      AND action IN ('LOGIN_FAILED','LOGIN_FAILURES_SUPPRESSED')
+                      AND created_at>=date_trunc('minute',CURRENT_TIMESTAMP)
+                      AND created_at<date_trunc('minute',CURRENT_TIMESTAMP)+interval '1 minute'
+                    LIMIT :limit
+                ) AS recent
+            """), {"tenant": tenant_id, "limit": _FAILURE_CAP + 1})
+            if count is not None and count <= _FAILURE_CAP:
+                action = "LOGIN_FAILED" if count < _FAILURE_CAP else "LOGIN_FAILURES_SUPPRESSED"
+                record_audit(connection, tenant_id, _ANONYMOUS, action, _ANONYMOUS)
+    except SQLAlchemyError:
+        # Do not log request data, SQL parameters, DB errors or credentials.
+        global _last_warning
+        now = time.monotonic()
+        if now - _last_warning >= 60:
+            _last_warning = now
+            _LOG.warning("Local authentication failure audit unavailable")
+
+
 def list_audit(
     engine: Engine, principal: TrustedPrincipal, tenant_id: UUID,
     limit: int = 100, offset: int = 0, *,
@@ -122,6 +173,10 @@ def list_audit(
             AuditEvent.id, AuditEvent.actor_id, AuditEvent.action,
             AuditEvent.object_id, AuditEvent.created_at,
         ).where(AuditEvent.tenant_id == scope.tenant_id)
+        # Installation security events are for global Operators, not customer
+        # analysts or accounts that only have a delegated audit-read grant.
+        if connection.scalar(select(global_role(principal.id, principal.entra_session_hash))) != "admin":
+            query = query.where(AuditEvent.action.not_in(SECURITY_ACTIONS))
         if action is not None:
             query = query.where(AuditEvent.action == action)
         if actions:
@@ -202,6 +257,14 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
         elif action.startswith("NOTIFICATION_"):
             row.update(record_type="Notification",
                        **{k: v for k, v in delivery_details.get(object_id, {}).items() if k != "id"})
+        elif action in FAILED_LOGIN_ACTIONS:
+            row.update(record_type="Local sign-in", actor_label="Not signed in",
+                       reason=("Local sign-in was rejected." if action == "LOGIN_FAILED" else
+                               "Further failed sign-ins in this minute are omitted."))
+        elif action == "LOGIN_POLICY_CHANGED":
+            row.update(record_type="Local sign-in settings")
+        elif action in SMTP_AUDIT_ACTIONS:
+            row.update(record_type="SMTP configuration")
         elif action in {"LOGIN_SUCCEEDED", "LOGOUT_SUCCEEDED"}:
             row.update(record_type="Session")
         elif action == "FINDINGS_EXPORTED":

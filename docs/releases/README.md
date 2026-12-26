@@ -2,6 +2,8 @@
 
 ## Versions
 
+- [v0.1.1](v0.1.1.md): patch release notes; [GitHub release and assets](https://github.com/Nilleftw/beacon/releases/tag/v0.1.1).
+
 - [v0.1.0](v0.1.0.md) — feature release notes; [GitHub release and assets](https://github.com/Nilleftw/beacon/releases/tag/v0.1.0).
 - [v0.0.1 on GitHub](https://github.com/Nilleftw/beacon/releases/tag/v0.0.1) — original release notes and assets.
 

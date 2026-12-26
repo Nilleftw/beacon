@@ -24,7 +24,8 @@ below are for deployments that configure the database and application directly.
    A PostgreSQL administrator must grant the configured principal access to
    the intended workspace in `principal_grants`. The client cannot choose a
    different workspace to grant itself access.
-4. Give the app role `SELECT, INSERT, UPDATE` on `local_login_rate_windows` in
+4. Give the app role `SELECT, INSERT, UPDATE` on `local_login_rate_windows` and
+   `local_login_attempts`, plus `SELECT, UPDATE` on `local_login_policy`, in
    addition to the required session, legacy recovery and tenant-data privileges. Verify that
    the production database guard passes before starting the server.
 
@@ -39,7 +40,7 @@ If configured credentials are compromised, rotate the password hash and
 
 Beacon shares short sign-in budgets across its web workers for each
 username and source pair, each source, and the installation as a whole.
-Failed attempts do not disable the account. A saturated source may
+A saturated source may
 temporarily prevent legitimate sign-ins from the same source. Requests
 that reach password verification are also limited concurrently, with
 separate capacity for signed-in password changes.
@@ -49,6 +50,72 @@ headers. Deployments behind a reverse proxy share a budget for that
 proxy's connections. Use network controls and request rate limits at the
 proxy for internet-facing deployments; do not enable untrusted proxy
 header processing on the Beacon listener.
+
+Operators configure **Settings > Security** once for the installation.
+Use whole numbers. Changes are audited and affect future failures. They
+do not release a current lock or clear a failure count.
+
+| Setting | Default | Range |
+| --- | --- | --- |
+| Failed attempts | 5 | 3 to 10 |
+| Initial lockout | 60 seconds | 30 to 300 seconds |
+| Maximum lockout | 15 minutes | 1 to 60 minutes, at least the initial wait |
+
+A local password has one consecutive failure count across networks, including
+current-password checks for changes and recovery email enrollment. At the
+threshold, the first wait begins. Each further failure after the wait doubles
+it, up to the maximum. Rejections during a wait do not extend it. Successful
+authentication clears the count. The 100th failure disables that password
+until replacement, even for the emergency Operator. An attacker can still
+cause denial of access by retrying after each wait. Keep a recovery route
+available and limit untrusted traffic upstream. Entra authentication, refresh
+and existing session deadlines are independent of this policy.
+
+### Recover a disabled local password
+
+Use **Forgot password?** with a previously verified address. Requesting a
+link leaves protection in place. Redeem the proof and choose a new password.
+For a managed account without a verified address, another Operator can issue
+a temporary password in **Users & roles**. Renaming or unblocking an account
+does not release its disabled password.
+
+For an active database-backed initial Operator at 100 failures, a trusted
+host administrator can replace the password even without SMTP. Verify the
+installation and caller, restrict incoming traffic, and use a private terminal
+in the matching prebuilt Compose directory with the database running.
+
+```sh
+docker compose --profile host-admin run --rm --no-deps initial-password python -m tools.recover_operator
+```
+
+Enter a new unique password twice. The helper requires the installation's
+owner credentials and matching active binding. It revokes local sessions,
+pending setup material and recovery proofs, records a recovery event and
+does not issue a session or change roles. Sign in normally. The standard
+initial-password command alone only retrieves or renews pending setup material.
+For a manually deployed database-backed Operator, use the matching helper
+with the owner installation manifest mounted read-only at
+`/bootstrap/installation.json` and the database reachable as `db`.
+
+For a configuration-backed credential, stop all web workers, rotate the
+configured hash and session key as described above, and confirm the old
+configuration cannot restart. Only then have the database owner run the
+following in psql with the exact configured username. Never clear attempts
+to reuse a disabled password. Record the maintenance and restart with the
+new configuration.
+
+```sql
+\prompt 'Replaced local username: ' replaced_name
+UPDATE public.local_login_attempts SET failures=0, locked_until=NULL
+WHERE username=:'replaced_name' AND failures>=100;
+```
+
+Schema `0106_login_protection` seeds the policy and keeps existing attempt
+rows. Use a verified pre-upgrade backup for rollback. Online recovery requires
+the matching schema and retains lockouts. See the [backup guide](OPERATIONS.md).
+The [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)
+and [NIST rate limiting guidance](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#rate-limiting)
+inform the design. This control alone does not establish compliance.
 
 ### Session limits for local accounts
 
@@ -727,3 +794,18 @@ screening would have to preserve that network boundary, send only a single
 padded lookup after submit, use bounded timeouts and explicitly report an
 unavailable lookup rather than pretending it succeeded. Normal sign-in must
 never depend on a remote service.
+
+### Local authentication failure audit
+
+The installation's configured workspace records rejected, valid-format local
+sign-in requests (including rate-denied requests) for global Operators only.
+The actor is **Not signed in**: attempted usernames, passwords, tokens,
+addresses and IPs are not stored. Up to four individual rejection events and
+one **Additional sign-in failures** marker are recorded per database minute
+across all web workers. The marker is not an exact count. Concurrent attempts
+can be coalesced by the nonblocking audit lock; admission limits and the generic
+login response are unchanged. Malformed requests and password-change requests
+are not included. Failed Microsoft identity-provider authentication is covered
+by the IdP's own audit and is not reported as a verified Beacon event.
+
+See [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).

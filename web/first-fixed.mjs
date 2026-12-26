@@ -1,0 +1,20 @@
+import {firstFixed as ciscoFirstFixed} from './cisco-vendor-guidance.mjs';
+
+export function firstFixed(advisory,f){
+ const notConfirmed={reason:'Fix version not confirmed'};
+ if(!['fortinet','cisco'].includes(f.vendor)||f.vendor!==advisory.vendorKey)return null;
+ if(f.evaluation_stale!==false||f.workflow_state==='RECHECK_PENDING'||
+    !advisory.revision||advisory.key!==f.vendor_advisory_id||advisory.revision!==f.latest_revision_sha256)return notConfirmed;
+ if(f.match_state==='NOT_AFFECTED'){
+  // The matcher itself verified this firmware floor against the exact assessment.
+  return f.fixed_firmware_from?{version:f.fixed_firmware_from}:null;
+ }
+ if(['NO_COMPATIBLE_PATCH','NO_COMPATIBLE_VENDOR_FIX_LISTED'].includes(f.lifecycle_action))return null;
+ if(f.vendor==='cisco')return ciscoFirstFixed(advisory,f);
+ const e=f.fortinet_first_fixed;
+ if(f.match_state!=='AFFECTED'||!e||e.advisory!==advisory.key||e.revision!==advisory.revision||
+    e.source!=='csaf'||e.product!==f.product||e.installed!==f.version||
+    (e.model??null)!==(f.model??null)||(e.recorded_platform??null)!==(f.platform??null)||
+    (e.edition??null)!==(f.edition??null)||!e.version)return notConfirmed;
+ return {version:e.version,source:'Fortinet CSAF'};
+}

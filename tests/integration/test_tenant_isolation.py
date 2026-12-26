@@ -109,7 +109,8 @@ def tenant_context():
     principal_a, principal_b, viewer_a = uuid4(), uuid4(), uuid4()
     with owner.begin() as connection:
         connection.execute(text(
-            "TRUNCATE auth_sessions, local_login_rate_windows, evaluation_history, findings, assets, sites, "
+            "TRUNCATE auth_sessions, local_login_attempts, local_login_rate_windows, "
+            "evaluation_history, findings, assets, sites, "
             "principal_grants, tenants, "
             "kev_entries, kev_snapshots, epss_scores, epss_snapshots, "
             "advisory_descriptions, advisory_revisions, advisories CASCADE"
@@ -2288,7 +2289,9 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
         assert client.get("/auth/session").json() == {
             "authenticated": True, "auth_mode": "local", "username": "emergency",
             "customer_tenant_id": str(workspace), "can_manage_sso": True,
+            "can_manage_security": True,
         }
+        assert client.get("/api/settings/security").json()["failed_attempts"] == 5
         assert client.get("/api/settings/entra").json()["managed"] is True
         assert client.put("/api/settings/entra", headers=csrf(), json={}).status_code == 405
         assert client.get("/api/context").status_code == 200
@@ -2337,7 +2340,7 @@ def test_entra_emergency_operator_and_viewer_sessions(tenant_context, monkeypatc
             conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         for _ in range(5):
             assert login(secret="incorrect") == 401
-        assert login() == 204
+        assert login() == 401
 
 
 def test_production_data_api_rechecks_session_grant_and_csrf(tenant_context):
@@ -2532,7 +2535,7 @@ def test_local_proxy_origin_preserves_primary_login_and_csrf(tenant_context):
             assert not client.get("/auth/session").json()["authenticated"]
 
 
-def test_local_login_uses_grants_without_hard_account_lockout(tenant_context):
+def test_local_login_uses_grants_and_progressive_lockout(tenant_context):
     owner, app, tenant_a, tenant_b, principal_a, _others = tenant_context
     import_csaf(owner, CSAF_RAW, CSAF_URL)
     site = create_site(app, principal_a, tenant_a, "Synthetic Local Workflow Site")
@@ -2594,13 +2597,13 @@ def test_local_login_uses_grants_without_hard_account_lockout(tenant_context):
             assert client.post("/auth/local/login", json={**body, "password": "incorrect"},
                                headers={"Origin": origin}).status_code == 401
         assert client.post("/auth/local/login", json=body,
-                           headers={"Origin": origin}).status_code == 204
+                           headers={"Origin": origin}).status_code == 401
 
 
 def test_local_observer_is_separate_and_read_only(tenant_context):
     from dataclasses import replace
 
-    _, _, tenant_a, tenant_b, operator, (_, viewer) = tenant_context
+    owner, _, tenant_a, tenant_b, operator, (_, viewer) = tenant_context
     origin = "https://fortiwatch.example"
     operator_password = "synthetic-operator-password-123"
     observer_password = "synthetic-observer-password-456"
@@ -2624,6 +2627,10 @@ def test_local_observer_is_separate_and_read_only(tenant_context):
         assert audit.status_code == 200
         assert audit.json()["items"][0]["actor_label"] == "observer-test-operator"
     with TestClient(create_production_app(settings), base_url=origin) as client:
+        assert login(client, "dot-reader", observer_password).status_code == 401
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE local_login_attempts SET locked_until=now() "
+                              "WHERE username='dot-reader'"))
         assert login(client, "dot-reader", observer_password).status_code == 204
         assert client.get("/auth/session").json()["username"] == "dot-reader"
         assert client.get("/api/audit").status_code == 403
@@ -2682,7 +2689,7 @@ def test_second_local_operator_has_independent_session_writes_and_grants(tenant_
         for _ in range(5):
             assert client.post("/auth/local/login", json={**body, "password": "incorrect"},
                                headers=headers).status_code == 401
-        assert client.post("/auth/local/login", json=body, headers=headers).status_code == 204
+        assert client.post("/auth/local/login", json=body, headers=headers).status_code == 401
         assert client.post("/auth/local/login", json={
             "username": auth.username, "password": "disposable-original-operator-pass-01",
         }, headers=headers).status_code == 204
@@ -5694,6 +5701,9 @@ def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context)
         assert long_note.json()["detail"]["code"] == "ACCOUNT_COMMENT_INVALID"
         assert admin.put(profile, json={**body, "username": "x" * 20, "comment": "x" * 80},
                          headers=csrf(admin)).status_code == 204
+        with owner.connect() as conn:
+            assert conn.scalar(text("SELECT failures FROM local_login_attempts WHERE username=:name"),
+                               {"name": "x" * 20}) == 1
         assert admin.put(profile, json={"username": "synthetic-managed", "comment": None,
                          "expected_username": "x" * 20, "expected_comment": "x" * 80},
                          headers=csrf(admin)).status_code == 204
@@ -6066,6 +6076,11 @@ def test_overview_separates_verified_fixes_from_never_affected(tenant_context):
     assert rows[fixed]["fixed_firmware_from"] == "7.4.12"
     assert rows[excluded]["match_state"] == "NOT_AFFECTED"
     assert "fixed_firmware_from" not in rows[excluded]
+    assert "fortinet_first_fixed" not in rows[excluded]
+    assert "fixed_firmware_from" not in rows[closed]
+    assert rows[closed]["fortinet_first_fixed"]["version"] == "7.4.12"
+    assert rows[closed]["fortinet_first_fixed"]["revision"] == rows[closed]["latest_revision_sha256"]
+    assert rows[closed]["match_state"] == "AFFECTED"
     change_workflow(app, principal_a, tenant_a, closed, "fortinet", advisory, WorkflowChange(
         "NOT_APPLICABLE", "Synthetic configuration check", None, rows[closed]["latest_revision_sha256"],
         rows[closed]["latest_asset_fingerprint"],
@@ -6077,6 +6092,9 @@ def test_overview_separates_verified_fixes_from_never_affected(tenant_context):
         totals["not_affected_assets"],
     ) == (1, 1, 2)
     update_asset_version(app, principal_a, tenant_a, fixed, "7.4.13", "7.4.9")
+    stale_row = next(row for row in list_findings(app, principal_a, tenant_a) if row["asset_id"] == fixed)
+    assert stale_row["evaluation_stale"]
+    assert "fixed_firmware_from" not in stale_row and "fortinet_first_fixed" not in stale_row
     totals = finding_overview(app, principal_a, tenant_a, include_unresolved=True)["items"][0]
     assert (
         totals["verified_fixed_assets"],
@@ -6604,11 +6622,14 @@ def test_customer_advisory_response_scope_and_counts(tenant_context):
                                  "unassessed": 1, "completed": 2, "fixed": 1,
                                  "risk_accepted": 1, "not_affected": 1}
     assert "Synthetic & <Customer>" in summary
-    assert "Arbete kvar: 1" in summary and "Behöver kontrolleras: 1" in summary
-    assert "Ännu inte bedömda: 1" in summary
-    assert "Åtgärdat eller utrett: 2 (åtgärd verifierad: 1, accepterad risk: 1)" in summary
-    assert "bekräftar inte att enheterna är exponerade" in summary
-    assert "Accepterad risk innebär inte att sårbarheten är åtgärdad." in summary
+    assert "2 of 6 registered devices are running affected software." in summary
+    assert report["summaries"]["en"] == summary
+    assert "2 av 6 registrerade enheter kör en sårbar version." in report["summaries"]["sv"]
+    assert report["customer_uncertain_count"] == 2
+    assert sum(group["count"] for group in report["remediation_targets"]) == 2
+    assert "2 devices could not be assessed with certainty." in summary
+    assert "För 2 enheter saknas en säker bedömning." in report["summaries"]["sv"]
+    assert "accepterad risk" not in summary and "Kvar att åtgärda" not in summary
     for secret in (
         "device-not-affected.example", "device-outstanding.example", "device-fixed.example",
         "device-review.example", "device-unassessed.example", "device-accepted.example",
@@ -6620,7 +6641,8 @@ def test_customer_advisory_response_scope_and_counts(tenant_context):
     assert other.status_code == 200
     assert "Synthetic & <Customer>" not in other.text
     assert "private-other.example" not in other.text
-    assert "Ännu inte bedömda: 1" in other.json()["summary"]
+    assert "1 device could not be assessed with certainty" in other.json()["summary"]
+    assert "För 1 enhet saknas en säker bedömning" in other.json()["summaries"]["sv"]
     with owner.begin() as conn:
         conn.execute(
             update(Asset)
@@ -6629,7 +6651,8 @@ def test_customer_advisory_response_scope_and_counts(tenant_context):
         )
     empty = request(other_operator, other_tenant)
     assert empty.status_code == 200
-    assert "räcker inte för att bekräfta att ni är opåverkade" in empty.json()["summary"]
+    assert "Your exposure cannot be determined" in empty.json()["summary"]
+    assert "Det går därför inte att avgöra om ni är berörda" in empty.json()["summaries"]["sv"]
 
 
 def test_internal_advisory_report_320_devices_scope_and_states(tenant_context):
@@ -6698,6 +6721,8 @@ def test_internal_advisory_report_320_devices_scope_and_states(tenant_context):
                 "Not affected": 1, "Unassessed": 315}
     assert Counter(row["bucket"] for row in data["rows"]) == expected
     assert data["counts"]["fixed"] == data["counts"]["risk_accepted"] == 1
+    assert data["remediation_targets"] == [{"product": "FortiManager",
+        "installed_version": "7.4.9", "fix": "7.4.12", "count": 1}]
     assert "Not assessed: 315" in data["summary"]
     assert "private comment" not in response.text and "forbidden.example" not in response.text
     assert response.headers["cache-control"] == "no-store"
@@ -8000,3 +8025,112 @@ def test_managed_entra_csv_import_capabilities_and_writes(
         observer = complete_local_login(app, key, viewer.id, tenant)
         browser.cookies.set(COOKIE_NAME, observer.cookie)
         assert browser.get(cap).json() == {"single_customer": False, "directory": False}
+
+
+def test_advisory_report_fortinet_minimum_and_exact_installed_versions(tenant_context):
+    from fortiwatch.internal_advisory_report import internal_advisory_report
+
+    owner, app, tenant, _, operator, _ = tenant_context
+    import_csaf(owner, CSAF_RAW, CSAF_URL)
+    advisory = "FG-IR-26-247"
+    site = create_site(app, operator, tenant, "Synthetic lab")
+    for i, version in enumerate(("7.4.9", "7.4.9", "7.4.10")):
+        asset = create_asset(app, operator, tenant, AssetInput(
+            site, f"report-group-{i}.example", "fortinet", "fortimanager", version,
+        ))
+        evaluate_asset(app, operator, tenant, asset, "fortinet", advisory)
+    report = internal_advisory_report(app, operator, "fortinet", advisory)
+    assert report["remediation_targets"] == [
+        {"product": "FortiManager", "installed_version": "7.4.9", "count": 2, "fix": "7.4.12"},
+        {"product": "FortiManager", "installed_version": "7.4.10", "count": 1, "fix": "7.4.12"},
+    ]
+    assert report["counts"]["unresolved"] == 3
+    assert "FortiManager 7.4.9: 2" in report["summary"]
+    scoped = internal_advisory_report(app, operator, "fortinet", advisory, customer_id=tenant)
+    assert scoped["remediation_targets"] == report["remediation_targets"]
+    assert "FortiManager 7.4.10: 1" in scoped["summary"]
+    unknown_advisory = "FG-IR-26-9942"
+    source = json.loads(CSAF_RAW)
+    source["document"]["tracking"]["id"] = unknown_advisory
+    source["vulnerabilities"][2]["remediations"][0]["details"] = "Review vendor guidance"
+    import_csaf(owner, json.dumps(source).encode(),
+                CSAF_URL.replace(advisory.lower(), unknown_advisory.lower()))
+    for row in list_findings(app, operator, tenant, advisory_id=advisory):
+        evaluate_asset(app, operator, tenant, row["asset_id"], "fortinet", unknown_advisory)
+    unknown = internal_advisory_report(app, operator, "fortinet", unknown_advisory)
+    assert unknown["counts"]["unresolved"] == 3
+    assert {group["fix"] for group in unknown["remediation_targets"]} == {"Not confirmed"}
+
+
+def test_security_settings_and_shared_password_backoff(tenant_context):
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, _, workspace, _, principal, (_, viewer) = tenant_context
+    origin = "https://fortiwatch.example"
+    password = "synthetic-operator-password-123"
+    with owner.begin() as conn:
+        conn.execute(text("INSERT INTO msp_grants(principal_id, role) VALUES (:id,'admin')"),
+                     {"id": principal.id})
+    settings = ProductionApiSettings(
+        "production", os.environ["FORTIWATCH_APP_DATABASE_URL"],
+        LocalAuthSettings(origin, "synthetic-login-throttle-key-32-characters", "operator",
+                          hash_password(password), principal.id, workspace,
+                          observer=LocalObserver("reader", hash_password(password), viewer.id)), True,
+    )
+    path = "/api/settings/security"
+
+    def login(client, secret, name="operator"):
+        return client.post("/auth/local/login", json={"username": name, "password": secret},
+                           headers={"Origin": origin})
+
+    def state():
+        with owner.connect() as conn:
+            return conn.execute(text("""
+                SELECT failures, locked_until FROM local_login_attempts WHERE username='operator'
+            """)).one()
+
+    try:
+        with (
+            TestClient(create_production_app(settings), base_url=origin, client=("192.0.2.1", 1)) as a,
+            TestClient(create_production_app(settings), base_url=origin, client=("198.51.100.2", 1)) as b,
+        ):
+            assert login(a, password).status_code == 204
+            assert login(b, password, "reader").status_code == 204
+            assert b.get(path).status_code == 403
+            assert a.get(path).json() == dict(failed_attempts=5, initial_seconds=60, maximum_minutes=15)
+            policy = dict(failed_attempts=3, initial_seconds=45, maximum_minutes=1)
+            assert a.put(path, json=policy).status_code == 403
+            for client in (b, a):
+                headers = {"Origin": origin, "X-CSRF-Token": client.cookies["__Host-fortiwatch-csrf"]}
+                if client is b:
+                    assert client.put(path, json=policy, headers=headers).status_code == 403
+            assert a.put(path, json=policy | {"failed_attempts": 1}, headers=headers).status_code == 422
+            assert a.put(path, json=policy, headers=headers).json() == policy
+            assert login(a, "wrong", "unknown").status_code == 401
+            assert login(a, "wrong").status_code == 401
+            assert login(b, "wrong").status_code == 401
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda client: login(client, "wrong"), [a, b]))
+            assert all(response.status_code == 401 for response in results)
+            locked = state()
+            assert locked.failures == 3 and locked.locked_until
+            assert login(b, password).json() == {"error": {"code": "LOGIN_FAILED"}}
+            assert state() == locked
+            with owner.begin() as conn:
+                assert conn.scalar(text("SELECT count(*) FROM local_login_attempts")) == 2
+                assert conn.scalar(text("SELECT count(*) FROM audit_events "
+                                        "WHERE action='LOGIN_POLICY_CHANGED'")) == 1
+                conn.execute(text("UPDATE local_login_attempts SET locked_until=now()"))
+            assert login(a, "wrong").status_code == 401
+            assert state().failures == 4
+            with owner.begin() as conn:
+                assert conn.scalar(text("SELECT locked_until BETWEEN now()+interval '55 seconds' "
+                                        "AND now()+interval '61 seconds' FROM local_login_attempts "
+                                        "WHERE username='operator'"))
+                conn.execute(text("UPDATE local_login_attempts SET locked_until=now()"))
+            assert login(b, password).status_code == 204
+            assert state() == (0, None)
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE local_login_policy SET failed_attempts=5, "
+                              "initial_seconds=60, maximum_minutes=15"))

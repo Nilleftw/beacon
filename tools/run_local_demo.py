@@ -192,6 +192,7 @@ def _grant_app_role(owner_url: str, app_password: str, *, carbon: bool = False) 
             "SELECT, INSERT, DELETE ON team_registry",
             "UPDATE (name) ON team_registry",
             "SELECT, INSERT, UPDATE, DELETE ON user_team_memberships",
+            "SELECT, UPDATE ON local_login_policy",
             "SELECT, INSERT, UPDATE ON findings, notification_outbox, evaluation_jobs",
             "SELECT, INSERT, UPDATE, DELETE ON auth_sessions",
             "SELECT, INSERT, UPDATE ON local_login_attempts, local_login_rate_windows",

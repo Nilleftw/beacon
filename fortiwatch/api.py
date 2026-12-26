@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
@@ -636,8 +636,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         principal, tenant = request_scope(request, write=True)
         try:
             body = await request.json()
-            if (not isinstance(body, dict) or set(body) != {"enabled", "critical", "kev", "recipient"}
-                or any(type(body[key]) is not bool for key in ("enabled", "critical", "kev"))):
+            if (not isinstance(body, dict) or set(body) not in (
+                    {"enabled", "critical", "kev", "recipient"},
+                    {"enabled", "critical", "high", "kev", "recipient"},
+                ) or any(type(body[key]) is not bool for key in ("enabled", "critical", "kev"))
+                    or ("high" in body and type(body["high"]) is not bool)):
                 raise ValueError
             recipient = UUID(body["recipient"]) if body["recipient"] else None
             with engine.begin() as conn:
@@ -646,16 +649,28 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 if directory_role(conn, principal, lock=True) != "admin":
                     raise PermissionError("Operator required")
                 configure_alerts(conn, tenant, recipient, enabled=body["enabled"],
-                                 critical=body["critical"], kev=body["kev"])
+                                 critical=body["critical"], high=body.get("high"), kev=body["kev"])
                 from fortiwatch.audit import record_audit
                 record_audit(conn, tenant, principal.id, "NOTIFICATION_SETTINGS_CHANGED", tenant)
                 return alert_settings(conn, tenant)
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(422, detail={"code": "INVALID_NOTIFICATION_SETTINGS"}) from None
 
+    from fortiwatch.report_mail import install_routes as install_report_mail_routes
+
+    install_report_mail_routes(
+        app, engine, request_scope,
+        lambda request: (_digest(settings.oidc.session_key, request.cookies.get(COOKIE_NAME, ""))
+                         if isinstance(settings, ProductionApiSettings) else None),
+    )
+
     from fortiwatch.external_contacts import install_routes as install_contact_routes
 
     install_contact_routes(app, engine, request_scope)
+
+    from fortiwatch.global_advisory_recipients import install_routes as install_global_recipient_routes
+
+    install_global_recipient_routes(app, engine, request_scope)
 
     from fortiwatch.personal_advisories import install_routes as install_personal_advisory_routes
 
@@ -667,6 +682,43 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     from fortiwatch.backup_api import install_backup_routes
 
     install_backup_routes(app, engine, request_scope)
+
+    @app.get("/api/settings/security")
+    def security_policy(request: Request) -> dict[str, int]:
+        from fortiwatch.login_protection import policy
+
+        principal, tenant = request_scope(request)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            return policy(conn)
+
+    @app.put("/api/settings/security")
+    async def save_security_policy(request: Request) -> dict[str, int]:
+        from fortiwatch.audit import record_audit
+        from fortiwatch.directory_admin import directory_role
+        from fortiwatch.login_protection import policy, valid_policy
+
+        principal, tenant = request_scope(request, write=True)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        try:
+            values = await request.json()
+            if not valid_policy(values):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, detail={"code": "INVALID_LOGIN_POLICY"}) from None
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant, write=True)
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            conn.execute(text("""
+                UPDATE public.local_login_policy SET failed_attempts=:failed_attempts,
+                    initial_seconds=:initial_seconds, maximum_minutes=:maximum_minutes WHERE singleton
+            """), values)
+            record_audit(conn, tenant, principal.id, "LOGIN_POLICY_CHANGED", tenant)
+            return policy(conn)
 
     @app.get("/api/settings/maintenance")
     def maintenance(request: Request) -> dict[str, object]:
@@ -730,7 +782,52 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     from fortiwatch.smtp_settings import install_routes as install_smtp_settings_routes
 
-    install_smtp_settings_routes(app, engine, can_manage_checker, require_source_sync_operator)
+    def smtp_audit_writer(request: Request) -> Callable[[str, UUID], None]:
+        from fortiwatch.audit import SMTP_AUDIT_ACTIONS, record_audit
+        from fortiwatch.directory_admin import directory_role
+
+        principal, _ = request_scope(request, write=True)
+        if isinstance(settings, ApiSettings):
+            tenant = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            tenant = settings.oidc.customer_tenant_id
+        else:
+            tenant = settings.oidc.default_workspace_id
+            if tenant is None:
+                # Legacy OIDC may have no configured default. Use the actual
+                # session workspace, never the request's selected customer.
+                scope = session_scope(engine, settings.oidc.session_key, request.cookies.get(COOKIE_NAME, ""))
+                if scope is None:
+                    raise PermissionError("authenticated session required")
+                tenant = scope[1]
+        installation_tenant = tenant
+        requested: UUID | None = None
+
+        def write(action: str, operation: UUID) -> None:
+            nonlocal requested
+            if action not in SMTP_AUDIT_ACTIONS:
+                raise ValueError("invalid SMTP audit action")
+            with engine.begin() as conn:
+                if action == "SMTP_SETTINGS_CHANGE_REQUESTED":
+                    if requested is not None or directory_role(conn, principal, lock=True) != "admin":
+                        raise PermissionError("Operator required")
+                    authorize(conn, principal, installation_tenant, write=True)
+                else:
+                    if requested != operation:
+                        raise ValueError("missing SMTP audit request")
+                    # The action was authorized and durably recorded already.
+                    # Record its outcome even if the actor's role was revoked
+                    # while the file replacement was in progress.
+                    conn.execute(text("SELECT set_config('fortiwatch.tenant_id', :tenant, true)"),
+                                 {"tenant": str(installation_tenant)})
+                record_audit(conn, installation_tenant, principal.id, action, operation)
+            if action == "SMTP_SETTINGS_CHANGE_REQUESTED":
+                requested = operation
+
+        return write
+
+    install_smtp_settings_routes(app, engine, can_manage_checker,
+                                 require_source_sync_operator, smtp_audit_writer)
 
     @app.get("/api/product-releases")
     def product_release_catalog(request: Request) -> dict[str, object]:
@@ -2013,7 +2110,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             directory = entra.read().pinned_tenant_id
         except EntraSettingsError:
             directory = None
-        principals = {cast(UUID, item["actor_id"]) for item in items}
+        from fortiwatch.audit import FAILED_LOGIN_ACTIONS
+
+        principals = {cast(UUID, item["actor_id"]) for item in items
+                      if item.get("action") not in FAILED_LOGIN_ACTIONS}
         if include_account_targets:
             principals.update(cast(UUID, item["object_id"]) for item in items
                               if str(item["action"]).startswith("ACCOUNT_")
@@ -2023,6 +2123,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         profiles = verified_profile_labels(connection, directory, unknown) if directory is not None else {}
         for item in items:
             identity = cast(UUID, item["actor_id"])
+            if item.get("action") in FAILED_LOGIN_ACTIONS:
+                item["actor_label"] = "Not signed in"
+                continue
             item["actor_label"] = ("External contact" if item.get("action") in {
                 "NOTIFICATION_CONTACT_VERIFIED", "NOTIFICATION_CONTACT_UNSUBSCRIBED"
             } else local_labels.get(identity) or profiles.get(identity))

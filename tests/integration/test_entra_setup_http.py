@@ -320,6 +320,7 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, 
         nonlocal current_nonce
         query = parse_qs(urlsplit(url).query)
         assert query["redirect_uri"] == [ORIGIN + "/auth/callback"]
+        assert query["prompt"] == ["select_account"]
         current_nonce = query["nonce"][0]
         return browser.get("/auth/callback", params={"state": query["state"][0], "code": "synthetic-code"},
                            follow_redirects=False)

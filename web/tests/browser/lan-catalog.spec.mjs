@@ -36,9 +36,9 @@ for(const width of [1512,390,320])test('LAN catalog exact installed filtering an
  });
  await page.goto('/#/assets/firmware/Fortinet/FortiSwitchOS/7.4');
  const table=page.getByRole('table',{name:'Firmware releases',exact:true});
- await expect(table.getByRole('link',{name:'Release notes for FortiSwitchOS 7.4.99 · build 0007',exact:true})).toHaveAttribute('href',source);
- const count=table.getByRole('row').filter({has:page.getByRole('link',{name:'Release notes for FortiSwitchOS 7.4.99 · build 0007',exact:true})})
-  .getByRole('link',{name:'1 installed device using FortiSwitchOS 7.4.99 · build 0007',exact:true});
+ await expect(table.getByRole('link',{name:'Release notes for FortiSwitchOS 7.4.99 build 0007',exact:true})).toHaveAttribute('href',source);
+ const count=table.getByRole('row').filter({has:page.getByRole('link',{name:'Release notes for FortiSwitchOS 7.4.99 build 0007',exact:true})})
+  .getByRole('link',{name:'1 installed device using FortiSwitchOS 7.4.99 build 0007',exact:true});
  await expect(count).toBeVisible();
  await expect(table.getByText('Inventory only',{exact:true})).toHaveCount(2);
  await expect(page.getByRole('region',{name:'Branch lifecycle'})).toContainText('2029-01-01');

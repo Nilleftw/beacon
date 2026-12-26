@@ -1,5 +1,6 @@
 import {notes} from './fortios-fixture.mjs';
 import {expect,test} from '@playwright/test';
+import {formatAdvisoryEmail,formatCustomerEmail} from '../../advisory-email.mjs';
 
 test.use({timezoneId:'UTC'});
 
@@ -44,7 +45,9 @@ const reportFixture={vendor:'fortinet',title:'Synthetic internal snapshot: '+cas
 };
 const customerFixture=Object.fromEntries(Object.entries(reportFixture).filter(([key])=>key!=='rows'));
 const customerReportFixture={...customerFixture,customer,title:'Synthetic customer advisory update',
- summary:'Synthetic customer advisory update\nArbete kvar: 1\nÄnnu inte bedömda: 1'};
+ summary:'Synthetic customer advisory update\n2 of 6 registered devices are running affected software.',
+ summaries:{en:'Synthetic customer advisory update\n2 of 6 registered devices are running affected software.',
+ sv:'Synthetic customer advisory update\n2 av 6 registrerade enheter kör en sårbar version.'}};
 const revision={
  cves:[cve],
  fortinet_affected_ranges:{entries:{0:{'FortiOS 7.4':['7.4.0 through 7.4.3']}}},
@@ -52,9 +55,24 @@ const revision={
   product_ids:['FortiOS'],details:'FortiOS 7.4: Upgrade to 7.4.4 or above'}]},
 };
 
-async function fixture(page,baseURL,{canRecord=true,onWrite,longStatuses=false,withRowEvidence=false}={}){
+async function fixture(page,baseURL,{canRecord=true,onWrite,longStatuses=false,withRowEvidence=false,designSample=false}={}){
  const rows=findings.map(row=>({...row,latest_revision_sha256:"1".repeat(64),latest_asset_fingerprint:"2".repeat(64)}));
  if(withRowEvidence)rows[0].matched_firmware_scopes=["FortiOS 7.4: 7.4.0 through 7.4.3"];
+ if(designSample){
+  const lifecycle={state:'end_of_support',end_of_support:'2026-10-01',support_source:'https://docs.fortinet.com/synthetic-lifecycle',
+   vendor_final_release:'v7.4.3-build2573 (Mature)',vendor_final_release_source:'https://docs.fortinet.com/synthetic-release'};
+  Object.assign(rows[0],{model:'FG-60F',model_display:'FortiGate 60F next-generation branch edge appliance',version:'v7.4.9-build2800',
+   matched_firmware_scopes:['FortiOS 7.4: 7.4.0 through 7.4.9','FortiOS 7.4: 7.4.9 build 2800 confirmed in the vendor scope'],
+   model_lifecycle:lifecycle,evaluated_at:'2026-12-01T10:00:27Z',verification_action:'CHECK_SSL_VPN_HISTORY',
+   evaluation_stale:false,
+   fortinet_first_fixed:{version:'7.4.13',source:'csaf',advisory:withVersions,revision:'1'.repeat(64),
+    product:'fortios',installed:'v7.4.9-build2800',model:'FG-60F',recorded_platform:null,edition:null}});
+  Object.assign(rows[1],{evaluation_stale:true,recheck_reason:'ASSET',workflow_state:'RECHECK_PENDING',
+   evaluated_at:'2026-12-01T10:00:27Z'});
+  Object.assign(rows[2],{version:'7.4.13',fixed_firmware_from:'7.4.13',match_state:'NOT_AFFECTED',
+   workflow_state:'NEW',evaluation_stale:false,evaluated_at:'2026-12-01T10:00:27Z'});
+  rows.length=3;
+ }
  if(longStatuses){rows[0].workflow_state="NOT_APPLICABLE";rows[3].workflow_state="AWAITING_VERIFICATION";}
  const workflow="/api/findings/asset-0/fortinet/"+withVersions+"/workflow";
  const events=[{id:"event-0",state:"INVESTIGATING",reason:historyReason,actor_label:"Synthetic technician",created_at:"2026-12-01T10:00:27Z"}];
@@ -103,8 +121,13 @@ async function fixture(page,baseURL,{canRecord=true,onWrite,longStatuses=false,w
     return items(id===withVersions?rows.filter(row=>row.tenant_id===url.searchParams.get('workspace_id')):[]);
    }
    default:
-    if(url.pathname.startsWith('/api/advisories/fortinet/'))
-     return route.fulfill({json:url.pathname.includes(withVersions)?revision:{source_format:'CVRF'}});
+    if(url.pathname.startsWith('/api/advisories/fortinet/')){
+     const sample=designSample?{...revision,
+      fortinet_affected_ranges:{entries:{0:{'FortiOS 7.4':['7.4.0 through 7.4.12']}}},
+      fortinet_remediations:{items:[{vulnerability_index:0,cve,
+       product_ids:['FortiOS'],details:'FortiOS 7.4: Upgrade to 7.4.13 or above'}]}}:revision;
+     return route.fulfill({json:url.pathname.includes(withVersions)?sample:{source_format:'CVRF'}});
+    }
     return /^\/(?:api|auth)\//.test(url.pathname)?items([]):route.continue();
   }
  });
@@ -143,6 +166,13 @@ for(const width of [1512,1065,390]){
     await expect(devices).toHaveCount(0);
     await expect(guidance).toHaveCount(0);
     await expect(details).toBeVisible();
+    const exposure=overview.getByRole('button',{name:'Exposure checks',exact:true});
+    await expect(exposure).toHaveAttribute('aria-expanded','false');
+    if(width===390)await exposure.click();else await exposure.press('Enter');
+    await expect(exposure).toHaveAttribute('aria-expanded','true');
+    await expect(overview.getByText('Firmware matching does not verify device exposure.',{exact:true})).toBeVisible();
+    if(width===390)await exposure.click();else await exposure.press('Space');
+    await expect(exposure).toHaveAttribute('aria-expanded','false');
     const back=page.getByRole('link',{name:'Back to Advisories',exact:true});
     await expect(back.locator('svg[aria-hidden="true"]')).toBeVisible();
     const title=overview.getByRole('heading',{level:1});
@@ -157,8 +187,8 @@ for(const width of [1512,1065,390]){
     await expect(content).toBeVisible();
     await expect(dialog.getByText('CISA KEV status: '+(id===withVersions?'Listed':'Not listed'),{exact:true})).toBeVisible();
     const url='https://fortiguard.fortinet.com/psirt/'+id;
-    const source=overview.getByLabel('Vulnerability summary',{exact:true}).getByRole('link',{name:'Vendor advisory',exact:true});
     const identifiers=dialog.getByLabel('Advisory identifiers',{exact:true});
+    const source=identifiers.getByRole('link',{name:id,exact:true});
     await expect(identifiers.getByText(id,{exact:true})).toBeVisible();
     await expect(identifiers.getByText(id===withVersions?[cve,...additionalCves].join(', '):cve,{exact:true})).toBeVisible();
     await expect(source).toHaveAttribute('href',url);
@@ -281,7 +311,7 @@ for(const width of [1512,1065,390]){
      await expect(firmwareDialog.getByText('Product',{exact:true})).toBeVisible();
      await expect(firmwareDialog.getByText('FortiOS',{exact:true})).toBeVisible();
      await firmwareDialog.getByRole('button',{name:'Cancel',exact:true}).click();
-     await expect(vendorLinks).toHaveCount(1);
+     await expect(vendorLinks).toHaveCount(0);
      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
      if(width===390){
       await devices.getByText('Assessment evidence',{exact:true}).scrollIntoViewIfNeeded();
@@ -317,9 +347,9 @@ test('Cisco details keep one primary vendor source link',async({page,baseURL})=>
   await page.goto('/#/advisories/'+encodeURIComponent('cisco:'+cisco));
   const overview=page.getByRole('region',{name:'Advisory overview',exact:true});
   const url='https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/'+cisco;
-  await expect(overview.getByLabel('Vulnerability summary',{exact:true}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute('href',url);
+  await expect(overview.getByLabel('Vulnerability summary',{exact:true}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveCount(0);
   const links=page.getByRole('main').locator('a[href="'+url+'"]');
-  await expect(links).toHaveCount(1);
+  await expect(links).toHaveCount(0);
   gates.get(cisco).release();
   await expect(page.getByRole('table',{name:'Devices and customers',exact:true})).toBeVisible();
   await overview.getByRole('button',{name:'Details',exact:true}).click();
@@ -335,7 +365,8 @@ test('details use a descriptive source label when the advisory ID is missing',as
  try{
   await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'));
   const overview=page.getByRole('region',{name:'Advisory overview',exact:true});
-  await expect(overview.getByLabel('Vulnerability summary',{exact:true}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute('href',sourceOnly);
+  await overview.getByRole('button',{name:'Details',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Vendor advisory details'}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute('href',sourceOnly);
   await expect(overview.locator('.advisory-intro-cves')).toHaveCount(0);
  }finally{for(const gate of gates.values())gate.release();}
 });
@@ -517,7 +548,7 @@ test('expanded device keeps a stable evidence layout when columns are hidden',as
  await table.getByRole('button',{name:'Details for '+host,exact:true}).click();
  const details=table.locator('.advisory-finding-grid');
  const order=async()=>details.getByRole('heading',{level:4}).allTextContents();
- await expect.poll(order).toEqual(['Next step','Assessment evidence','Firmware and support']);
+ await expect.poll(order).toEqual(['Assessment evidence','Next step','Firmware and support']);
  await expect(details.getByText('FortiOS 7.4: 7.4.0 through 7.4.3')).toBeVisible();
  const bounds=()=>details.evaluate(grid=>[...grid.children].map(node=>Math.round(node.getBoundingClientRect().left-grid.getBoundingClientRect().left)));
  const initial=await bounds();
@@ -528,7 +559,7 @@ test('expanded device keeps a stable evidence layout when columns are hidden',as
  const basis=table.getByRole('region',{name:'Assessment basis'});
  await expect(basis.locator('dt')).toHaveText(['Vendor','Product','Model','Installed firmware']);
  await expect(basis.locator('dd')).toHaveText(['Fortinet','FortiOS','FG-60F','Not recorded']);
- await expect.poll(order).toEqual(['Next step','Assessment evidence','Firmware and support']);
+ await expect.poll(order).toEqual(['Assessment evidence','Next step','Firmware and support']);
  await expect.poll(bounds).toEqual(initial);
 });
 
@@ -746,16 +777,30 @@ for(const width of [1512,390,320])test('advisory reporting opens each existing d
  await menu.getByRole('menuitem',{name:'Customer information',exact:true}).click();
  const infoDialog=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Customer information',exact:true})});
  await expect(infoDialog.getByRole('searchbox',{name:'Search customers'})).toBeFocused();
+ await expect(infoDialog.getByLabel('Report language')).toHaveValue('en');
  await infoDialog.locator('label').filter({hasText:customer}).click();
  await expect(infoDialog.getByRole('radio',{name:customer,exact:true})).toBeChecked();
  await infoDialog.getByRole('button',{name:'Show information',exact:true}).click();
  const customerPreview=infoDialog.getByRole('region',{name:'Formatted email preview'});
  await expect(customerPreview).toContainText('Synthetic customer advisory update');
  await expect(customerPreview).not.toContainText(host);
+ await expect(customerPreview).toContainText('2 of 6 registered devices are running affected software.');
+ await infoDialog.screenshot({path:info.outputPath('customer-english.png'),animations:'disabled'});
+ await infoDialog.getByLabel('Report language').selectOption('sv');
+ await expect(customerPreview).toContainText('2 av 6 registrerade enheter kör en sårbar version.');
+ await infoDialog.getByRole('tab',{name:'Plain text',exact:true}).click();
+ await expect(infoDialog.getByRole('textbox',{name:'Customer information'})).toHaveValue(/2 av 6 registrerade enheter/);
+ await infoDialog.getByRole('tab',{name:'Formatted',exact:true}).click();
  if(width===1512){
   await infoDialog.getByRole('button',{name:'Copy information',exact:true}).click();
   await expect(infoDialog.getByText(/Customer information copied/i)).toBeVisible();
-  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Synthetic customer advisory update');
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('2 av 6 registrerade enheter');
+  expect(await page.evaluate(async()=>{for(const item of await navigator.clipboard.read())if(item.types.includes('text/html'))return await (await item.getType('text/html')).text();return '';})).toContain('lang="sv"');
+  await infoDialog.getByLabel('Report language').selectOption('en');
+  await infoDialog.getByRole('button',{name:'Copy information',exact:true}).click();
+  await expect(infoDialog.getByText(/Customer information copied/i)).toBeVisible();
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('2 of 6 registered devices');
+  await infoDialog.getByLabel('Report language').selectOption('sv');
  }
  await infoDialog.screenshot({path:info.outputPath('customer.png'),animations:'disabled'});
  await infoDialog.getByRole('button',{name:'Close',exact:true}).last().click();
@@ -959,11 +1004,170 @@ for(const width of [1440,390])test('advisory identifiers deduplicate only a matc
    await dialog.screenshot({path:testInfo.outputPath('identifiers-microsoft.png')});
   }else{
    await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toBeVisible();
-   await expect(dialog.getByText(entry.advisory_id,{exact:true})).toBeVisible();
+   if(entry.vendor==='fortinet')await expect(dialog.getByRole('link',{name:entry.advisory_id,exact:true})).toHaveAttribute('href','https://fortiguard.fortinet.com/psirt/'+entry.advisory_id);
+   else await expect(dialog.getByText(entry.advisory_id,{exact:true})).toBeVisible();
    await expect(dialog.getByText(entry.cves.length===1?'CVE ID':'CVE IDs',{exact:true})).toBeVisible();
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await page.keyboard.press('Escape');
   await expect(launcher).toBeFocused();
  }
+});
+
+for(const width of [1512,390,320])test('one-time report and notification email preview is explicit at '+width+'px',async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
+ const gates=await fixture(page,baseURL);for(const gate of gates.values())gate.release();
+ const requests=[],sent=[],statuses=new Map();
+ await page.route('**/api/report-mail/**',async route=>{
+  const request=route.request(),url=new URL(request.url()),path=url.pathname;
+  if(path.endsWith('/recipients'))return route.fulfill({json:{smtp_ready:true,items:[
+   {kind:'contact',id:'contact-1',name:'Synthetic customer contact',email_masked:'c***@example.test'},
+   {kind:'account',id:'account-1',name:'Synthetic account',email_masked:'a***@example.test'}]}});
+  if(path.endsWith('/preview')){
+   const data=request.postDataJSON();requests.push(data);
+   const report=data.kind==='internal'?formatAdvisoryEmail(reportFixture):formatCustomerEmail(customerReportFixture,data.locale);
+   const html=report.html; // The API returns the identical wordmark as inline PNG for preview.
+   const payload={subject:'Beacon: Synthetic advisory',html,plain:report.plain,expires_at:'2026-12-25T13:00:00Z'};
+   if(data.kind==='notification')return route.fulfill({json:{...payload,batch_id:'batch-1',items:[{id:'one',status:'PREVIEW',recipient:'manual@example.test'},{id:'two',status:'PREVIEW',recipient:'contact@example.test'}]}});
+   return route.fulfill({json:{...payload,id:'single',status:'PREVIEW',recipient:'manual@example.test'}});
+  }
+  if(path.endsWith('/batch-send')){
+   sent.push(request.postDataJSON());statuses.set('one','ACCEPTED');statuses.set('two','UNCERTAIN');
+   return route.fulfill({json:{items:[{id:'one',status:'PENDING'},{id:'two',status:'PENDING'}]}});
+  }
+  if(path.endsWith('/send')){sent.push(path);statuses.set('single','ACCEPTED');return route.fulfill({json:{id:'single',status:'PENDING'}});}
+  const id=path.split('/').at(-1);return route.fulfill({json:{id,status:statuses.get(id)??'PREVIEW'}});
+ });
+ await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+ const launch=()=>page.getByRole('button',{name:'Reports & export',exact:true});
+ const open=async(name)=>{if(width===1512)await launch().press('Enter');else await launch().click();await page.getByRole('menuitem',{name,exact:true}).click();return page.getByRole('dialog');};
+ const internal=await open('Create internal report');
+ await internal.getByRole('button',{name:'Send by email'}).click();
+ await internal.getByLabel('Email address').fill('manual@example.test');
+ await internal.getByRole('button',{name:'Preview email'}).click();
+ await expect(internal.getByText('manual@example.test',{exact:false})).toBeVisible();
+ await expect(internal.getByRole('region',{name:'Formatted email preview'})).toContainText('Synthetic internal snapshot');
+ expect(sent).toHaveLength(0);
+ await internal.getByRole('button',{name:'Send email',exact:true}).click();
+ await expect(internal.getByText('Email accepted by the mail server.')).toBeVisible();
+ await internal.getByRole('button',{name:'Done'}).click();
+ await expect(internal).toHaveCount(0);await expect(launch()).toBeFocused();
+ const customerDialog=await open('Customer information');
+ await customerDialog.getByText(customer,{exact:true}).click();
+ await customerDialog.getByLabel('Report language').selectOption('sv');
+ await customerDialog.getByRole('button',{name:'Show information'}).click();
+ await customerDialog.getByRole('button',{name:'Send by email'}).click();
+ await customerDialog.getByLabel('Recipient',{exact:true}).selectOption('contact:contact-1');
+ await customerDialog.getByRole('button',{name:'Preview email'}).click();
+ await expect(customerDialog.getByRole('region',{name:'Formatted email preview'})).toContainText('2 av 6 registrerade enheter');
+ expect(requests[1].recipient).toEqual({contact_id:'contact-1'});expect(requests[1].locale).toBe('sv');
+ await customerDialog.getByRole('button',{name:'Send email',exact:true}).click();
+ await expect(customerDialog.getByText('Email accepted by the mail server.')).toBeVisible();
+ await customerDialog.getByRole('button',{name:'Done'}).click();
+ await expect(customerDialog).toHaveCount(0);await expect(launch()).toBeFocused();
+ const notification=await open('Send notification');
+ await notification.getByLabel('Customer scope').selectOption('a');
+ await notification.getByLabel('Email language').selectOption('sv');
+ await notification.getByRole('button',{name:'Choose recipients'}).click();
+ await notification.getByLabel('Email address').fill('manual@example.test');
+ await notification.getByRole('button',{name:'Add recipient'}).click();
+ await notification.getByLabel('Email address').fill('MANUAL@example.test');
+ await expect(notification.getByRole('button',{name:'Add recipient'})).toBeDisabled();
+ await notification.getByLabel('Recipient',{exact:true}).selectOption('contact:contact-1');
+ await notification.getByRole('button',{name:'Add recipient'}).click();
+ await expect(notification.getByText('2 of 10 recipients')).toBeVisible();
+ await notification.getByRole('button',{name:'Preview email'}).click();
+ await expect(notification.getByText('manual@example.test',{exact:true})).toBeVisible();
+ await expect(notification.getByText('contact@example.test',{exact:true})).toBeVisible();
+ expect(sent).toHaveLength(2);
+ expect(requests[2]).toMatchObject({kind:'notification',locale:'sv',customer_id:'a',recipients:[{address:'manual@example.test'},{contact_id:'contact-1'}]});
+ await page.screenshot({path:info.outputPath('batch-preview.png'),animations:'disabled'});
+ await notification.getByRole('button',{name:'Send email',exact:true}).click();
+ await expect(notification.getByText(/manual@example.test — Email accepted/)).toBeVisible();
+ await expect(notification.getByText(/contact@example.test — Delivery could not be confirmed/)).toBeVisible();
+ expect(sent).toEqual(['/api/report-mail/single/send','/api/report-mail/single/send',{batch_id:'batch-1'}]);
+ await page.screenshot({path:info.outputPath('batch-status.png'),animations:'disabled'});
+ await notification.getByRole('button',{name:'Done'}).click();
+ await expect(notification).toHaveCount(0);
+});
+
+for(const width of [1512,390,320])test('compact finding design preview at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:width===1512?1000:844});
+ const gates=await fixture(page,baseURL,{designSample:true});
+ gates.get(withVersions).release();
+ await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ const table=page.getByRole('table',{name:'Devices and customers',exact:true});
+ const first=table.getByRole('button',{name:'Details for '+host,exact:true});
+ if(width===1512)await first.press('Enter');else await first.click();
+ const active=table.locator('.advisory-row-details').first();
+ await expect(active.getByRole('heading',{name:'Next step'})).toBeVisible();
+ await expect(active.getByRole('region',{name:'Next step'})).toContainText('7.4.13');
+ await expect(active.getByText('Fortinet CSAF',{exact:true})).toBeVisible();
+ await expect(active.getByText('v7.4.9-build2800',{exact:true})).toBeVisible();
+ const hostRow=first.locator('xpath=ancestor::tr');
+ if(width===1512){
+  await expect(hostRow.locator('[data-table-column="firmware"]')).toHaveText('7.4.9');
+  await expect(hostRow.locator('[data-table-column="firstFixed"]')).toHaveText('7.4.13');
+  const fixedRow=table.getByRole('button',{name:'Details for synthetic-device-002.example.test',exact:true}).locator('xpath=ancestor::tr');
+  await expect(fixedRow.locator('[data-table-column="firstFixed"]')).toHaveText('7.4.13');
+  const pendingRow=table.getByRole('button',{name:'Details for synthetic-device-001.example.test',exact:true}).locator('xpath=ancestor::tr');
+  await expect(pendingRow.locator('[data-table-column="firstFixed"]')).toHaveText('Not confirmed');
+ }
+ else await expect(hostRow.getByText('7.4.9',{exact:true})).toBeVisible();
+ await expect(active.getByText('FortiOS 7.4: 7.4.9 build 2800 confirmed in the vendor scope',{exact:false})).toBeVisible();
+ await expect(table.getByText('FortiGate 60F next-generation branch edge appliance',{exact:true}).first()).toBeVisible();
+ const technical=active.getByRole('button',{name:'Technical details'});
+ await expect(technical).toHaveAttribute('aria-expanded','false');
+ await expect(active.getByText('1'.repeat(64),{exact:true})).toBeHidden();
+ await page.evaluate(()=>document.fonts.ready);
+ if(width===1512){
+  const a=active.getByRole('region',{name:'Assessment evidence'}),b=active.getByRole('region',{name:'Next step'});
+  expect(Math.abs((await a.boundingBox()).y-(await b.boundingBox()).y)).toBeLessThan(2);
+  await table.getByRole('button',{name:'Details for synthetic-device-001.example.test',exact:true}).click();
+  await expect(table.getByText('Previous assessment',{exact:true})).toHaveCount(1);
+  await first.evaluate(node=>{node.closest('tr').scrollIntoView();window.scrollBy(0,-80);});
+  await page.screenshot({path:info.outputPath('fortinet-two-expanded.png'),animations:'disabled'});
+  await table.getByRole('button',{name:'Details for synthetic-device-002.example.test',exact:true}).click();
+  const fixed=table.locator('.advisory-row-details').filter({hasText:'No further action for this advisory. The recorded firmware includes the fix.'});
+  await expect(fixed.getByRole('region',{name:'Next step'})).toContainText('7.4.13');
+  await fixed.screenshot({path:info.outputPath('fortinet-verified-fix.png'),animations:'disabled'});
+ }else await active.screenshot({path:info.outputPath('fortinet-mobile-expanded.png'),animations:'disabled'});
+ if(width===1512)await technical.press('Enter');else await technical.click();
+ await expect(technical).toHaveAttribute('aria-expanded','true');
+ await expect(active.getByText('1'.repeat(64),{exact:true})).toBeVisible();
+ expect(await active.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+ await active.screenshot({path:info.outputPath('fortinet-technical-open.png'),animations:'disabled'});
+});
+
+test('matched comparison render',async({page,baseURL},info)=>{
+ await page.setViewportSize({width:1512,height:1800});
+ const gates=await fixture(page,baseURL,{designSample:true});
+ gates.get(withVersions).release();
+ await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ const table=page.getByRole('table',{name:'Devices and customers',exact:true});
+ const first=table.getByRole('button',{name:'Details for '+host,exact:true});
+ await first.click();
+ await expect(table.locator('.advisory-row-details')).toHaveCount(1);
+ await table.getByRole('button',{name:'Details for synthetic-device-001.example.test',exact:true}).click();
+ await expect(table.locator('.advisory-row-details')).toHaveCount(2);
+ await page.evaluate(async()=>{await document.fonts.ready;document.activeElement?.blur();});
+ await page.evaluate(()=>window.scrollTo(0,0));
+ const label=table.getByRole('columnheader',{name:'Customer / Site',exact:true});
+ const fits=await label.evaluate(el=>{
+  const span=el.querySelector('.cds--table-sort__flex');
+  const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT);
+  let node;
+  while((node=walker.nextNode())){
+   if(!node.textContent.includes('Customer / Site'))continue;
+   const range=document.createRange();range.selectNodeContents(node);
+   return {lineCount:new Set([...range.getClientRects()].filter(rect=>rect.width>0).map(rect=>Math.round(rect.top))).size,
+    buttonWidth:el.querySelector('button').getBoundingClientRect().width,cellWidth:el.getBoundingClientRect().width};
+  }
+  return null;
+ });
+ expect(fits?.lineCount,JSON.stringify(fits)).toBe(1);
+ await page.mouse.move(1,1);
+ await table.screenshot({path:info.outputPath('comparison.png'),animations:'disabled'});
 });

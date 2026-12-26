@@ -48,6 +48,13 @@ def admit(engine: Engine, key: str, username: str, peer: str | None, *, change: 
     return True
 
 
+def serialize_name(conn: Connection, key: str, username: str) -> None:
+    # Parallel requests for a missing name should queue like requests for a real account.
+    # Only admitted workers hold these transient locks. No username is stored.
+    conn.execute(text("SELECT pg_advisory_xact_lock(1842271602, :slot)"),
+                 {"slot": _slot(key, "name", username.lower(), 2**31)})
+
+
 def reserve_hash_lane(conn: Connection, *, change: bool) -> bool:
     """Reserve one of four transaction-scoped slots across all web workers."""
     # Keep one lane for authenticated changes; the other three are for login.

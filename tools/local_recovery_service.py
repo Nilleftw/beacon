@@ -47,7 +47,7 @@ CLEANUP_FUNC = "public.prune_local_recovery()"
 CLEANUP_FUNCS = (CLEANUP_FUNC, "public.prune_account_invitations()", "public.prune_local_recovery_intake()",
                  "public.cleanup_bootstrap_recovery()", "public.prune_bootstrap_reset_mail()",
                  "public.prune_account_security_notices()", "public.prune_assignment_notices()",
-                 "public.prune_expired_auth_sessions()")
+                 "public.prune_expired_auth_sessions()", "public.prune_report_mail()")
 
 
 def _read_credential(key: str) -> str:

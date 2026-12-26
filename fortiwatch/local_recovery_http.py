@@ -39,6 +39,7 @@ from fortiwatch.local_recovery import (
     _validate_origin,
     redeem_reset,
 )
+from fortiwatch.login_protection import lock_attempts
 from fortiwatch.password_policy import PasswordPolicyError, origin_context
 from fortiwatch.sessions import COOKIE_NAME, session_scope, verify_csrf
 from fortiwatch.sessions import _digest as session_digest
@@ -323,6 +324,7 @@ def register_recovery_http(
                 return False
             if protected:
                 with engine.begin() as conn:
+                    lock_attempts(conn, auth.username)
                     matched = conn.scalar(text("SELECT public.probe_bootstrap_recovery_reset("
                                                ":principal,:workspace,:username,:mode,:marker,:digest)"),
                                           {**_context(auth, mode), "digest": digest})

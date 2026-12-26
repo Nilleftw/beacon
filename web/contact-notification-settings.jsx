@@ -6,14 +6,14 @@ import {api} from './live-api.mjs';
 import {formatRegionalDateTime} from './display-datetime.mjs';
 
 const path='/api/settings/notification-contacts';
-const blank={name:'',role:'',email:'',critical:true,kev:true};
+const blank={name:'',role:'',email:'',critical:true,high:false,kev:true};
 const outcomes={PENDING:'Queued',RUNNING:'Sending',ACCEPTED:'Accepted by relay',FAILED:'Failed',UNCERTAIN:'Delivery uncertain',CANCELLED:'Cancelled'};
 const actions={add:'Add contact',edit:'Edit contact',verify:'Request confirmation',cancel:'Cancel confirmation',enable:'Enable notifications',disable:'Disable notifications',remove:'Remove contact'};
 const confirmationLabels={PENDING:'Confirmation queued',RUNNING:'Sending confirmation',ACCEPTED:'Confirmation requested',FAILED:'Confirmation failed',UNCERTAIN:'Confirmation delivery uncertain',CANCELLED:'Confirmation cancelled',EXPIRED:'Confirmation expired'};
 const confirmationStatus=row=>row.verified?'Confirmed':confirmationLabels[String(row.verification_status).toUpperCase()]??'Not confirmed';
 const waitingConfirmation=row=>!row.verified&&['PENDING','RUNNING','ACCEPTED','UNCERTAIN'].includes(row.verification_status);
 const subscriptionStatus=row=>row.enabled&&row.verified?'Enabled':'Disabled';
-const priorityLabel=row=>[row.critical&&'Critical',row.kev&&'CISA KEV'].filter(Boolean).join(', ')||'—';
+const priorityLabel=row=>[row.critical&&'Critical',row.high&&'High',row.kev&&'CISA KEV'].filter(Boolean).join(', ')||'—';
 function ContactActions({row,compact,onOpen,canVerify}) {
  const trigger=useRef(null);
  return <RowOverflowMenu ref={trigger} aria-label={'Actions for '+row.name} iconDescription={'Actions for '+row.name} size={compact?'md':'sm'}>
@@ -35,7 +35,7 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
  const editing=dialog?.action==='edit',adding=dialog?.action==='add',isForm=editing||adding;
  const url=(suffix='')=>path+suffix+'?workspace_id='+encodeURIComponent(customer);
  const canVerify=smtpEnabled!==false&&workerReady!==false;
- const valid=Boolean(form.name.trim()&&(editing||form.email.trim())&&(form.critical||form.kev));
+ const valid=Boolean(form.name.trim()&&(editing||form.email.trim())&&(form.critical||form.high||form.kev));
  useEffect(()=>{
   const controller=new AbortController();setLoadError(false);setStale(false);
   api(url(),{signal:controller.signal}).then(result=>{
@@ -69,7 +69,7 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
  },[customer,polling,dialog,loadError]);
  function open(action,row,element){
   launcher.current=element;setError('');setNotice('');
-  setForm(row?{name:row.name,role:row.role??'',email:'',critical:row.critical,kev:row.kev}:blank);
+  setForm(row?{name:row.name,role:row.role??'',email:'',critical:row.critical,high:row.high??false,kev:row.kev}:blank);
   setDialog({action,row});onModalStateChange?.(true);
  }
  function close(force=false){
@@ -84,14 +84,15 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
   pending.current=true;setBusy(true);setError('');
   const {action,row}=dialog;
   try{
-   const body={name:form.name.trim(),role:form.role.trim(),critical:form.critical,kev:form.kev};
+   const addingHigh=editing&&form.high&&!row.high;
+   const body={name:form.name.trim(),role:form.role.trim(),critical:form.critical,high:form.high,kev:form.kev};
    if(adding)await api(url(),{method:'POST',json:{...body,email:form.email.trim()}});
    else if(editing||action==='enable'){
     const changedAddress=editing&&Boolean(form.email.trim());
-    await api(url('/'+encodeURIComponent(row.id)),{method:'PUT',json:{...body,enabled:!changedAddress&&(action==='enable'||row.enabled),...(changedAddress?{email:form.email.trim()}:{})}});
+    await api(url('/'+encodeURIComponent(row.id)),{method:'PUT',json:{...body,enabled:!changedAddress&&!addingHigh&&(action==='enable'||row.enabled),...(changedAddress?{email:form.email.trim()}:{})}});
    }else if(action==='remove')await api(url('/'+encodeURIComponent(row.id)),{method:'DELETE'});
    else await api(url('/'+encodeURIComponent(row.id)+'/'+(action==='cancel'?'disable':action)),{method:'POST'});
-   setNotice(({add:'Contact added. Confirmation email queued.',edit:'Contact saved. No email was sent.',verify:'Confirmation email requested.',cancel:'Confirmation cancelled.',enable:'Notifications enabled for this contact.',disable:'Notifications disabled for this contact.',remove:'Contact removed.'})[action]);
+   setNotice(addingHigh?'Contact saved. Request confirmation for High severity.':({add:'Contact added. Confirmation email queued.',edit:'Contact saved. No email was sent.',verify:'Confirmation email requested.',cancel:'Confirmation cancelled.',enable:'Notifications enabled for this contact.',disable:'Notifications disabled for this contact.',remove:'Contact removed.'})[action]);
    if(action==='remove')launcher.current=addButton.current;
    close(true);retry(value=>value+1);
   }catch(e){
@@ -148,9 +149,11 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
     <TextInput id="contact-email" type="email" labelText={editing?'New email address (optional)':'Email address'} required={adding}
      helperText={editing?'Current address: '+target.email_masked+'. Leave blank to keep it. A new address requires confirmation and disables notifications.':'Used for confirmation and opted-in notifications.'}
      value={form.email} onChange={event=>update('email',event.target.value)} maxLength={254} disabled={busy}/>
-    <fieldset><legend>Notify about either priority</legend>
+    <fieldset><legend>Notify about any selected priority</legend>
      <Checkbox id="contact-critical" labelText="Critical severity" checked={form.critical} onChange={(_,event)=>update('critical',event.checked)} disabled={busy}/>
+     <Checkbox id="contact-high" labelText="High severity" checked={form.high} onChange={(_,event)=>update('high',event.checked)} disabled={busy}/>
      <Checkbox id="contact-kev" labelText="CISA KEV" checked={form.kev} onChange={(_,event)=>update('kev',event.checked)} disabled={busy}/>
+     {editing&&form.high&&!target.high&&<p className="settings-section-description">Adding High severity requires a new confirmation. Notifications remain disabled until confirmed and enabled again.</p>}
     </fieldset>
    </Stack></form>:<Stack gap={4}>
     {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}

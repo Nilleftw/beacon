@@ -26,9 +26,9 @@ import {SmtpSettings} from './smtp-settings.jsx';
 import {NotificationSettings} from './notification-settings.jsx';
 import {EntraSettings} from './entra-settings.jsx';
 import {RegionSettings} from './region-settings.jsx';
+import {SecuritySettings} from './security-settings.jsx';
 import {MaintenanceSettings} from './maintenance-settings.jsx';
-import {AssignmentNotifications,AssignmentNotificationPreferences,NotificationHistory,notificationsHref} from './assignment-notifications.jsx';
-import {AdvisorySubscription} from './advisory-subscription.jsx';
+import {AssignmentNotifications,NotificationHistory,notificationsHref,notificationSettingsHref} from './assignment-notifications.jsx';
 import {ContactNotificationLink,readAdvisorySubscriptionLink,readContactNotificationLink,EnrollRecovery,readRecoveryLink,RecoveryLink,recoveryPath,RequestRecovery} from './local-recovery.jsx';
 import {BatchStatus} from './batch-status.jsx';
 import {ExternalLink} from './external-link.jsx';
@@ -45,7 +45,7 @@ import {advisoryCompactQuery,CompletedCount,OpenAdvisory,StatusCount,Vulnerabili
 import {FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker} from './device-model-picker.jsx';
 import {deviceCmdbIdLabel} from './device-fields.mjs';
-import {isFortios,loadFortios,loadProductReleases,installedFirmware,firmwareLabel,firmwareReleases,versionsForProduct} from './firmware-releases.mjs';
+import {isFortios,loadFortios,loadProductReleases,installedFirmware,firmwareLabel,advisoryFirmwareLabel,firmwareReleases,versionsForProduct} from './firmware-releases.mjs';
 import {asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {findingExplanation,verifiedFirmwareFix} from './finding-explanation.mjs';
 import {canWriteDevice,canRetireDevice,DeviceRecord,LiveDevices,NewLiveDevice} from './live-devices.jsx';
@@ -54,7 +54,8 @@ import {AdvisoryKevStatus,KevTag} from './vulnerability-ui.jsx';
 import {SummaryMetric} from './summary-metric.jsx';
 import {advisoryRemediation} from './advisory-remediation.mjs';
 import {advisoryAuthentication,advisoryImpactType} from './advisory-vulnerability-summary.mjs';
-import {ciscoVendorGuidance,firstFixed} from './cisco-vendor-guidance.mjs';
+import {ciscoVendorGuidance} from './cisco-vendor-guidance.mjs';
+import {firstFixed} from './first-fixed.mjs';
 import {recordedStatusLabels as stateLabels} from './recorded-status-labels.mjs';
 import {advisoryDisambiguators,advisoryProductPreview,advisoryProductLabels,advisoryProductOptions,advisoryTitle} from './advisory-titles.mjs';
 import {watchLocalActivity} from './local-activity.mjs';
@@ -142,13 +143,15 @@ function Page({title,returnLink,returnThroughHistory=false,actions,description,a
  </Column></Grid>;
 }
 const SettingsOperator=React.createContext(false);
+const SettingsSecurityOperator=React.createContext(false);
 const SettingsSsoOperator=React.createContext(false);
 const SettingsAudit=React.createContext(true);
 function SettingsPage(props){
  const operator=React.useContext(SettingsOperator);
+ const securityOperator=React.useContext(SettingsSecurityOperator);
  const ssoOperator=React.useContext(SettingsSsoOperator);
  const auditAllowed=React.useContext(SettingsAudit);
- return <Page {...props} contentColumns={{sm:4,md:8,lg:16}} returnLink={props.returnLink??['#/settings','Settings']} afterHeading={<SettingsNavigation operator={operator} ssoOperator={ssoOperator} auditAllowed={auditAllowed} current={location.hash}/>}/>;
+ return <Page {...props} contentColumns={{sm:4,md:8,lg:16}} returnLink={props.returnLink??['#/settings','Settings']} afterHeading={<SettingsNavigation securityOperator={securityOperator} operator={operator} ssoOperator={ssoOperator} auditAllowed={auditAllowed} current={location.hash}/>}/>;
 }
 const OverviewPage=Page;
 function Notice({message,kind='error'}){return message&&<InlineNotification lowContrast hideCloseButton kind={kind} title={message}/>;}
@@ -206,7 +209,15 @@ function microsoftLoginPath(value){
 }
 function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsoftLoginUrl,renewalRequired=false}){
  const showLocal=!entra||localAvailable;
- const renewalUnavailable=new URLSearchParams(location.search).get("microsoft")==="renewal-unavailable";
+ const [microsoftError]=useState(()=>new URLSearchParams(location.search).get('microsoft'));
+ const renewalUnavailable=microsoftError==='renewal-unavailable';
+ useEffect(()=>{
+  if(!['unavailable','renewal-unavailable'].includes(microsoftError))return;
+  const url=new URL(location.href);
+  if(url.searchParams.get('microsoft')!==microsoftError)return;
+  url.searchParams.delete('microsoft',microsoftError);
+  history.replaceState(history.state,'',url);
+ },[microsoftError]);
  const [renewing,setRenewing]=useState(false),[renewalError,setRenewalError]=useState(false);
  async function continueSession(){
   setRenewing(true);setRenewalError(false);
@@ -234,7 +245,7 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
     <h1 id="sign-in-heading"><BeaconLogo light={light}/></h1>
    </header>
    <div className="sign-in-form"><Stack gap={5}>
-    {entra&&new URLSearchParams(location.search).get('microsoft')==='unavailable'&&
+    {entra&&microsoftError==='unavailable'&&
      <Notice message="Microsoft sign-in is unavailable. Try again later."/>}
     {entra&&renewalUnavailable&&<Notice message="Microsoft could not authorize session renewal. Sign in again or continue without renewal."/>}
     {renewalRequired&&<Stack gap={3}>
@@ -469,10 +480,8 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
      <AdvisoryReporting key={a.id} advisory={a} compact={compact} customers={reportCustomers} canReport={canReport} exportProps={exportProps}/>
     </div>}
    </div>
-   {a.productScopeNeedsReview?<InlineNotification lowContrast hideCloseButton kind="warning" title="Product scope needs review"
-    subtitle="Beacon could not verify all product families. A missing device result does not mean it is unaffected."/>:
-    (guide||fortinet)&&<InlineNotification lowContrast hideCloseButton kind="info" title="Firmware matching does not verify device exposure."
-     subtitle={guide?'Check whether the vendor’s VPN conditions apply before closing a finding.':undefined}/>}
+   {a.productScopeNeedsReview&&<InlineNotification lowContrast hideCloseButton kind="warning" title="Product scope needs review"
+    subtitle="Beacon could not verify all product families. A missing device result does not mean it is unaffected."/>}
    <div className="advisory-workspace-grid">
     {children&&<>
       <dl className="advisory-work-summary advisory-workspace-main" aria-label="Assessed device totals">
@@ -494,8 +503,13 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
       <div className="advisory-summary-actions">
        <Button ref={detailsLauncher} kind="tertiary" size="sm" aria-haspopup="dialog"
         onClick={()=>setShowDetails(true)}>Details</Button>
-       {source&&<ExternalLink href={source}>Vendor advisory</ExternalLink>}
       </div>
+      {!a.productScopeNeedsReview&&(guide||fortinet)&&<Accordion size="sm">
+       <AccordionItem title="Exposure checks">
+        <p>Firmware matching does not verify device exposure.</p>
+        {guide&&<p>Check whether the vendor’s VPN conditions apply before closing a finding.</p>}
+       </AccordionItem>
+      </Accordion>}
      </Stack>
     </aside>
    </div>
@@ -505,11 +519,12 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeDetails();}
     }}>
     <Stack gap={5} className="vendor-details-content">
-     {(a.key||cves.length>0)&&<Stack gap={3}>
+     {(a.key||cves.length>0||source)&&<Stack gap={3}>
       <h3>Identifiers</h3>
       <dl className="record-facts" aria-label="Advisory identifiers">
        {advisoryTitle(a)!==a.title&&<div className="advisory-original-title"><dt>Original vendor title</dt><dd>{a.title}</dd></div>}
-       {a.key&&!sharedIdentifier&&<div><dt>Vendor advisory ID</dt><dd>{a.key}</dd></div>}
+       {a.key&&!sharedIdentifier&&<div><dt>Vendor advisory ID</dt><dd>{source?<ExternalLink href={source}>{a.key}</ExternalLink>:a.key}</dd></div>}
+       {!a.key&&source&&<div><dt>Source</dt><dd><ExternalLink href={source}>Vendor advisory</ExternalLink></dd></div>}
        {cves.length>0&&<div><dt>{cves.length===1?'CVE ID':'CVE IDs'}</dt><dd>{sharedIdentifier&&source?<ExternalLink href={source} label={'Vendor advisory for '+cves[0]}>{cves[0]}</ExternalLink>:cves.join(', ')}</dd></div>}
       </dl>
      </Stack>}
@@ -922,7 +937,7 @@ function StatusHistory({history}){
    const time=formatRegionalDateTime(e.created_at,{fallback:null});
    return <li key={e.id}>
     <strong>{stateLabels[e.state]??label(e.state)}</strong>
-    <small>{e.actor_label??'Operator'} · {time?<time dateTime={e.created_at}>{time} {regionalTimeZone()}</time>:'Not recorded'}</small>
+    <small>{e.actor_label??'Operator'}, {time?<time dateTime={e.created_at}>{time} {regionalTimeZone()}</time>:'Not recorded'}</small>
     <p>{e.reason}</p>
     {e.ticket_reference&&<p>Reference: {e.ticket_reference}</p>}
    </li>;
@@ -978,7 +993,7 @@ function Workflow({row,initialState,onClose,onSaved}){
    selectorPrimaryFocus={'#'+CSS.escape(id+'-reason')} primaryButtonDisabled={!canSave}
    onRequestClose={close} onRequestSubmit={save}
    onKeyDownCapture={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}}}>
-   <p>{row.customer} · Current status: <strong>{row.decision}</strong></p>
+   <p>{row.customer}. Current status: <strong>{row.decision}</strong></p>
    <Select id={id+'-state'} labelText="New status" value={state} disabled={pending} onChange={e=>setState(e.target.value)}>
     <SelectItem value="" text="Choose status" disabled/>
     {row.nextStates.map(option=><SelectItem key={option} value={option} text={stateLabels[option]}/>)}
@@ -1025,7 +1040,7 @@ function DeviceTeamProgress({rows}){
    headers={[[ 'team','Team',false],['affected','Unresolved',false],['review','Needs review',false],
     ['complete','Completed',false],['total','Assessed devices',false]]} rows={compact?summaries.map(row=>({...row,team:
     <Stack gap={2}><strong>{row.team}</strong><span>
-     <StatusCount label={advisoryStatusLabels.unresolved}>{row.affected}</StatusCount> · <StatusCount label={advisoryStatusLabels.review}>{row.review}</StatusCount> · <StatusCount label="Completed">{row.complete}</StatusCount>
+     <StatusCount label={advisoryStatusLabels.unresolved}>{row.affected}</StatusCount>, <StatusCount label={advisoryStatusLabels.review}>{row.review}</StatusCount>, <StatusCount label="Completed">{row.complete}</StatusCount>
     </span></Stack>,
    })):summaries}/>
  </section>;
@@ -1106,7 +1121,7 @@ function CompactDeviceHost({row,disabled,onChangeStatus,showProduct,showModel,sh
    ['Assignee',assignment],
    ...(showProduct?[['Product',row.product]]:[]),
    ...(showModel?[['Model',<LifecycleValue value={row.model} details={row.f.model_lifecycle} subject="Model"/>]]:[]),
-   ...(showFirmware?[[servers?'Installed build':'Installed firmware',<LifecycleValue value={row.firmware} details={row.firmwareLifecycle} subject={servers?'Installed build':'Installed firmware'}/>]]:[]),
+   ...(showFirmware?[[servers?'Installed build':'Installed firmware',<LifecycleValue value={row.displayFirmware} details={row.firmwareLifecycle} subject={servers?'Installed build':'Installed firmware'}/>]]:[]),
    ...(showTeam?[['Team',row.team]]:[]),
   ]}/>;
 }
@@ -1144,7 +1159,8 @@ function FindingDetails({row,advisory,isDisplayed}){
    row.bucket==='verify'?'Check the installed firmware and vendor conditions before deciding whether this device is affected.':
    'No further action for this advisory.');
  const reasons=servers?(pending?[]:[['Assessment',f.reason]]):explanation.filter(([heading])=>heading==='Firmware assessment'||heading.startsWith('Why '));
- const evidence=pending?[]:explanation.filter(([heading])=>heading.startsWith('Vendor’s ')||heading==='Fixed firmware');
+ const verifiedFix=verifiedFirmwareFix(f)?f.fixed_firmware_from:null;
+ const evidence=pending?[]:explanation.filter(([heading])=>heading.startsWith('Vendor’s ')||heading==='Fixed firmware'&&!verifiedFix);
  const scope=f.matched_firmware_scopes??[];
  const scopeHeading=f.match_state==='AFFECTED'?'Vendor’s affected versions':'Vendor’s unaffected versions';
  if(!pending&&scope.length&&row.assessment!=='Needs verification'&&!evidence.some(([heading])=>heading===scopeHeading)){
@@ -1152,7 +1168,7 @@ function FindingDetails({row,advisory,isDisplayed}){
  }
  const inputs=servers?[]:[
   ['vendor','Vendor',row.vendor,row.vendor],['product','Product',row.product,row.product],
-  ['model','Model',f.model,row.model],['firmware',servers?'Installed build':'Installed firmware',f.version,row.firmware],
+  ['model','Model',f.model,row.model],['firmware',servers?'Installed build':'Installed firmware',f.version,row.displayFirmware],
   ['platform','Platform',f.platform,row.platform],['edition','Edition',f.edition,row.edition],
  ].flatMap(([key,label,raw,display])=>{
   if((key==='platform'||key==='edition')&&!raw)return [];
@@ -1164,18 +1180,35 @@ function FindingDetails({row,advisory,isDisplayed}){
  const source=evaluatedSource&&![advisorySource(advisory),advisory.source].includes(evaluatedSource)?evaluatedSource:null;
  const evaluatedAt=formatRegionalDateTime(f.evaluated_at,{fallback:null});
  const revision=f.latest_revision_sha256;
- const firstFixedVisible=isDisplayed('firstFixed')&&row.firstFixed===fixed?.version;
- const showFixed=Boolean(fixed&&(fixed.version||!isDisplayed('firstFixed')));
+ const showFixed=!verifiedFix&&Boolean(fixed&&(fixed.version||!isDisplayed('firstFixed')));
  const hasFirmware=Boolean(incompatible||showFixed||evidence.length||f.model_lifecycle||row.firmwareLifecycle?.end_of_support);
- return <RowDetailPanel className="advisory-row-details">
-  <div className="advisory-finding-grid" data-firmware-support={hasFirmware||undefined}>
-   <FindingNextStep fix={windowsOpenFix&&<WindowsFix {...shownUpdate} label/>}>{nextStep}</FindingNextStep>
-   <Stack as="section" gap={3} aria-label="Assessment evidence">
+ const firstFix=verifiedFix?<span className="finding-fixed-version"><span>Fixed firmware</span>
+  <strong>{verifiedFix}</strong><span>or later in the same branch</span></span>:
+  showFixed&&fixed.version?<span className="finding-fixed-version"><span>First fixed</span> <strong>{fixed.version}</strong></span>:null;
+ const compact=useCompactLayout(advisoryCompactQuery);
+ const plan=<div className="finding-plan">
+    <FindingNextStep fix={windowsOpenFix?<WindowsFix {...shownUpdate} label/>:firstFix}>{nextStep}</FindingNextStep>
+    {hasFirmware&&<Stack as="section" gap={3} aria-label="Firmware and support">
+     <h4>Firmware and support</h4>
+     {incompatible&&<div><h5>No compatible fix confirmed</h5>
+      {vendorFix&&<p>Cisco first fixed: <ExternalLink inline href={vendorFix.source_url} label={'Cisco first fixed: '+vendorFix.version}>{vendorFix.version}</ExternalLink></p>}</div>}
+     {showFixed&&<div><h5>{fixed.version?'Fix source':'First fixed'}</h5>
+      <p>{fixed.version?fixed.source:fixed.reason}</p></div>}
+     {evidence.map(([name,value])=><div key={name}><h5>{name}</h5><p>{value}</p></div>)}
+     {f.model_lifecycle&&<div><h5>Model lifecycle</h5><CiscoLifecycle details={f.model_lifecycle}/></div>}
+     {row.firmwareLifecycle?.end_of_support&&<div><h5>Installed firmware lifecycle</h5><CiscoLifecycle details={row.firmwareLifecycle}/></div>}
+    </Stack>}
+   </div>;
+ const assessmentEvidence=<Stack as="section" gap={3} aria-label="Assessment evidence">
     <h4>Assessment evidence</h4>
     {pending?<p><strong>Reassessment pending</strong>{' '}{servers?(f.windows_stale_reason||'The previous result is not current against the verified Windows release catalog.'):(inventoryChanged?'The inventory values shown are current, not the inputs used for the previous result.':'The previous result used an older vendor advisory revision.')}</p>:
      !isDisplayed('assessment')&&<p><strong>{row.assessment}</strong></p>}
-    {servers&&<p>{releaseProduct(f.product)} · {f.edition} · {f.platform} · Installed build {f.version}</p>}
-    {servers&&!pending&&f.windows_evidence&&<p>MSRC product {f.product} · {f.windows_evidence.statuses.join(', ')} · {f.windows_evidence.severity.join(', ')} {f.windows_evidence.scores.map(([,score])=>score).join(', ')}</p>}
+    {servers&&<dl className="record-facts">
+     {[['Product',releaseProduct(f.product)],['Edition',f.edition],['Platform',f.platform],['Installed build',f.version]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not recorded'}</dd></div>)}
+    </dl>}
+    {servers&&!pending&&f.windows_evidence&&<dl className="record-facts">
+     {[['MSRC product',f.product],['Vendor status',f.windows_evidence.statuses.join(', ')],['Vendor severity',f.windows_evidence.severity.join(', ')],['CVSS',f.windows_evidence.scores.map(([,score])=>score).join(', ')]].filter(([,value])=>value).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>}
     {servers&&f.last_verified_at&&<p>Observed {formatRegionalDateTime(f.last_verified_at)}</p>}
     {(windowsFix||winreFix)&&!windowsOpenFix&&<WindowsFix {...shownUpdate} label/>}
     {(!servers||!windowsFix&&!winreFix)&&reasons.map(([heading,copy])=><p key={heading}>{copy}</p>)}
@@ -1183,25 +1216,25 @@ function FindingDetails({row,advisory,isDisplayed}){
      <h5>{basisLabel}</h5>
      <dl className="record-facts">{inputs.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </section>}
-    {(source||revision||evaluatedAt)&&<dl className="record-facts advisory-assessment-provenance">
+    {(source||evaluatedAt)&&<dl className="record-facts advisory-assessment-provenance">
      {evaluatedAt&&<div><dt>{pending?'Previous assessment':'Evaluated'}</dt><dd><time dateTime={f.evaluated_at}>{evaluatedAt}</time></dd></div>}
-     {(source||revision)&&<div><dt>{pending?'Previous source':'Assessment source'}</dt>
-      <dd>{source&&<ExternalLink href={source}>Vendor advisory</ExternalLink>}
-       {revision&&<span className="advisory-assessment-revision" title={revision}>{source?' · ':''}Revision {revision.slice(0,12)}</span>}</dd>
+     {source&&<div><dt>{pending?'Previous source':'Assessment source'}</dt>
+      <dd><ExternalLink href={source}>Vendor advisory</ExternalLink></dd>
      </div>}
     </dl>}
-   </Stack>
-   {hasFirmware&&<Stack as="section" gap={3} aria-label="Firmware and support">
-    <h4>Firmware and support</h4>
-    {incompatible&&<div><h5>No compatible fix confirmed</h5>
-     {vendorFix&&<p>Cisco first fixed: <ExternalLink inline href={vendorFix.source_url} label={'Cisco first fixed: '+vendorFix.version}>{vendorFix.version}</ExternalLink></p>}</div>}
-    {showFixed&&<div><h5>{firstFixedVisible?'Fix source':'First fixed'}</h5>
-     {!firstFixedVisible&&<p>{fixed.version??fixed.reason}</p>}
-     {fixed.version&&<p>{fixed.source}</p>}</div>}
-    {evidence.map(([name,value])=><div key={name}><h5>{name}</h5><p>{value}</p></div>)}
-    {f.model_lifecycle&&<div><h5>Model lifecycle</h5><CiscoLifecycle details={f.model_lifecycle}/></div>}
-    {row.firmwareLifecycle?.end_of_support&&<div><h5>Installed firmware lifecycle</h5><CiscoLifecycle details={row.firmwareLifecycle}/></div>}
-   </Stack>}
+    {revision&&<Accordion className="finding-technical-disclosure" size="sm">
+     <AccordionItem title="Technical details">
+      <dl className="record-facts">
+       <div><dt>{pending?'Previous assessment revision':'Assessment revision'}</dt><dd><code>{revision}</code></dd></div>
+      </dl>
+      <p>Identifies the exact vendor advisory revision used for this assessment. This is not a firmware version.</p>
+     </AccordionItem>
+    </Accordion>}
+   </Stack>;
+ return <RowDetailPanel className="advisory-row-details">
+  <div className="advisory-finding-grid finding-reading-layout" data-firmware-support={hasFirmware||undefined}>
+   {compact?<>{plan}{assessmentEvidence}</>:<>{assessmentEvidence}{plan}</>}
+
   </div>
  </RowDetailPanel>;
 }
@@ -1274,8 +1307,8 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
    (release?firmwareLifecycle(release,undefined,lifecycle.value??{}):null);
   return {id:f.asset_id,f,assessment:servers&&showFixed?'Patch covered':assessment,bucket,reason,selectionLabel:f.hostname,disabled:!nextStates.length,nextStates,
    host:f.hostname,site,siteCode:siteCode||'—',team:deviceTeamLabel(f),customer,customerName:customer,
-   siteFilter:siteFilterValue(f.tenant_id,f.site_id,siteCode,customer),firstFixed:servers?(f.fixed_build??(f.component_fix?.kind==='winre'?'WinRE '+f.component_fix.fixed_build:'Not confirmed')):(f.evaluation_stale||f.lifecycle_action==='NO_COMPATIBLE_VENDOR_FIX_LISTED'?null:firstFixed(a,f)?.version)??'Not confirmed',sortValues:{team:effectiveTeamName(f)},
-   firmware:firmwareLabel(f.vendor,f.product,f.version,f.model),firmwareLifecycle:firmwareEvidence,product:releaseProduct(f.product),assetCode:f.external_id||'—',
+   siteFilter:siteFilterValue(f.tenant_id,f.site_id,siteCode,customer),firstFixed:servers?(f.fixed_build??(f.component_fix?.kind==='winre'?'WinRE '+f.component_fix.fixed_build:'Not confirmed')):firstFixed(a,f)?.version??(!stale&&f.match_state==='NOT_AFFECTED'&&!f.fixed_firmware_from?'Not applicable':'Not confirmed'),sortValues:{team:effectiveTeamName(f)},
+   firmware:firmwareLabel(f.vendor,f.product,f.version,f.model),displayFirmware:advisoryFirmwareLabel(f.vendor,f.product,f.version,f.model),firmwareLifecycle:firmwareEvidence,product:releaseProduct(f.product),assetCode:f.external_id||'—',
    vendor:vendorName(f.vendor),model:servers?f.edition:f.model_display||f.model||'—',platform:f.platform||'—',edition:f.edition||'—',
    [fixAvailabilityKey]:fixAvailability(f,firstFixed(a,f)?.version),decision:currentStatus};
  });
@@ -1314,7 +1347,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
   host:compact?<CompactDeviceHost row={row} disabled={reloading} onChangeStatus={setSingle}
    showProduct={compactProduct} showModel={compactModel} showFirmware={compactFirmware} showTeam={compact&&isVisible('team')} assignment={assignee} actions={actions}/>:row.host,
   model:<LifecycleValue value={row.model} details={row.f.model_lifecycle} subject="Model"/>,
-  firmware:<LifecycleValue value={row.firmware} details={row.firmwareLifecycle} subject="Installed firmware"/>,
+  firmware:<LifecycleValue value={row.displayFirmware} details={row.firmwareLifecycle} subject="Installed firmware"/>,
   decision:<DeviceStatusSelect row={row} disabled={reloading} onChangeStatus={setSingle}/>,
  };
  });
@@ -1488,7 +1521,7 @@ function ImportPage({onImported,fromCustomers=false}){
      headers:{...csvHeaders,'X-Preview-SHA256':preview.result.sha256}});
    const changed=[response.imported_count>0&&response.imported_count+(response.imported_count===1?' device imported':' devices imported'),
     response.updated_count>0&&response.updated_count+(response.updated_count===1?' existing device updated':' existing devices updated')].filter(Boolean);
-   setNotice({message:changed.length?changed.join(' · ')+'. Advisory evaluation is queued.':'No devices needed changes.',kind:'success'});
+   setNotice({message:changed.length?changed.join(', ')+'. Advisory evaluation is queued.':'No devices needed changes.',kind:'success'});
    setPreview(null);setFile(null);resetInput(i=>i+1);onImported?.();
   }catch(e){setPreview(null);setNotice({message:importErrors[e.code]??errorText(e)});}finally{setPending(false);}
  }
@@ -2256,7 +2289,7 @@ function ChangePassword({onClose}){
  </Modal>;
 }
 function WorkspaceAccount({username,accountLabel,showLabel,logout,onOpen,canEnroll,recoveryEmail,recoveryEmailVerified,canChange,showRecovery,recoveryAvailable,recoveryChecking,refreshRecovery}){
- const [changing,setChanging]=useState(false),[subscribing,setSubscribing]=useState(false),[assignmentPrefs,setAssignmentPrefs]=useState(false);
+ const [changing,setChanging]=useState(false);
  const [open,setOpen]=useState(false),[enrolling,setEnrolling]=useState(false);
  const trigger=useRef(null),panel=useRef(null);
  const close=()=>{setOpen(false);trigger.current?.focus({preventScroll:true});};
@@ -2302,13 +2335,10 @@ function WorkspaceAccount({username,accountLabel,showLabel,logout,onOpen,canEnro
    <ul className="workspace-account-options">
     {canChange&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setChanging(true);}}>Change password</Button></li>}
     {showRecovery&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setEnrolling(true);}}>Recovery email</Button></li>}
-    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setSubscribing(true);}}>Advisory notifications</Button></li>
-    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setAssignmentPrefs(true);}}>Assignment notifications</Button></li>
+    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);location.hash=notificationSettingsHref;}}>Notification settings</Button></li>
     <li className="workspace-account-logout"><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{close();logout();}}>Log out</Button></li>
    </ul>
   </HeaderDisclosurePanel>}
-  {assignmentPrefs&&<AssignmentNotificationPreferences onClose={()=>{setAssignmentPrefs(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
-  {subscribing&&<AdvisorySubscription onClose={()=>{setSubscribing(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
   {canChange&&changing&&<ChangePassword onClose={()=>{setChanging(false);requestAnimationFrame(()=>trigger.current?.focus());}}/>}
   {showRecovery&&enrolling&&<EnrollRecovery emailHint={recoveryEmail} emailVerified={recoveryEmailVerified} canEnroll={canEnroll} available={recoveryAvailable} checking={recoveryChecking} onClose={()=>{setEnrolling(false);requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}}/>}
  </>;
@@ -2479,6 +2509,7 @@ function App(){
  const allowedNavigation=workspaceNavigation.filter(item=>readArea(navAreas[item.page]));
  const canViewModels=session.value?.can_manage_accounts===true||grants.has('models_read');
  const canManageModels=session.value?.can_manage_accounts===true;
+ const securityOperator=canManageModels||session.value?.can_manage_security===true;
  const canViewFirmware=readArea('firmware');
  const auditAllowed=readArea('audit');
  const username=session.value?.username;
@@ -2525,11 +2556,11 @@ function App(){
  const legacyCustomers=routeView==='assets'&&['sites','customers'].includes(routeId);
  const view=legacyCustomers?'customers':routeView,id=legacyCustomers?undefined:routeId;
  const area=(view==='my-work'||view==='server-updates'&&servers)?'advisories':view==='system'?'settings':navAreas[view];
- const viewAllowed=view==='help'||view==='notifications'||(area!==undefined&&readArea(area)&&
+ const viewAllowed=view==='help'||view==='notifications'||(view==='settings'&&id==='notifications')||(area!==undefined&&readArea(area)&&
   (!restricted||((view!=='assets'||id!=='firmware'||canViewFirmware)&&
    (view!=='assets'||!['models','by-model'].includes(id)||canViewModels)&&
    (view!=='system'||id!=='audit'||auditAllowed)&&
-   (!(view==='system'&&id==='users'||view==='settings'&&['teams','maintenance','sso'].includes(id))||canManageModels)&&
+   (!(view==='system'&&id==='users'||view==='settings'&&['teams','maintenance','sso','security'].includes(id))||canManageModels)&&
    (!(view==='assets'&&['new','import'].includes(id))||grants.has('devices_write'))&&
    (!(view==='assets'&&id==='edit')||grants.has('devices_write')||grants.has('edit_devices')))));
  useEffect(()=>{
@@ -2613,13 +2644,14 @@ function App(){
     microsoftLoginUrl={session.value?.microsoft_login_url} renewalRequired={session.value?.renewal_required===true} onForgot={()=>{bumpRecovery(n=>n+1);setRequestRecovery(true);}}/>) :!viewAllowed?<Page title="Access denied"><Notice message="Your role does not grant access to this view." kind="warning"/></Page>:usesTeamScope&&teamAvailability!=='ready'&&teamPreference!==null
   ?teamAvailability==='failed'?<LoadFailure message="Team scope unavailable." onRetry={reload} standalone/>:workspacePending??<InlineLoading description="Loading team scope…"/>:<>
   <SettingsOperator.Provider value={session.value?.can_manage_accounts===true}>
+  <SettingsSecurityOperator.Provider value={securityOperator}>
   <SettingsSsoOperator.Provider value={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}>
   <SettingsAudit.Provider value={auditAllowed}>
-  {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={SettingsPage}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
+  {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:
-   <SettingsHub Page={Page} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
+   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
    <Load result={view==='advisories'&&!isAdvisoryDetails?{value:true}:workspaceCatalog} pending={workspacePending} onRetry={reload} standalone>{()=> <Load result={catalog} pending={workspacePending} onRetry={reload} standalone>{cases=>{
     if(isAdvisoryDetails){
      const item=cases.find(a=>a.id===id);
@@ -2632,6 +2664,7 @@ function App(){
    }}</Load>}</Load>}
   </SettingsAudit.Provider>
   </SettingsSsoOperator.Provider>
+  </SettingsSecurityOperator.Provider>
   </SettingsOperator.Provider>
  </>}</Load>
  {authorized&&!recoveryLink&&<BackToTop main={main}/>}

@@ -1,10 +1,14 @@
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 
-from fortiwatch import web_app
+from fortiwatch import production, web_app
+from fortiwatch.api import ProductionApiSettings
+from fortiwatch.local_auth import LocalAuthSettings
 
 
 def _app_fixture(monkeypatch, root: Path) -> None:
@@ -47,3 +51,38 @@ def test_missing_web_build_never_falls_back_to_legacy(monkeypatch, tmp_path: Pat
     monkeypatch.setenv("FORTIWATCH_WEB_VARIANT", "../outside")
     with pytest.raises(RuntimeError, match="Unknown web interface variant"):
         web_app.create_app()
+
+
+def test_production_shell_cannot_be_framed(monkeypatch, tmp_path: Path) -> None:
+    # Exercise the actual production middleware and static shell; replace only
+    # database-backed child app factories, and use no real services or credentials.
+    monkeypatch.setattr(web_app, "_ROOT", tmp_path)
+    build = tmp_path / "web/dist"
+    build.mkdir(parents=True)
+    (build / "index.html").write_text("<h1>Synthetic</h1>", encoding="utf-8")
+    monkeypatch.delenv("FORTIWATCH_WEB_VARIANT", raising=False)
+    auth = LocalAuthSettings("https://synthetic.example.test", "synthetic", "operator",
+                             "unused", uuid4(), uuid4())
+    settings = ProductionApiSettings("production", "postgresql+psycopg://unused", auth, True)
+    data = FastAPI()
+    previous_policy = "default-src 'none'; script-src 'none'"
+
+    @data.get("/api/synthetic-report")
+    def report() -> HTMLResponse:
+        return HTMLResponse("<h1>Synthetic report</h1>", headers={"Content-Security-Policy": previous_policy})
+
+    monkeypatch.setattr(production, "create_app", lambda _: data)
+    monkeypatch.setattr(production, "create_local_auth_app", lambda *_: FastAPI())
+    monkeypatch.setattr(web_app, "create_production_app", lambda: production.create_production_app(settings))
+    with TestClient(web_app.create_app()) as client:
+        shell = client.get("/")
+        assert shell.status_code == 200 and shell.text == "<h1>Synthetic</h1>"
+        assert shell.headers["X-Frame-Options"] == "DENY"
+        assert shell.headers.get_list("Content-Security-Policy") == ["frame-ancestors 'none'"]
+        assert shell.headers["X-Content-Type-Options"] == "nosniff"
+        report_response = client.get("/api/synthetic-report")
+        assert report_response.status_code == 200
+        assert report_response.headers["X-Frame-Options"] == "DENY"
+        assert report_response.headers.get_list("Content-Security-Policy") == [
+            previous_policy, "frame-ancestors 'none'",
+        ]

@@ -100,6 +100,14 @@ If the setup screen is unavailable, the deployment may need configuration
 or a compatible image; do not bypass the authorization or trusted-origin
 requirements. Do not put secret values in Git, chat or screenshots.
 
+### Protect local passwords
+
+Open **Settings > Security** as an Operator. By default five failures start
+a 60-second wait. Each further failure doubles it up to 15 minutes. Microsoft
+sign-in stays independent. Verify a recovery email before relying on emergency
+access. At 100 consecutive failures the password must be replaced. See
+[limits and host recovery](AUTH.md#local-sign-in-throttling).
+
 ## 4. Configure SMTP email delivery
 
 The SMTP diagnostic worker starts automatically in a normal installation.
@@ -133,9 +141,9 @@ See [password recovery setup](COMPOSE.md#optional-local-account-recovery).
 Reports are not automatically emailed by enabling the SMTP test worker. The [advisory reports guide](REPORTS.md) explains the internal and customer-facing previews and Excel export.
 
 Optional [vulnerability notifications](vulnerability-notifications.md) are disabled by default.
-Configure them per customer under Settings → Notifications. Separate external contacts can confirm
+Configure them per customer under Settings → Notifications → Recipients. Separate external contacts can confirm
 consent without a Beacon account and unsubscribe without signing in.
-Personal preferences in **Account → Advisory notifications** subscribe to newly
+Personal preferences in **Settings → Notifications → My notifications** subscribe to newly
 published advisories with confirmed matches; these are distinct from customer
 priority alerts. See the [notification guide](vulnerability-notifications.md#personal-advisory-subscriptions)
 for verified-email requirements, eligible local and managed Microsoft account types,

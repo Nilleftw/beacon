@@ -67,7 +67,7 @@ for(const width of [1512,390,320]){
   if(width!==1512)await expect(action(page,'Open navigation')).toHaveAttribute('aria-expanded','false');
   await expect(main.getByRole('heading',{level:2})).toHaveText(['Access','Integrations','Operations']);
   await expect(main.getByRole('link')).toHaveText([
-   'Teams','Users & roles','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings',
+   'Teams','Users & roles','Security','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings',
   ]);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const rows=main.locator('.settings-directory li');

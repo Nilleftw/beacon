@@ -84,12 +84,22 @@ def test_windows_report_authorized_scope_kev_fixes_stale_and_customer_aggregatio
     items = {row["device"]: row for row in report["rows"]}
     assert set(items) == {"older.example", "fixed.example", "unassessed.example"}
     assert report["vendor"] == "microsoft"
+    assert report["cvss_base_score"] is None
+    assert "\nHigh\n" in report["summary"]
     assert report["published"] == "2025-03-11" and report["updated"] == "2025-03-12"
     assert report["cves"] == [cve] and report["source_url"].endswith(cve)
+    assert report["summary"].count(report["source_url"]) == 1
+    summary = report["summary"]
+    assert "Report as of:" in summary and "Published: 2025-03-11" in summary
+    assert "Updated:" not in summary and "Catalog:" not in summary
+    assert summary.index(report["source_url"]) < summary.index("Devices running affected software")
     assert report["kev_matches"] == [cve] and report["kev_released_at"]
     assert report["counts"]["fixed"] == 1 and report["counts"]["unassessed"] == 1
     assert report["counts"]["affected_firmware"] == 1
-    assert "Review patch plans for 1 device with a confirmed fix." in report["next_steps"]
+    assert report["remediation_targets"] == [{"product": "Windows Server 2022",
+        "installed_version": "20348.100", "fix": "KB9999999 (build 20348.200)", "count": 1}]
+    assert "First verified fix shown. Choose a compatible, supported version." in summary
+    assert "Status for all 3 devices:" in summary
     assert items["older.example"]["fix"] == "KB9999999 (build 20348.200)"
     assert items["fixed.example"]["status"] == "Fixed"
     assert items["fixed.example"]["assessment"] == "Patch covered"
@@ -103,8 +113,19 @@ def test_windows_report_authorized_scope_kev_fixes_stale_and_customer_aggregatio
                    "private-other.example", str(unassessed)):
         assert secret not in shared.text
     assert "KB9999999" in shared.json()["summary"]
-    assert "OS-versioner" in shared.json()["summary"]
-    assert "åtgärd verifierad: 1" in shared.json()["summary"]
+    assert "1 of 3 registered devices is running affected software" in shared.json()["summary"]
+    assert shared.json()["summary"] == shared.json()["summaries"]["en"]
+    assert "1 av 3 registrerade enheter kör en sårbar version" in shared.json()["summaries"]["sv"]
+    assert shared.json()["customer_uncertain_count"] == 1
+    assert shared.json()["summary"].count(report["source_url"]) == 1
+    customer_summary = shared.json()["summaries"]["sv"]
+    assert "Report as of:" in shared.json()["summary"] and "Published: 2025-03-11" in shared.json()["summary"]
+    assert "Lägesbild från:" in customer_summary and "Publicerad: 2025-03-11" in customer_summary
+    assert "Uppdaterad:" not in customer_summary and "(katalog" not in customer_summary
+    assert customer_summary.index(report["source_url"]) < customer_summary.index(
+        "registrerade enheter kör en sårbar version"
+    )
+    assert "accepterad risk" not in shared.json()["summary"]
     # Optional review artifacts contain only this test's known synthetic data.
     if output := os.environ.get("BEACON_REPORT_EXAMPLES"):
         directory = Path(output)

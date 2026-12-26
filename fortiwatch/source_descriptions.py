@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import cast
 
 from fortiwatch.fortinet import advisory_url
 
@@ -204,3 +206,24 @@ def advisory_facts(entries: list[dict[str, object]]) -> dict[str, object]:
         guidance = (guidance + " / " if guidance else "") + "Workaround documented"
     return {"components": sorted(components - {""})[:5], "conditions": sorted(conditions)[:5],
             "impacts": matched_impacts(entries, set(range(min(100, len(entries))))), "guidance": guidance}
+
+
+
+def short_matched_description(row: Mapping[str, object], cve: str) -> str | None:
+    """Complete short CVE-bound source statement or uniquely scoped impact; never infer or truncate."""
+    refs = cast(list[dict[str, object]], row.get("source_descriptions", []))
+    statements = {str(ref["text"]) for ref in refs if ref.get("cve") == cve
+                  and isinstance(ref.get("text"), str) and 20 <= len(str(ref["text"])) <= 240
+                  and str(ref["text"]).isprintable()}
+    description = None
+    if len(statements) == 1:
+        description = next(iter(statements))
+    elif not statements and row.get("matched_cves") == [cve]:
+        impacts = {value for value in cast(list[object], row.get("matched_impacts", []))
+                   if isinstance(value, str) and 3 <= len(value) <= 140 and value.isprintable()}
+        if len(impacts) == 1:
+            description = next(iter(impacts))
+    title = row.get("advisory_title")
+    if description and isinstance(title, str) and description.casefold().rstrip(".") in title.casefold():
+        return None  # The title already says this; don't repeat it.
+    return description

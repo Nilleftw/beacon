@@ -268,6 +268,31 @@ the public certificate (not the key) if you need to check it on another device:
 
 No host Python, Node.js, pilot account or Cisco credentials are needed.
 
+## Post-quantum-ready TLS
+
+Beacon's direct HTTPS transport uses Python's OpenSSL TLS stack. In the
+published v0.1.0 image and the locally tested next release candidate, OpenSSL
+3.5.10 negotiated the hybrid TLS 1.3 group `X25519MLKEM768` (X25519 and
+NIST ML-KEM-768) by default with a compatible OpenSSL client. The
+installation's ECDSA P-256 certificate remains the default. Classical X25519
+also worked when explicitly selected.
+
+A synthetic ML-DSA-65 server certificate was accepted by Beacon's TLS
+initialization and used for a verified HTTPS round trip with the same client.
+This verifies the certificate and TLS library capability, not universal
+browser support or automatic PQ certificate issuance. Existing certificate
+requirements, including the configured IP identities, still apply.
+
+When a reverse proxy terminates HTTPS, its certificate, TLS policy and
+client capabilities determine the external connection. The proxy-to-Beacon
+TLS connection is separate. Hybrid key exchange protects against
+harvest-now-decrypt-later risks when negotiated; it does not make an ECDSA
+certificate post-quantum-resistant.
+
+This is verified interoperability, not a claim of FIPS validation or
+formal post-quantum compliance. See [OpenSSL TLS group configuration](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)
+for negotiation details.
+
 ## Public sources and offline installs
 
 Both online stacks start Fortinet PSIRT RSS, Cisco CSAF, CISA KEV, FortiOS

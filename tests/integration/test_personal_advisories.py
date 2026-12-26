@@ -20,6 +20,8 @@ from fortiwatch.db import ManagedLocalAccount, ManagedLocalRole, MspGrant
 from fortiwatch.findings import evaluate_asset
 from fortiwatch.importer import import_csaf
 from fortiwatch.inventory import AssetInput, TrustedPrincipal, create_asset, create_site
+from fortiwatch.kev import KEV_URL
+from fortiwatch.kev_db import import_kev
 from fortiwatch.local_auth import LocalAuthSettings, hash_password
 from fortiwatch.local_recovery import LocalRecoveryAddress
 from fortiwatch.personal_advisories import (
@@ -124,6 +126,9 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
 
     historical = publish(owner, 901, live=False)
     old = publish(owner, 902, initial=(datetime.now(UTC) - timedelta(days=30)).strftime("%Y-%m-%dT00:00:00Z"))
+    catalog = json.loads((ROOT / "tests/fixtures/cisa-kev-mini.json").read_bytes())
+    catalog["vulnerabilities"][0]["cveID"] = "CVE-2026-126232"
+    import_kev(owner, json.dumps(catalog).encode(), KEV_URL)
     current = publish(owner, 903)
     prior_exact = publish(owner, 905, initial=(datetime.now(UTC) - timedelta(hours=1)).isoformat())
     for advisory in (historical, old, current, prior_exact):
@@ -142,17 +147,32 @@ def test_current_publication_confirmed_counts_tls_and_unsubscribe(
         plain = mime.get_body(preferencelist=("plain",)).get_content()
         html = mime.get_body(preferencelist=("html",)).get_content()
         assert "Confirmed affected: 2 customers, 3 devices." in plain
+        assert "Only confirmed matches are included." in plain
+        assert (
+            'font-size:12px;line-height:16px;color:#c6c6c6;margin:8px 0">Only confirmed matches are included.'
+            in html
+        )
+        assert "Beacon matched newly published" not in plain and "Beacon matched newly published" not in html
+        assert "Counts reflect confirmed software matches" not in plain
+        assert "Counts reflect confirmed software matches" not in html
         assert "unknown.example.test" not in plain and "secret-" not in plain
         assert (
-            "Synthetic" not in plain
+            "Synthetic private site" not in plain
             and historical not in plain
             and old not in plain
             and prior_exact not in plain
         )
         assert "fortinet%3A" + current in plain
         assert "<strong>CVE-2026-126232</strong>" in html
+        assert ">High</span>" in html and ">KEV</span>" in html
+        assert "Highest matched severity: High" in plain
+        assert "· KEV" in plain
+        assert "Affected products: FortiManager" in plain
+        assert "Synthetic RADIUS certificate validation example" in plain
         assert 'href="' + ORIGIN + "/#/advisories/fortinet%3A" + current + '/home"' in html
-        assert ">Unsubscribe</a>" in html
+        assert ">Unsubscribe</a> from vulnerability notifications." in html
+        assert html.count("#/advisory-subscription/unsubscribe/") == 1
+        assert "text-decoration:underline" in html
         assert mime["To"] == "recipient@example.test"
         assert not mime["List-Unsubscribe-Post"]
         (tmp_path / "personal-advisory.html").write_text(html)
@@ -529,6 +549,30 @@ def test_upgrade_preserves_old_migration_data(personal_context):
                 SELECT gen_random_uuid(),principal_id,generation,'fortinet','synthetic',
                     ARRAY['CVE-2025-1234'],'[]'::jsonb
                 FROM personal_advisory_subscriptions WHERE principal_id=:id"""), {"id": approved})
+        migrate("0099_backup_audit")
+        with target.connect() as conn:
+            old_claim = conn.scalar(text(
+                "SELECT pg_get_functiondef('public.claim_personal_advisory(text)'::regprocedure)"
+            ))
+            old_grants = conn.scalar(text("SELECT proacl::text FROM pg_proc WHERE oid="
+                                          "'public.claim_personal_advisory(text)'::regprocedure"))
+        migrate("0100_personal_ratings")
+        with target.connect() as conn:
+            new_claim = conn.scalar(text(
+                "SELECT pg_get_functiondef('public.claim_personal_advisory(text)'::regprocedure)"
+            ))
+            assert "'kev_cves'" in new_claim and "'cvss_base_score'" in new_claim
+            assert conn.scalar(text("SELECT proacl::text FROM pg_proc WHERE oid="
+                                    "'public.claim_personal_advisory(text)'::regprocedure")) == old_grants
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "downgrade", "0099_backup_audit"], cwd=ROOT,
+            env={**os.environ, "FORTIWATCH_DATABASE_URL": target_url.render_as_string(hide_password=False)},
+            check=True, capture_output=True,
+        )
+        with target.connect() as conn:
+            assert conn.scalar(text(
+                "SELECT pg_get_functiondef('public.claim_personal_advisory(text)'::regprocedure)"
+            )) == old_claim
         migrate("head")
         with target.connect() as conn:
             assert not conn.scalar(text("SELECT enabled FROM personal_advisory_subscriptions "
@@ -584,6 +628,10 @@ def test_assignment_notification_opt_in_mail(personal_context):
     assert len(calls) == 1 and calls[0]["recipients"] == ["synthetic-assign@example.test"]
     assert "synthetic-assignment.example" not in calls[0]["body"]
     assert "FG-IR-26-247" not in calls[0]["html_body"]
+    assert ">Sign in to Beacon</a>" in calls[0]["html_body"]
+    assert "Settings → Notifications → My notifications" in calls[0]["body"]
+    assert "#/notifications" in calls[0]["html_body"]
+    assert "Unsubscribe" not in calls[0]["html_body"]
     assert deliver_assignment_notice_one(owner, object(), ORIGIN,
                                          sender=lambda *a, **kw: calls.append(kw)) is None
 

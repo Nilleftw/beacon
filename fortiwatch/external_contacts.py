@@ -7,7 +7,7 @@ import json
 import os
 import re
 import secrets
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,7 +20,7 @@ from fortiwatch.audit import record_audit
 from fortiwatch.directory_admin import directory_role
 from fortiwatch.inventory import TrustedPrincipal, authorize
 from fortiwatch.local_recovery import _validate_origin
-from fortiwatch.mail_templates import render_email
+from fortiwatch.mail_templates import external_alert_html, render_email
 from fortiwatch.smtp_delivery import (
     SMTPConfigurationError,
     SMTPDeliveryError,
@@ -58,7 +58,7 @@ def list_contacts(conn: Connection, tenant: UUID) -> dict[str, object]:
     for row in conn.execute(
         text("""
         SELECT c.id,c.name,c.role,c.email,c.verified_at IS NOT NULL AS verified,
-          c.enabled,c.critical,c.kev,
+          c.enabled,c.critical,c.high,c.kev,
           CASE WHEN c.verified_at IS NULL AND (
             (c.verification_status='PENDING' AND
              c.verification_requested_at<clock_timestamp()-interval '10 minutes')
@@ -82,7 +82,7 @@ def list_contacts(conn: Connection, tenant: UUID) -> dict[str, object]:
 
 def fields(body: dict[str, Any], *, create: bool) -> dict[str, Any]:
     required = {"name", "role", "critical", "kev"} | ({"email"} if create else {"enabled"})
-    if not required <= body.keys() or body.keys() - (required | {"email"}):
+    if not required <= body.keys() or body.keys() - (required | {"email", "high"}):
         raise ValueError("Invalid fields")
     for key, limit in (("name", 120), ("role", 80)):
         value = body[key]
@@ -94,8 +94,9 @@ def fields(body: dict[str, Any], *, create: bool) -> dict[str, Any]:
             or (key == "name" and not value)
         ):
             raise ValueError("Invalid name or role")
-    if any(type(body[key]) is not bool for key in ("critical", "kev")) or not (
-        body["critical"] or body["kev"]
+    body = {**body, "high": body.get("high", False)}
+    if any(type(body[key]) is not bool for key in ("critical", "high", "kev")) or not (
+        body["critical"] or body["high"] or body["kev"]
     ):
         raise ValueError("Invalid priorities")
     if not create and type(body["enabled"]) is not bool:
@@ -119,8 +120,8 @@ def add_contact(conn: Connection, tenant: UUID, actor: UUID, data: dict[str, Any
     conn.execute(
         text("""
         INSERT INTO external_notification_contacts
-          (tenant_id,id,name,role,email,generation,address_version,critical,kev)
-        VALUES (:tenant,:id,:name,:role,:email,:generation,:address_version,:critical,:kev)
+          (tenant_id,id,name,role,email,generation,address_version,critical,high,kev)
+        VALUES (:tenant,:id,:name,:role,:email,:generation,:address_version,:critical,:high,:kev)
     """),
         {**data, "tenant": tenant, "id": identifier, "generation": uuid4(), "address_version": uuid4()},
     )
@@ -145,33 +146,37 @@ def _contact(conn: Connection, tenant: UUID, contact: UUID) -> dict[str, Any]:
 
 
 def update_contact(conn: Connection, tenant: UUID, actor: UUID, contact: UUID, data: dict[str, Any]) -> None:
-    data = fields(data, create=False)
     current = _contact(conn, tenant, contact)
+    data = fields({**data, "high": data.get("high", current["high"])}, create=False)
     email = data.get("email", current["email"])
     changed_email = email != current["email"]
-    if data["enabled"] and (changed_email or current["verified_at"] is None):
+    # Adding High expands the consented volume/category. Require fresh
+    # confirmation, including revocation of any old verification link.
+    reconfirm = changed_email or (data["high"] and not current["high"])
+    if data["enabled"] and (reconfirm or current["verified_at"] is None):
         raise ValueError("Recipient confirmation required")
-    changed_prefs = any(data[key] != current[key] for key in ("enabled", "critical", "kev"))
-    if changed_email or changed_prefs:
+    changed_prefs = any(data[key] != current[key] for key in ("enabled", "critical", "high", "kev"))
+    if reconfirm or changed_prefs:
         cancel_jobs(conn, tenant, contact)
-    if changed_email:
+    if reconfirm:
         conn.execute(
-            text("DELETE FROM external_notification_tokens WHERE tenant_id=:tenant AND contact_id=:id"),
-            {"tenant": tenant, "id": contact},
+            text("""DELETE FROM external_notification_tokens WHERE tenant_id=:tenant AND contact_id=:id
+                    AND (:changed_email OR purpose='verify')"""),
+            {"tenant": tenant, "id": contact, "changed_email": changed_email},
         )
     conn.execute(
         text("""
         UPDATE external_notification_contacts SET
-          name=:name,role=:role,email=:email,critical=:critical,kev=:kev,enabled=:enabled,
+          name=:name,role=:role,email=:email,critical=:critical,high=:high,kev=:kev,enabled=:enabled,
           generation=CASE WHEN :reset THEN :generation ELSE generation END,
           enabled_at=CASE WHEN :reset THEN clock_timestamp() ELSE enabled_at END,
           next_digest_at=CASE WHEN :reset THEN clock_timestamp() ELSE next_digest_at END,
           address_version=CASE WHEN :changed_email THEN :version ELSE address_version END,
-          verified_at=CASE WHEN :changed_email THEN NULL ELSE verified_at END,
-          verification_status=CASE WHEN :changed_email THEN 'NOT_REQUESTED' ELSE verification_status END,
-          verification_job=CASE WHEN :changed_email THEN NULL ELSE verification_job END,
-          verification_requested_at=CASE WHEN :changed_email THEN NULL ELSE verification_requested_at END,
-          verification_lease_until=CASE WHEN :changed_email THEN NULL ELSE verification_lease_until END
+          verified_at=CASE WHEN :reconfirm THEN NULL ELSE verified_at END,
+          verification_status=CASE WHEN :reconfirm THEN 'NOT_REQUESTED' ELSE verification_status END,
+          verification_job=CASE WHEN :reconfirm THEN NULL ELSE verification_job END,
+          verification_requested_at=CASE WHEN :reconfirm THEN NULL ELSE verification_requested_at END,
+          verification_lease_until=CASE WHEN :reconfirm THEN NULL ELSE verification_lease_until END
         WHERE tenant_id=:tenant AND id=:id
     """),
         {
@@ -179,7 +184,8 @@ def update_contact(conn: Connection, tenant: UUID, actor: UUID, contact: UUID, d
             "email": email,
             "tenant": tenant,
             "id": contact,
-            "reset": changed_email or changed_prefs,
+            "reset": reconfirm or changed_prefs,
+            "reconfirm": reconfirm,
             "changed_email": changed_email,
             "generation": uuid4(),
             "version": uuid4(),
@@ -270,13 +276,18 @@ def deliver_verification_one(
     token = secrets.token_urlsafe(32)
     with engine.begin() as conn:
         job = conn.execute(
-            text("SELECT * FROM public.claim_external_verification(:digest)"), {"digest": token_digest(token)}
+            text("SELECT * FROM public.claim_external_verification_priorities(:digest)"),
+            {"digest": token_digest(token)}
         ).one_or_none()
     if job is None:
         return None
     title = "Confirm vulnerability notifications"
+    selected = ", ".join(label for selected, label in (
+        (job.critical, "Critical severity"), (job.high, "High severity"), (job.kev, "CISA KEV")
+    ) if selected)
     paragraphs = [
         "You have been invited to receive vulnerability notification emails from a Beacon installation.",
+        f"Selected priorities: {selected}.",
         "Confirm within 24 hours if you agree to receive these emails. You do not need a Beacon account.",
         "If you did not expect this message, ignore it. No notification subscription will be enabled.",
     ]
@@ -303,6 +314,13 @@ def deliver_verification_one(
     return result
 
 
+
+def _external_alert_rating_text(severity: str, score: float | None, kev: bool) -> str:
+    labels = [severity + (f" {score:.1f}" if score is not None else "")] if severity else []
+    if kev:
+        labels.append("KEV")
+    return f" ({', '.join(labels)})" if labels else ""
+
 def deliver_external_alert_one(
     engine: Engine, settings: SMTPSettings | None, origin: str, sender: Callable[..., None] = send_text
 ) -> str | None:
@@ -328,22 +346,65 @@ def deliver_external_alert_one(
         for cve in counts:
             if cve in item["critical_cves"]:
                 flags[cve].add("Critical")
+            if cve in item.get("high_cves", []):
+                flags[cve].add("High")
             if cve in item["kev_cves"]:
                 flags[cve].add("KEV")
-    title = "Priority vulnerability update"
+    associations: dict[str, dict[tuple[str, str], Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
+    ratings: dict[str, list[tuple[str, float | None]]] = defaultdict(list)
+    for item in job.items:
+        title = item.get("advisory_title") or "Vendor advisory title unavailable"
+        product = item.get("matched_product") or "Product unavailable"
+        if item.get("matched_product") and item.get("matched_version"):
+            product += " " + item["matched_version"]
+        for cve in item["cves"]:
+            if cve in counts:
+                details = item.get("cve_details", {}).get(cve, {})
+                description = details.get("description") or ""
+                associations[cve][title, description][product] += 1
+                ratings[cve].append((details.get("severity") or "", details.get("score")))
+    items = []
+    for cve, count in sorted(counts.items()):
+        observed = set(ratings[cve])
+        grade, score = next(iter(observed)) if len(observed) == 1 else ("", None)
+        # Critical flag comes from the exact selected CVE match. If other
+        # matched products disagree, never combine a score with that flag.
+        severity = ("Critical" if "Critical" in flags[cve] else
+                    "High" if "High" in flags[cve] else grade.title())
+        if severity.upper() != grade or not isinstance(score, (float, int)) or not 0 <= score <= 10:
+            score = None
+        detail = [(title, description,
+                   [f"{product} ({n} new {'match' if n == 1 else 'matches'})"
+                    for product, n in sorted(products.items())])
+                  for (title, description), products in sorted(associations[cve].items())]
+        items.append((cve, count, severity, score, "KEV" in flags[cve], detail))
     paragraphs = [
-        f"Beacon identified {len(job.items)} new priority device/advisory "
-        f"{'match' if len(job.items) == 1 else 'matches'} for {job.customer}.",
-        *[
-            f"{cve}: {count} {'match' if count == 1 else 'matches'} "
-            f"(includes {', '.join(sorted(flags[cve]))}). "
-            f"Public record: https://www.cve.org/CVERecord?id={cve}"
-            for cve, count in sorted(counts.items())
-        ],
-        "Please coordinate with your security team to review the vendor advisory, assess exposure, "
-        "and plan the vendor-supported update or applicable mitigation. A software match does not establish "
-        "that exploitation has occurred.",
-        "To stop these emails, use the unsubscribe link. No Beacon account is needed.",
+        f"Security notification · {job.customer}",
+        "New vulnerabilities matched to your devices",
+        *(
+            [
+                "New matches have been identified for your registered devices.",
+                *[
+                    f"{cve}: {count} new {'match' if count == 1 else 'matches'}"
+                    + _external_alert_rating_text(severity, score, kev)
+                    + f"\nhttps://www.cve.org/CVERecord?id={cve}"
+                    + "".join(f"\n{title}" + (f"\n{description}" if description else "")
+                              + f"\nAffected products / versions: {', '.join(products)}"
+                              for title, description, products in detail)
+                    for cve, count, severity, score, kev, detail in items
+                ],
+                "A device may be affected by more than one CVE.",
+                *(["KEV: Known to have been exploited in attacks."]
+                  if any(item[4] for item in items) else []),
+                "Recommended action: Review the affected software and install a compatible, supported fix "
+                "where available.",
+                "A software match does not establish that an attack has occurred.",
+            ] if items else [
+                "No CVE details are available for this notification. "
+                "Ask your security team to review the advisory.",
+            ]
+        ),
+        "Unsubscribe from vulnerability notifications:",
     ]
     url = f"{origin}/#/contact-notifications/unsubscribe/{token}"
     try:
@@ -352,7 +413,7 @@ def deliver_external_alert_one(
             recipients=[job.address],
             subject="Beacon priority vulnerability update",
             body="\n\n".join([*paragraphs, url]),
-            html_body=render_email(title, paragraphs, action=("Unsubscribe", url), emphasize_cve=True),
+            html_body=external_alert_html(job.customer, items, url),
             message_id=job.id,
         )
         result = "ACCEPTED"

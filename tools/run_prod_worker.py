@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from fortiwatch.db import PrincipalGrant, Tenant
 from fortiwatch.finding_alerts import stage_digest
+from fortiwatch.global_advisory_recipients import stage_global_advisories
 from fortiwatch.inventory import TrustedPrincipal, global_role
 from fortiwatch.jobs import ReconciliationCursor, process_one, reconcile_tenant, reconcile_tenant_page
 from fortiwatch.personal_advisories import stage_personal_advisories
@@ -107,9 +108,17 @@ def _stage_personal(engine: Engine, principal: TrustedPrincipal) -> None:
         with engine.begin() as conn:
             if conn.scalar(select(global_role(principal.id))) not in {"admin", "analyst"}:
                 return
-        stage_personal_advisories(engine, principal, authorized_customer_ids(engine, principal))
+        customer_ids = authorized_customer_ids(engine, principal)
+        stage_personal_advisories(engine, principal, customer_ids)
     except Exception as exc:  # noqa: BLE001 - optional alerts cannot stop evaluation
         logging.getLogger(__name__).warning("Personal advisory staging deferred: %s", type(exc).__name__)
+    try:
+        with engine.begin() as conn:
+            if conn.scalar(select(global_role(principal.id))) not in {"admin", "analyst"}:
+                return
+        stage_global_advisories(engine, principal, authorized_customer_ids(engine, principal))
+    except Exception as exc:  # noqa: BLE001 - optional alerts cannot stop evaluation
+        logging.getLogger(__name__).warning("Recurring advisory staging deferred: %s", type(exc).__name__)
 
 
 def run_customer_round(

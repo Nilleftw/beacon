@@ -8,7 +8,6 @@ from sqlalchemy import Connection, delete, select, text
 
 from fortiwatch.db import AuthSession, ManagedLocalAccount
 from fortiwatch.inventory import TrustedPrincipal, authorize
-from fortiwatch.local_auth import verify_password
 from fortiwatch.local_recovery import (
     LOCAL,
     LocalRecoveryChallenge,
@@ -17,6 +16,7 @@ from fortiwatch.local_recovery import (
     _token_digest,
     verify_enrollment,
 )
+from fortiwatch.login_protection import verify_enrollment_password
 from fortiwatch.smtp_delivery import valid_mailbox
 
 Account = ManagedLocalAccount
@@ -55,7 +55,7 @@ def enqueue_managed_enrollment(
     local, domain = proposed_email.rsplit("@", 1)
     proposed_email = f"{local}@{domain.lower()}"
     account = conn.execute(
-        select(Account.password_hash)
+        select(Account.password_hash, Account.username)
         .where(
             Account.principal_id == principal,
             Account.blocked_at.is_(None),
@@ -66,7 +66,9 @@ def enqueue_managed_enrollment(
     if (
         account is None
         or not _lock_session(conn, principal, session_hash)
-        or not verify_password(current_password, account.password_hash)
+        or not verify_enrollment_password(
+            conn, account.username, current_password, account.password_hash,
+        )
     ):
         return
     stamp = _digest(account.password_hash)

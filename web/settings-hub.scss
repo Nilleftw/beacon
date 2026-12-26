@@ -69,3 +69,8 @@
  .cds--inline-notification__title {overflow-wrap:anywhere;}
  .cds--list-box__label {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 }
+
+.notification-settings-page {
+ .cds--tile, .cds--stack, .cds--css-grid-column, .cds--inline-notification {min-inline-size:0;max-inline-size:100%;}
+ .cds--inline-notification__title, .cds--inline-notification__subtitle {overflow-wrap:anywhere;}
+}
