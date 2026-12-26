@@ -51,7 +51,7 @@ For a new installation, use Docker Engine with Compose v2 on an amd64 Linux host
    docker compose --profile host-admin run --rm --no-deps initial-password
    ```
 
-5. Sign in as `operator` and choose a new password of at least 16 characters. The initial password expires after one hour; rerun the retrieval command if needed.
+5. Sign in as `operator` and choose and confirm a new password of at least 16 characters. The initial password expires after one hour; rerun the retrieval command if needed.
 
 See the [installation guide](docs/COMPOSE.md) for certificates, network access, source builds and updates. Check **Settings → System status** for source sync progress before assessing your inventory.
 

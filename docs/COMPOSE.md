@@ -71,7 +71,7 @@ A local pilot can also have its own overrides; those are not shipped here.
    For a LAN installation use the configured private address instead of
    loopback and the actual `BEACON_HTTPS_PORT`, for example
    `https://192.168.1.10:19444`. Verify the certificate and sign in as
-   `operator`. You must choose a different password
+   `operator`. You must choose and confirm a different password
    of at least 16 characters before you receive a session. Save it securely
    and test local access before enabling Microsoft sign-in.
 5. For later changes, sign in locally and use **Account → Change password**.

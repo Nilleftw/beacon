@@ -44,6 +44,7 @@ const chosenPassword = require('node:crypto').randomBytes(24).toString('base64ur
   const own=member.getByLabel(/Choose a password/);
   await expect(own).toBeFocused();
   await own.fill(chosenPassword);
+  await member.getByLabel('Confirm new password').fill(chosenPassword);
   await member.getByRole('button',{name:'Set password and sign in',exact:true}).press('Enter');
   await expect(member.getByRole('button',{name:'Account',exact:true})).toBeVisible();
   assert.equal((await member.request.get(new URL('/api/system/accounts',origin).href)).status(),403);

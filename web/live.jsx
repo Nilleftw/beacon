@@ -226,18 +226,24 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
  }
  const [user,setUser]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [setup,setSetup]=useState(false),[newPassword,setNewPassword]=useState(''),[newPasswordError,setNewPasswordError]=useState('');
+ const [confirmation,setConfirmation]=useState('');
+ const mismatch=confirmation!==''&&newPassword!==confirmation;
  function editCredential(set,value){
   if(setup||busy)return;
   set(value);
   setError('');
  }
- async function submit(e){e.preventDefault();if(busy)return;setBusy(true);setError('');setNewPasswordError('');try{
+ async function submit(e){
+  e.preventDefault();
+  if(busy)return;
+  if(setup&&newPassword!==confirmation){document.getElementById('login-new-password-confirm')?.focus();return;}
+  setBusy(true);setError('');setNewPasswordError('');try{
   const result=await api('/auth/local/login',{method:'POST',json:{
    username:user,password,...(setup?{new_password:newPassword}:{}),
   },csrf:false});
   if(result?.login_state==='PASSWORD_SETUP_REQUIRED'){setSetup(true);return;}
   if(result?.login_state==='CHOOSE_DIFFERENT_PASSWORD'){setNewPasswordError('Choose a different password from the one-time password.');return;}
-  setPassword('');setNewPassword('');onLogin();
+  setPassword('');setNewPassword('');setConfirmation('');onLogin();
  }catch(error){const message=setup?passwordPolicyMessage(error.code):'';if(message){setNewPasswordError(message);requestAnimationFrame(()=>document.getElementById('login-new-password')?.focus());}else setError('Sign-in failed. Check your username and password.');}finally{setBusy(false);}}
  return <div className="sign-in-page"><section className="sign-in-panel" aria-labelledby="sign-in-heading">
   <Stack gap={5}>
@@ -258,13 +264,17 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
       <Stack gap={4}>
        <TextInput id="login-user" labelText="Username" autoComplete="username" value={user} readOnly={setup||busy} onChange={e=>editCredential(setUser,e.target.value)} required/>
        <PasswordInput id="login-password" labelText={setup?'One-time password':'Password'} autoComplete="current-password" value={password} readOnly={setup||busy} onChange={e=>editCredential(setPassword,e.target.value)} required/>
-       {setup&&<PasswordInput id="login-new-password" labelText="Choose a password (at least 16 characters)"
+       {setup&&<><PasswordInput id="login-new-password" labelText="Choose a password (at least 16 characters)"
         autoComplete="new-password" autoFocus value={newPassword} minLength={16} maxLength={1024}
         invalid={Boolean(newPasswordError)} invalidText={newPasswordError}
-        onChange={event=>{setNewPassword(event.target.value);setNewPasswordError('');}} required/>}
+        onChange={event=>{setNewPassword(event.target.value);setNewPasswordError('');}} required readOnly={busy}/>
+       <PasswordInput id="login-new-password-confirm" labelText="Confirm new password"
+        autoComplete="new-password" value={confirmation} maxLength={1024} required readOnly={busy}
+        invalid={mismatch} invalidText="The new passwords do not match."
+        onChange={event=>setConfirmation(event.target.value)}/></>}
       </Stack>
       <Button type="submit" kind={renewalRequired?'tertiary':'primary'} size="md" disabled={busy} renderIcon={ArrowRight}>{setup?'Set password and sign in':busy?'Signing in…':'Sign in'}</Button>
-      {setup&&<Button kind="ghost" size="md" disabled={busy} onClick={()=>{setSetup(false);setNewPassword('');setError('');setNewPasswordError('');requestAnimationFrame(()=>document.getElementById('login-user')?.focus());}}><BackLabel>Back to sign in</BackLabel></Button>}
+      {setup&&<Button kind="ghost" size="md" disabled={busy} onClick={()=>{setSetup(false);setNewPassword('');setConfirmation('');setError('');setNewPasswordError('');requestAnimationFrame(()=>document.getElementById('login-user')?.focus());}}><BackLabel>Back to sign in</BackLabel></Button>}
      </Stack></Layer>
     </form>}
     {entra&&<Button href={microsoftLoginPath(microsoftLoginUrl)} kind={showLocal||renewalRequired?'tertiary':'primary'} size="md" renderIcon={ArrowRight}>Sign in with Microsoft</Button>}
@@ -2266,10 +2276,11 @@ function WorkspaceTeam({team,setTeam,teamOptions,teamAvailability,compact,onOpen
 function ChangePassword({onClose}){
  const [password,current]=useState(''),[next,choose]=useState(''),[confirm,repeat]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(false),[newPasswordError,setNewPasswordError]=useState('');
+ const mismatch=confirm!==''&&next!==confirm;
  async function submit(){
   if(done){onClose();return;}
   if(busy)return;
-  if(next!==confirm){setError('The new passwords do not match.');return;}
+  if(next!==confirm){document.getElementById('confirm-password')?.focus();return;}
   if(next===password||!next.trim()){setNewPasswordError('Choose a different password.');return;}
   setBusy(true);setError('');setNewPasswordError('');
   try{
@@ -2287,7 +2298,7 @@ function ChangePassword({onClose}){
    {error&&<Notice message={error}/>}
    <PasswordInput id="current-password" labelText="Current password" autoComplete="current-password" value={password} onChange={e=>current(e.target.value)} maxLength={1024}/>
    <PasswordInput id="next-password" labelText="New password (at least 16 characters)" autoComplete="new-password" value={next} invalid={Boolean(newPasswordError)} invalidText={newPasswordError} onChange={e=>{choose(e.target.value);setNewPasswordError('');}} maxLength={1024}/>
-   <PasswordInput id="confirm-password" labelText="Confirm new password" autoComplete="new-password" value={confirm} onChange={e=>repeat(e.target.value)} maxLength={1024}/>
+   <PasswordInput id="confirm-password" labelText="Confirm new password" autoComplete="new-password" value={confirm} onChange={e=>repeat(e.target.value)} maxLength={1024} invalid={mismatch} invalidText="The new passwords do not match."/>
   </Stack>}
  </Modal>;
 }
