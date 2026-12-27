@@ -2,7 +2,7 @@
 
 ## Versions
 
-- [v0.1.3](v0.1.3.md): draft patch release notes, pending approval.
+- [v0.1.3](v0.1.3.md): patch release notes; [GitHub release and assets](https://github.com/Nilleftw/beacon/releases/tag/v0.1.3).
 
 - [v0.1.2](v0.1.2.md): patch release notes; [GitHub release and assets](https://github.com/Nilleftw/beacon/releases/tag/v0.1.2).
 
