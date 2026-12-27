@@ -325,7 +325,10 @@ docker compose stop entra-sync
 
 The override keeps previously imported data and named volumes. Do not opt in to
 its `enable-public-advisories` profile when staying offline. It is not a network
-deny rule. Pre-stage any required registry and build dependencies. The offline overlay also excludes
+deny rule. It also forces optional Beacon release checking off. The check is off by default
+otherwise and can be enabled by an Operator under Settings → System status;
+`BEACON_RELEASE_CHECK_ENABLED=0` enforces offline behavior without changing the saved choice.
+Pre-stage any required registry and build dependencies. The offline overlay also excludes
 Checker and SMTP diagnostics unless you explicitly select `checker` or
 `smtp`. Remove any inherited profile selections, including `recovery` and `entra-sync`, for
 a fully offline start. Explicitly targeting a service can also start it.

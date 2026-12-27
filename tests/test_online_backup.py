@@ -91,6 +91,7 @@ def test_backup_service_boundary():
         "entra_graph_settings",
         "checker_control",
         "checker_credentials",
+        "release_notices",
     }
     assert all(v.endswith(":ro") or v.startswith("backup_socket:") for v in worker["volumes"])
     assert not any(
@@ -99,3 +100,20 @@ def test_backup_service_boundary():
     )
     assert services["recover"]["profiles"] == ["host-admin"]
     assert services["recover"]["networks"] == ["database"]
+
+
+
+def test_release_notice_state_is_optional_reviewable_backup_config(tmp_path):
+    (tmp_path / "tls").mkdir()
+    (tmp_path / "tls/server.crt").write_bytes(b"synthetic certificate")
+    (tmp_path / "tls/server.key").write_bytes(b"synthetic key")
+    before = settings(tmp_path)
+    assert "release-notices/state.json" not in before
+    directory = tmp_path / "release-notices"
+    directory.mkdir()
+    (directory / "state.json").write_text('{"enabled":false}')
+    after = settings(tmp_path)
+    assert after["release-notices/state.json"] == b'{"enabled":false}'
+    for value in (before, after):
+        parts = {**value, "database.dump": b"PGDMP-synthetic-private-value"}
+        assert unpack(pack(parts, "full", IDENTITIES, PASSWORD), PASSWORD) == (IDENTITIES, parts)

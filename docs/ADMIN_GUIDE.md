@@ -195,3 +195,31 @@ Review the [network requirements](NETWORK.md) and verify the exact release
 before using customer data. Follow [safe updates](COMPOSE.md#upgrades-and-backups).
 
 If a vendor, product or workflow is missing, see [Contributing](../CONTRIBUTING.md#request-or-add-a-feature).
+
+
+## Beacon updates
+
+Operators can turn on **Check for new releases** in **Settings → System status**.
+Checks are off by default. When enabled, Beacon checks the official public GitHub
+release API at most once per 24 hours using no account credentials, inventory,
+installed version or installation identifiers. A newer stable release produces a
+dismissible Overview notification with **How to update**. Dismissal is saved for
+that account and release; a newer release may notify again. System status retains
+the last verified result and version-specific notes after dismissal. A failed
+check does not affect normal use and an expired cached result does not trigger a
+new notification. Beacon never downloads or installs an update automatically.
+
+After a recorded upgrade, Operator accounts see a one-time confirmation; releases
+explicitly marked as feature or major may show a What's new dialog instead of a
+patch banner. The first observed version establishes a baseline; rollbacks are
+not described as upgrades. These local confirmations still work offline.
+
+The setting and dismissal state are stored in the private `release_notices`
+volume, shared read-only only with the online backup worker. A full application
+backup includes its state when present; during recovery it is held for host-admin
+review, not automatically activated. Database-only backups do not transfer these
+preferences. The current Compose files are required for persistent notices.
+The offline overlay or `BEACON_RELEASE_CHECK_ENABLED=0` in the Compose environment
+forces the check off without changing the saved preference; a host firewall can
+also deny GitHub egress. See [Network requirements](NETWORK.md) and
+[Existing installations](RELEASING.md#existing-installations).

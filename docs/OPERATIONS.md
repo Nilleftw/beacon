@@ -160,7 +160,12 @@ For a reviewed matching certificate, have the host administrator install both
 `tls/server.crt` and `tls/server.key` into the empty target TLS volume before
 setup, owned by 10001 with mode 0600. Reconfigure integrations using Settings
 with rotated credentials and verify the Entra registration before enabling it.
-Do not copy an old enabled flag into a running worker.
+Do not copy an old enabled flag into a running worker. The optional release notice state is also held for review;
+checks remain off in a fresh recovered installation until explicitly enabled.
+For a reviewed state file, the host administrator can restore
+`release-notices/state.json` to the empty `release_notices` volume before web
+startup, owned by 10001 with mode 0600. Set `BEACON_RELEASE_CHECK_ENABLED=0`
+for offline recovery; database-only recovery does not contain this file.
 
 Run the initializer again to distribute the recovered installation IDs, then start only setup and web.
 

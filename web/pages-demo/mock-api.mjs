@@ -178,18 +178,29 @@ let demoAssignmentPreference={available:true,enabled:false};
 let demoSecurityPolicy={failed_attempts:5,initial_seconds:60,maximum_minutes:15};
 const demoBuild=typeof __BEACON_DEMO_BUILD__==='undefined'
  ? {running_version:null,running_build_revision:null,interactive_demo:true}:__BEACON_DEMO_BUILD__;
+let demoRelease={configured:true,can_configure:true,enabled:true,phase:'available',running_version:demoBuild.running_version,
+ latest_version:'99.0.1',last_checked_at:null,available_notice:'99.0.1',installed_notice:null,release_kind:'patch',release_summary:[],interactive_demo:true};
+let demoReleaseDismissed=false;
 function mock(url,method,body){
  const path=url.pathname; const data=()=>{try{return JSON.parse(body||'{}')}catch{return {}}};
  // All administrative/external updates fail closed. Only the explicitly simulated
  // workflow and preferences below may mutate in-memory demo state.
- if(method!=='GET'&&!((method==='POST'&&['/auth/logout','/api/findings/assignment/batch','/api/findings/workflow/batch','/api/account/assignment-notifications/read'].includes(path))||
-  (method==='PUT'&&['/api/account/advisory-subscription','/api/settings/vulnerability-notifications','/api/account/assignment-notifications/preference','/api/settings/security'].includes(path))||
+ if(method!=='GET'&&!((method==='POST'&&['/auth/logout','/api/findings/assignment/batch','/api/findings/workflow/batch','/api/account/assignment-notifications/read','/api/release-notices/dismiss'].includes(path))||
+  (method==='PUT'&&['/api/account/advisory-subscription','/api/settings/vulnerability-notifications','/api/account/assignment-notifications/preference','/api/settings/security','/api/release-notices'].includes(path))||
   (/^\/api\/findings\/[^/]+\/[^/]+\/[^/]+\/(assignment|workflow)$/.test(path)&&
    (method==='PUT'&&path.endsWith('/assignment')||method==='POST'&&path.endsWith('/workflow')))))return {error:{code:'DEMO_ACTION_DISABLED'}};
  if(path==='/auth/session')return {authenticated:true,auth_mode:'demo',username:'demo-operator',account_label:'demo-operator',can_manage_accounts:true,can_manage_sso:true,can_manage_security:true,can_change_password:false};
  if(path==='/auth/logout'&&method==='POST'){location.hash='#/';location.reload();return 204;}
  if(path==='/api/report-mail/recipients')return {items:[],smtp_ready:false};
  if(path==='/api/about')return demoBuild;
+ if(path==='/api/release-notices'){
+  if(method==='PUT'){if(typeof data().enabled!=='boolean')return {error:{code:'DEMO_INVALID_SELECTION'}};demoRelease={...demoRelease,enabled:data().enabled,phase:data().enabled?'available':'disabled',available_notice:data().enabled&&!demoReleaseDismissed?'99.0.1':null};}
+  return demoRelease;
+ }
+ if(path==='/api/release-notices/dismiss'&&method==='POST'){
+  if(data().kind!=='available'||data().version!=='99.0.1')return {error:{code:'DEMO_INVALID_SELECTION'}};
+  demoReleaseDismissed=true;demoRelease={...demoRelease,available_notice:null};return demoRelease;
+ }
  if(path==='/api/context')return {tenant_id:workspaces[0].id,name:'Synthetic demo workspace',can_assign_team:false,source_health_by_vendor:{},running_build_revision:demoBuild.running_build_revision};
  if(path==='/api/teams')return list(teams);
  if(path==='/api/msp/workspaces')return list(workspaces);

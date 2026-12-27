@@ -29,6 +29,7 @@ FILES = (
     "entra-graph-settings/settings.json",
     "checker-control/enabled.json",
     "checker-credentials/credentials.json",
+    "release-notices/state.json",
     "tls/server.crt",
     "tls/server.key",
 )

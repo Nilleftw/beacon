@@ -46,10 +46,11 @@ firewall policy. See [Networking in Compose](https://docs.docker.com/compose/how
 | `fortios-catalog` (optional Cisco ASA/FTD/ISE catalogs) | `www.cisco.com` | HTTPS TCP 443 | Public release and compatibility documentation. This rule applies to the catalog worker in addition to the Cisco advisory worker. |
 | `fortinet-lifecycle` | `support.fortinet.com` (`/rss/Hardware.xml`, `/rss/Software.xml`) | HTTPS TCP 443 | Fortinet model and firmware-branch support dates |
 | `msrc` (optional sync) | `api.msrc.microsoft.com`, `learn.microsoft.com` | HTTPS TCP 443 | Windows Server CVRF advisory revisions and published monthly build/KB catalog; no inbound listening port |
+| `web` (optional release check) | `api.github.com` | HTTPS TCP 443 | `GET /repos/Nilleftw/beacon/releases/latest`, at most once per 24 hours. Off by default; no credentials, inventory, installed version, or installation identifiers sent. No redirects, package downloads or telemetry. |
 | Docker host and container DNS forwarding | Approved DNS resolvers | UDP and TCP 53 | Name resolution |
 | Docker host | Approved time service | UDP 123 for NTP, if used | Host time; containers inherit the host clock |
 
-With local accounts, the web app, evaluator and database do not require
+With local accounts and release checking disabled, the web app, evaluator and database do not require
 public Internet egress. Both online variants start Fortinet RSS, Cisco CSAF,
 CISA KEV, FortiOS catalog, Fortinet lifecycle and Fortinet historical PSIRT
 workers by default. The MSRC worker also starts in the online stack, but

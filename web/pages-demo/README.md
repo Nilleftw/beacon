@@ -70,3 +70,7 @@ Default project URL: https://nilleftw.github.io/beacon/ (no custom domain needed
 
 For later public demo updates, repeat the local build and review before updating
 the artifact branch. Do not automatically publish from application pushes.
+
+The update notification and check preference use explicitly fictional, in-memory
+release state (sample v99.0.1). Dismissal and toggles reset on reload. No release
+API requests, update downloads or production settings are accessed.

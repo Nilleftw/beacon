@@ -241,6 +241,7 @@ services:
       - entra_graph_settings:/var/lib/beacon/entra-graph-settings:ro
       - checker_control:/var/lib/beacon/checker-control:ro
       - checker_credentials:/var/lib/beacon/checker-credentials:ro
+      - release_notices:/var/lib/beacon/release-notices:ro
 
   recover:
     <<: *app
@@ -273,6 +274,8 @@ services:
       BEACON_ENTRA_SYNC_AVAILABLE: "1"
       BEACON_RUNTIME_MAINTENANCE_STATUS_DIR: /var/lib/beacon/maintenance
       BEACON_RUNTIME_MAINTENANCE_REQUEST_DIR: /var/lib/beacon/maintenance-requests
+      BEACON_RUNTIME_RELEASE_NOTICE_DIR: /var/lib/beacon/release-notices
+      BEACON_RELEASE_CHECK_ENABLED: "${BEACON_RELEASE_CHECK_ENABLED:-1}"
       BEACON_RUNTIME_SMTP_SETTINGS_DIR: /var/lib/beacon/smtp-settings
       BEACON_RUNTIME_SMTP_HEARTBEAT_DIR: /var/lib/beacon/smtp-heartbeat
       BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
@@ -298,6 +301,7 @@ services:
       - entra_graph_settings:/var/lib/beacon/entra-graph-settings
       - maintenance_state:/var/lib/beacon/maintenance:ro
       - maintenance_requests:/var/lib/beacon/maintenance-requests
+      - release_notices:/var/lib/beacon/release-notices
       - smtp_settings:/var/lib/beacon/smtp-settings
       - smtp_heartbeat:/var/lib/beacon/smtp-heartbeat:ro
       - kev_sync:/var/lib/beacon/kev-sync
@@ -533,6 +537,7 @@ volumes:
   backup_config:
   maintenance_state:
   maintenance_requests:
+  release_notices:
   entra_settings:
   smtp_settings:
   smtp_heartbeat:

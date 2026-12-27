@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from pathlib import Path
+from threading import Event, Thread
+from time import time as clock_time
 from typing import Annotated, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -20,6 +22,7 @@ from sqlalchemy import Connection, create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
+from beacon import release_notices
 from beacon.action_notices import action_notices
 from beacon.advisory_display import affected_ranges_by_vulnerability, catalog_kev_matches
 from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity, affected_product_names
@@ -528,6 +531,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        release_stop = Event()
         try:
             if isinstance(settings, ProductionApiSettings):
                 verify_production_database(
@@ -557,8 +561,13 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             bootstrap_password_hash(conn, local, "local" if local_mode else "hybrid")
                     except PermissionError:
                         raise RuntimeError("Bootstrap Operator credential state is unavailable") from None
+                release_directory = release_notices.configured_directory()
+                if release_directory is not None:
+                    Thread(target=release_notices.worker, args=(release_directory, release_stop),
+                           name="beacon-release-notices", daemon=True).start()
             yield
         finally:
+            release_stop.set()
             engine.dispose()
 
     app = FastAPI(title="Beacon API", lifespan=lifespan)
@@ -1016,6 +1025,53 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         with engine.begin() as connection:
             authorize(connection, principal, tenant_id)
             return current_scope_review(connection, limit, offset)
+
+    def release_operator(request: Request, *, write: bool = False) -> TrustedPrincipal:
+        principal, _ = request_scope(request, write=write)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        return principal
+
+    @app.get("/api/release-notices")
+    def release_notice_status(request: Request) -> dict[str, object]:
+        principal = release_operator(request)
+        try:
+            return release_notices.status(
+                release_notices.configured_directory(), principal.id, running_version(), int(clock_time()),
+                host_enabled=release_notices.host_allows_check(),
+            )
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
+
+    @app.put("/api/release-notices")
+    def release_notice_configure(
+        body: release_notices.ConfigureNotice, request: Request,
+    ) -> dict[str, object]:
+        principal = release_operator(request, write=True)
+        directory = release_notices.configured_directory()
+        if directory is None or not release_notices.host_allows_check():
+            raise HTTPException(status_code=409, detail={"code": "RELEASE_CHECK_DEPLOYMENT_DISABLED"})
+        try:
+            return release_notices.configure(directory, principal.id, running_version(), int(clock_time()),
+                                             enabled=body.enabled, host_enabled=True)
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
+
+    @app.post("/api/release-notices/dismiss")
+    def release_notice_dismiss(body: release_notices.DismissNotice, request: Request) -> dict[str, object]:
+        principal = release_operator(request, write=True)
+        directory = release_notices.configured_directory()
+        if directory is None:
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"})
+        try:
+            return release_notices.dismiss(
+                directory, principal.id, running_version(), int(clock_time()), body,
+                host_enabled=release_notices.host_allows_check(),
+            )
+        except release_notices.ReleaseNoticeError:
+            raise HTTPException(status_code=409, detail={"code": "RELEASE_NOTICE_CHANGED"}) from None
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
 
     @app.get("/api/about")
     def about(request: Request) -> dict[str, object]:

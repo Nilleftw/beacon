@@ -34,6 +34,16 @@ try{
   const snapshot=async(name)=>{await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:output+'/'+width+'-'+name+'.png',fullPage:true,animations:'disabled'});};
   await expect(main.getByText('Interactive demo',{exact:true})).toBeVisible();
   await expect(main.getByRole('heading',{name:'Overview',exact:true})).toBeVisible();
+  const updateNotice=main.getByRole('status').filter({hasText:'Sample: Beacon v99.0.1 is available'});
+  await expect(updateNotice).toBeVisible();
+  await snapshot('release-sample');
+  await updateNotice.getByRole('button',{name:'View sample',exact:true}).click();
+  await expect(main.getByRole('region',{name:'Beacon updates'})).toContainText('Fictional release state.');
+  await expect(main.getByRole('region',{name:'Beacon updates'})).toContainText('v99.0.1');
+  await snapshot('release-system');
+  await page.evaluate(()=>location.hash='#/');
+  await updateNotice.getByRole('button',{name:'Dismiss available update',exact:true}).click();
+  await expect(updateNotice).toHaveCount(0);
   await expect(main.getByRole('link',{name:/My work: 1 open finding/})).toBeVisible();
   await snapshot('overview');
   await page.goto(base+'#/advisories');

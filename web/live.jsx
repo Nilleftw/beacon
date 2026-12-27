@@ -17,6 +17,7 @@ import {Add,ArrowRight,Asleep,ChevronDown,Home,BareMetalServer,ShieldAlert,Edit,
 import {FirmwareCatalog,firmwareReleaseForKey,firmwareScopeLabel,matchesInstalledFirmware,releaseProduct} from './parity.jsx';
 import {advisorySources,advisorySyncSummary,sourceHistoryLabel,sourceRunDescription,AssessmentJobs,AuditHistory,DeliveryHistory,SourceHealthTable,SyncHistory,SyncOverview,SystemIssues} from './system-views.jsx';
 import {QuickStart} from './quick-start.jsx';
+import {ReleaseBanner,ReleaseStatus,useReleaseNotices} from './release-notices.jsx';
 import {ManagedAccounts} from './managed-accounts.jsx';
 import {SettingsHub,TeamSettings} from './team-settings.jsx';
 import {SettingsNavigation} from './settings-navigation.jsx';
@@ -2176,7 +2177,7 @@ function AuditPage(){
   </SystemResult>}
  </SettingsPage>;
 }
-function SystemPage(){
+function SystemPage({releaseNotices}){
  const [tab,setTab]=useState(0);
  const context=useLoad(signal=>api('/api/context',{signal}),[]);
  const failedDeliveries=useLoad(signal=>api('/api/notifications?status=FAILED&limit=1',{signal}),[]);
@@ -2198,6 +2199,7 @@ function SystemPage(){
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
+  <ReleaseStatus notices={releaseNotices}/>
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
    onSyncHistory={()=>openHistory(1)} onDeliveryHistory={()=>openHistory(2)}/>
   {sources&&<SyncOverview sources={sources}/>}
@@ -2523,6 +2525,7 @@ function App(){
  const allowedNavigation=workspaceNavigation.filter(item=>readArea(navAreas[item.page]));
  const canViewModels=session.value?.can_manage_accounts===true||grants.has('models_read');
  const canManageModels=session.value?.can_manage_accounts===true;
+ const releaseNotices=useReleaseNotices(authorized&&canManageModels&&!recoveryLink,sessionVersion);
  const securityOperator=canManageModels||session.value?.can_manage_security===true;
  const canViewFirmware=readArea('firmware');
  const auditAllowed=readArea('audit');
@@ -2661,11 +2664,12 @@ function App(){
   <SettingsSecurityOperator.Provider value={securityOperator}>
   <SettingsSsoOperator.Provider value={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}>
   <SettingsAudit.Provider value={auditAllowed}>
+  {view===''&&<ReleaseBanner notices={releaseNotices}/>}
   {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id} useLoad={useLoad}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:
-   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
+   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage releaseNotices={releaseNotices}/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
    <Load result={view==='advisories'&&!isAdvisoryDetails?{value:true}:workspaceCatalog} pending={workspacePending} onRetry={reload} standalone>{()=> <Load result={catalog} pending={workspacePending} onRetry={reload} standalone>{cases=>{
     if(isAdvisoryDetails){
      const item=cases.find(a=>a.id===id);
