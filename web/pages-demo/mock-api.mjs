@@ -176,6 +176,8 @@ let demoNotices=[{id:'demo-notice-1',read:false,available:true,created_at:'2026-
  vendor:noticeRow.vendor,advisory:noticeRow.vendor_advisory_id,asset_id:noticeRow.asset_id,hostname:noticeRow.hostname,actor:'Robin Taylor'}];
 let demoAssignmentPreference={available:true,enabled:false};
 let demoSecurityPolicy={failed_attempts:5,initial_seconds:60,maximum_minutes:15};
+const demoBuild=typeof __BEACON_DEMO_BUILD__==='undefined'
+ ? {running_version:null,running_build_revision:null,interactive_demo:true}:__BEACON_DEMO_BUILD__;
 function mock(url,method,body){
  const path=url.pathname; const data=()=>{try{return JSON.parse(body||'{}')}catch{return {}}};
  // All administrative/external updates fail closed. Only the explicitly simulated
@@ -187,7 +189,8 @@ function mock(url,method,body){
  if(path==='/auth/session')return {authenticated:true,auth_mode:'demo',username:'demo-operator',account_label:'demo-operator',can_manage_accounts:true,can_manage_sso:true,can_manage_security:true,can_change_password:false};
  if(path==='/auth/logout'&&method==='POST'){location.hash='#/';location.reload();return 204;}
  if(path==='/api/report-mail/recipients')return {items:[],smtp_ready:false};
- if(path==='/api/context')return {tenant_id:workspaces[0].id,name:'Synthetic demo workspace',can_assign_team:false,source_health_by_vendor:{},running_build_revision:'synthetic-demo'};
+ if(path==='/api/about')return demoBuild;
+ if(path==='/api/context')return {tenant_id:workspaces[0].id,name:'Synthetic demo workspace',can_assign_team:false,source_health_by_vendor:{},running_build_revision:demoBuild.running_build_revision};
  if(path==='/api/teams')return list(teams);
  if(path==='/api/msp/workspaces')return list(workspaces);
  if(path==='/api/settings/smtp'&&method==='GET')return {unavailable:true,can_manage:false,can_manage_alerts:true,worker_ready:false,source:'settings',enabled:false};

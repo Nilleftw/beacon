@@ -21,7 +21,7 @@ from beacon.sessions import CSRF_COOKIE_NAME
 pytestmark = pytest.mark.integration
 
 
-def test_feature_permission_matrix_and_revocation(tenant_context):  # noqa: F811
+def test_feature_permission_matrix_and_revocation(tenant_context, monkeypatch, tmp_path):  # noqa: F811
     owner, db_app, tenant, other_tenant, operator, _ = tenant_context
     password = "synthetic-only-feature-password"
     origin = "https://feature-roles.example.test"
@@ -92,7 +92,25 @@ def test_feature_permission_matrix_and_revocation(tenant_context):  # noqa: F811
         model_writer = role("Model writer", ["models_write"])
         remediation = role("Remediation editor", ["advisories_write"])
         reports = role("Report reader", ["reports_export"])
+        from beacon import build_info
+
+        manifest = tmp_path / "pyproject.toml"
+        revision = tmp_path / "_build_revision"
+        manifest.write_text('[project]\nname = "beacon"\nversion = "9.8.7"\n')
+        revision.write_text("a" * 40 + "\n")
+        monkeypatch.setattr(build_info, "PROJECT_MANIFEST", manifest)
+        monkeypatch.setattr(build_info, "BUILD_REVISION", revision)
+        expected_about = {
+            "running_version": "9.8.7",
+            "running_build_revision": "a" * 40,
+            "interactive_demo": False,
+        }
+        assert anonymous.get("/api/about").status_code == 403
+        assert admin.get("/api/about").json() == expected_about
+        assert user.get("/api/about").json() == expected_about
         assign(reader)
+        assert user.get("/api/about").json() == expected_about
+        assert user.get("/api/about").headers["Cache-Control"] == "no-store"
         session = user.get("/auth/session").json()
         assert session["authenticated"] and session["restricted_features"]
         assert session["feature_permissions"] == ["advisories_read"]

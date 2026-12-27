@@ -28,7 +28,7 @@ from beacon.advisory_status import CatalogIndices, CveIndex, advisory_status, wo
 from beacon.audit import list_audit
 from beacon.auth_config import OidcSettings
 from beacon.bootstrap_credential import bootstrap_password_hash
-from beacon.build_info import running_revision
+from beacon.build_info import running_revision, running_version
 from beacon.cisco_matching import cisco_catalog_ratings, cisco_finding_metadata
 from beacon.cmdb_import import CSVStateConflict, commit_cmdb_csv, preview_cmdb_csv
 from beacon.csaf import FORTINET_PARSER_REVISION, normalize_csaf
@@ -1016,6 +1016,17 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         with engine.begin() as connection:
             authorize(connection, principal, tenant_id)
             return current_scope_review(connection, limit, offset)
+
+    @app.get("/api/about")
+    def about(request: Request) -> dict[str, object]:
+        # Help is available to every signed-in role. Only artifact metadata is
+        # returned; no tenant labels, settings or customer data are inspected.
+        request_scope(request)
+        return {
+            "running_version": running_version(),
+            "running_build_revision": running_revision(),
+            "interactive_demo": False,
+        }
 
     @app.get("/api/context")
     def context(request: Request) -> dict[str, object]:

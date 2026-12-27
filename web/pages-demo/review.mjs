@@ -2,7 +2,9 @@ import {chromium,expect} from '@playwright/test';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
+import {demoBuildInfo} from '../demo-build-info.mjs';
 const root=resolve('pages-dist');
+const expectedBuild=demoBuildInfo();
 const output=process.env.DEMO_REVIEW_DIR||'/tmp/beacon-pages-release-review';
 await mkdir(output,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain','.csv':'text/csv'};
@@ -217,6 +219,17 @@ try{
   await expect(main.getByText('Project repository',{exact:true})).toHaveAttribute('aria-disabled','true');
   await expect(main.getByText('Release notes',{exact:true})).toHaveAttribute('aria-disabled','true');
   await snapshot('help');
+  await main.getByRole('link',{name:'View version and license details',exact:true}).press('Enter');
+  await expect(main.getByRole('heading',{name:'About Beacon',exact:true})).toBeVisible();
+  await expect(main.getByText('Demo version',{exact:true})).toBeVisible();
+  await expect(main.getByText('Demo build revision',{exact:true})).toBeVisible();
+  await expect(main.locator('dl.record-facts dd')).toHaveText([expectedBuild.running_version??'Not recorded',expectedBuild.running_build_revision??'Not recorded']);
+  await expect(main.getByText('Interactive demo with fictional data. Not connected to a live Beacon installation.',{exact:true})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Apache License 2.0',exact:true})).toHaveAttribute('href','./LICENSE');
+  await expect(main.getByRole('link',{name:'Copyright and attribution (NOTICE)',exact:true})).toHaveAttribute('href','./NOTICE');
+  await expect(main.getByText('Project repository',{exact:true})).toHaveAttribute('aria-disabled','true');
+  await snapshot('about');
+
   const account=page.getByRole('button',{name:'Account: demo-operator',exact:true});
   await account.press('Enter');
   await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');

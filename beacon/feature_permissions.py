@@ -202,7 +202,7 @@ WRITE_REQUIREMENTS: dict[tuple[str, str], tuple[str, ...]] = {
 
 
 def allowed_read(access: FeatureAccess, path: str, query: dict[str, str]) -> bool:
-    if access.legacy_read:
+    if access.legacy_read or path == "/api/about":
         return True
     if (
         path == "/api/msp/overview"

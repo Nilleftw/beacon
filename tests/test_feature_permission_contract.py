@@ -38,3 +38,8 @@ def test_legacy_and_preset_access_preserved():
     assert technician.legacy_read and technician.unrestricted_write
     assert required_write(technician, "POST", "/api/other", None) == ()
     assert not access("reports_export").unrestricted_write
+
+
+def test_about_metadata_available_without_data_or_settings_permissions():
+    assert allowed_read(FeatureAccess(frozenset(), frozenset()), "/api/about", {})
+    assert not allowed_read(FeatureAccess(frozenset(), frozenset()), "/api/context", {})
