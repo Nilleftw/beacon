@@ -5281,11 +5281,15 @@ def test_pilot_workspace_directory_respects_grants(tenant_context):
     owner, app, tenant_a, tenant_b, principal_a, (_principal_b, viewer_a) = tenant_context
     from beacon.msp_overview import msp_workspaces
 
+    with owner.begin() as conn:
+        conn.execute(update(Tenant).where(Tenant.id == tenant_a).values(cmdb_id="synthetic-cmdb-a"))
+        conn.execute(update(Tenant).where(Tenant.id == tenant_b).values(cmdb_id="synthetic-cmdb-b"))
     assert msp_workspaces(app, principal_a, 100, 0)["items"] == [{
         "id": tenant_a, "name": "Synthetic Customer A", "customer_code": None,
-        "can_manage": True, "can_record": True,
+        "cmdb_id": "synthetic-cmdb-a", "can_manage": True, "can_record": True,
     }]
     viewer_row, = msp_workspaces(app, viewer_a, 100, 0)["items"]
+    assert viewer_row["cmdb_id"] == "synthetic-cmdb-a"
     assert viewer_row["can_manage"] is False
     assert viewer_row["can_record"] is False
     with owner.begin() as conn:
@@ -5298,7 +5302,7 @@ def test_pilot_workspace_directory_respects_grants(tenant_context):
     assert not second["has_more"]
     assert second["items"] == [{
         "id": tenant_b, "name": "Synthetic Customer B", "customer_code": None,
-        "can_manage": False, "can_record": True,
+        "cmdb_id": "synthetic-cmdb-b", "can_manage": False, "can_record": True,
     }]
 
 

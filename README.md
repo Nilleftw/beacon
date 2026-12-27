@@ -35,7 +35,7 @@ Beacon matches recorded inventory against vendor evidence; it does not scan or p
 
 **Upgrading from v0.1.1 or earlier?** Follow the [namespace migration guide](docs/OPERATIONS.md#namespace-migration-from-v011) before switching to the new `stable-v2` image. The old `stable` channel remains unchanged.
 
-For a new installation, use Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL is included. No GitHub account or registry login is required.
+For a new installation, use Docker Engine with Compose v2 on an amd64 Linux host. PostgreSQL is included. No GitHub account or registry login is required. The public image is `ghcr.io/nilleftw/beacon-app:stable-v2`.
 
 1. Download [compose.yaml](https://github.com/Nilleftw/beacon/releases/latest/download/compose.yaml) into a new directory.
 2. Start Beacon from that directory:
