@@ -70,7 +70,9 @@ class AdvisoryProductScope(Base):
              "advisory_revisions.content_sha256"],
             name="fk_scope_revision",
         ),
-        CheckConstraint("vendor IN ('fortinet', 'cisco', 'microsoft')", name="ck_scope_indexed_vendor"),
+        CheckConstraint("vendor IN ('fortinet', 'cisco', 'microsoft', 'juniper', 'palo_alto', 'ubiquiti', "
+                        "'mikrotik', 'netgate', 'extreme', 'clavister', 'hpe')",
+                        name="ck_scope_indexed_vendor"),
     )
 
     vendor: Mapped[str] = mapped_column(String(40), primary_key=True)
@@ -467,7 +469,8 @@ class NotificationOutbox(Base):
 class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
     __table_args__ = (
-        CheckConstraint("source IN ('FORTINET_CURRENT_RSS', 'CISCO_IOS_XE', 'FORTINET_HISTORY', 'MSRC')",
+        CheckConstraint("source IN ('FORTINET_CURRENT_RSS', 'CISCO_IOS_XE', "
+                        "'FORTINET_HISTORY', 'MSRC', 'CVE_LIST_LAB')",
                         name="ck_ingestion_source"),
         CheckConstraint("status IN ('COMPLETE', 'PARTIAL', 'FAILED', 'PENDING')", name="ck_ingestion_status"),
     )

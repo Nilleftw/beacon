@@ -1,0 +1,277 @@
+"""Experimental CVE List-only catalog. Read a verified local baseline/delta ZIP, not PSIRT."""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import re
+import time
+import zipfile
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import Engine, func, select
+from sqlalchemy.dialects.postgresql import insert
+
+from beacon.advisory_revisions import advisory_revision_order
+from beacon.cvelist import MAX_RECORD, SOURCE_PREFIX, VENDORS, Record, evaluate, metadata, parse, products
+from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision, IngestionRun
+from beacon.importer import engine_from_env
+from beacon.matching import AssetSoftware
+from beacon.software_identity import inventory_product
+
+RECORD_PATH = re.compile(r"(?:(?:cves/)?[0-9]{4}/[0-9]+xxx/|deltaCves/)(CVE-[0-9]{4}-[0-9]{4,19})\.json")
+MAX_MEMBERS = 600_000
+
+
+def iter_records(path: Path):
+    # The official baseline currently has a nested cves.zip. Unpack ONLY that
+    # member manually on the host. This reader never extracts archive paths.
+    with zipfile.ZipFile(path) as archive:
+        members = archive.infolist()
+        if len(members) > MAX_MEMBERS:
+            raise ValueError("archive member limit exceeded")
+        seen: set[str] = set()
+        for member in members:
+            match = RECORD_PATH.fullmatch(member.filename)
+            if not match:
+                continue
+            if match[1] in seen or member.file_size > MAX_RECORD:
+                raise ValueError("duplicate or oversized CVE record")
+            seen.add(match[1])
+            with archive.open(member) as stream:
+                raw = stream.read(MAX_RECORD + 1)
+            yield raw, match[1]
+
+
+def import_one(engine: Engine, record: Record, raw: bytes, vendors: set[str], cutoff: int) -> int:
+    scope = products(record)
+    saved = 0
+    with engine.begin() as conn:
+        # The lab must not combine the new evidence with existing PSIRT data.
+        conn.execute(select(func.pg_advisory_xact_lock(0x4356454C, func.hashtext(record.cve))))
+        previous = (
+            conn.execute(
+                select(
+                    AdvisoryRevision.vendor,
+                    AdvisoryRevision.content_sha256,
+                    AdvisoryRevision.raw_evidence,
+                    AdvisoryProductScope.products,
+                )
+                .outerjoin(
+                    AdvisoryProductScope,
+                    (AdvisoryProductScope.vendor == AdvisoryRevision.vendor)
+                    & (AdvisoryProductScope.vendor_advisory_id == AdvisoryRevision.vendor_advisory_id)
+                    & (AdvisoryProductScope.revision_sha256 == AdvisoryRevision.content_sha256),
+                )
+                .where(
+                    AdvisoryRevision.vendor_advisory_id == record.cve,
+                    AdvisoryRevision.source_url == record.url,
+                )
+                .distinct(AdvisoryRevision.vendor)
+                .order_by(AdvisoryRevision.vendor, *advisory_revision_order())
+            )
+            .mappings()
+            .all()
+        )
+        prior = {row["vendor"]: row for row in previous}
+        if record.state == "REJECTED" or record.published.year >= cutoff:
+            for vendor in sorted((set(scope) | set(prior)) & vendors):
+                old = prior.get(vendor)
+                if old and (
+                    old["content_sha256"] == record.digest
+                    or parse(old["raw_evidence"]).updated >= record.updated
+                ):
+                    continue
+                conn.execute(
+                    insert(Advisory)
+                    .values(vendor=vendor, vendor_advisory_id=record.cve)
+                    .on_conflict_do_nothing()
+                )
+                conn.execute(
+                    insert(AdvisoryRevision)
+                    .values(
+                        vendor=vendor,
+                        vendor_advisory_id=record.cve,
+                        content_sha256=record.digest,
+                        raw_evidence=raw,
+                        source_url=record.url,
+                        parse_status="INCOMPLETE",
+                        issues=["EXPERIMENTAL_CVE_LIST_ONLY"],
+                        published_date=record.published.date(),
+                        updated_date=record.updated.date(),
+                    )
+                    .on_conflict_do_nothing()
+                )
+                # Retain earlier product identities after a retraction or a
+                # revised scope so that previous findings are reassessed as
+                # unknown rather than silently disappearing.
+                identities = set(scope.get(vendor, ())) | set(old["products"] or [] if old else [])
+                conn.execute(
+                    insert(AdvisoryProductScope)
+                    .values(
+                        vendor=vendor,
+                        vendor_advisory_id=record.cve,
+                        revision_sha256=record.digest,
+                        products=sorted(identities),
+                        review_reason="CVE_LIST_EXPERIMENT",
+                    )
+                    .on_conflict_do_nothing()
+                )
+                saved += 1
+    return saved
+
+
+def check_db(engine: Engine) -> set[str]:
+    with engine.begin() as conn:
+        if (
+            conn.scalar(
+                select(AdvisoryRevision.content_sha256)
+                .where(~AdvisoryRevision.source_url.startswith(SOURCE_PREFIX))
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ValueError("refusing a database containing non-CVE List advisory revisions")
+        return set(conn.scalars(select(AdvisoryRevision.vendor_advisory_id).distinct()))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--vendors", nargs="+", choices=VENDORS, default=list(VENDORS))
+    parser.add_argument("--since-year", type=int, default=2024)
+    parser.add_argument(
+        "--import-db", action="store_true", help="explicitly import into disposable lab database"
+    )
+    parser.add_argument("--inventory", type=Path, help="synthetic JSON inventory for the offline replay")
+    args = parser.parse_args()
+    vendors = set(args.vendors)
+    engine = engine_from_env() if args.import_db else None
+    existing = check_db(engine) if engine else set()
+    with zipfile.ZipFile(args.archive) as source:
+        delta = any(name.startswith("deltaCves/") for name in source.namelist())
+    if engine and delta and not existing:
+        raise ValueError("import the baseline before applying a delta")
+    inventory = json.loads(args.inventory.read_text()) if args.inventory else []
+    if not isinstance(inventory, list) or len(inventory) > 500:
+        raise ValueError("synthetic inventory must be a bounded list")
+    counts: collections.Counter[str] = collections.Counter()
+    results: dict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
+    records: dict[str, set[str]] = collections.defaultdict(set)
+    product_counts: dict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
+    failures = []
+    started = time.monotonic()
+    try:
+        for raw, expected in iter_records(args.archive):
+            counts["scanned"] += 1
+            try:
+                record = parse(raw, SOURCE_PREFIX + expected)
+            except (ValueError, RecursionError, UnicodeError):
+                counts["parse_failed"] += 1
+                if len(failures) < 50:
+                    failures.append(expected)
+                continue
+            if record.state != "PUBLISHED":
+                if engine and record.cve in existing:
+                    counts["revisions_inserted"] += import_one(engine, record, raw, vendors, args.since_year)
+                counts["rejected"] += 1
+                continue
+            if record.published.year < args.since_year:
+                counts["outside_window"] += 1
+                continue
+            scope = products(record)
+            selected = set(scope) & vendors
+            if not selected:
+                if engine and record.cve in existing:
+                    counts["revisions_inserted"] += import_one(engine, record, raw, vendors, args.since_year)
+                continue
+            counts["eligible_cves"] += 1
+            if engine:
+                counts["revisions_inserted"] += import_one(engine, record, raw, vendors, args.since_year)
+            for vendor in sorted(selected):
+                records[vendor].add(record.cve)
+                product_counts[vendor].update(scope[vendor])
+                data = metadata(record, vendor)
+                results[vendor]["has_cvss31"] += data["advisory_cvss_base_score"] is not None
+                results[vendor]["has_cvss40"] += any(
+                    isinstance(metric, dict) and "cvssV4_0" in metric
+                    for metric in record.cna.get("metrics", [])
+                )
+                results[vendor]["has_solution_field"] += bool(record.cna.get("solutions"))
+                for item in inventory:
+                    if (
+                        item["vendor"] != vendor
+                        or inventory_product(vendor, item["product"]) not in scope[vendor]
+                    ):
+                        continue
+                    outcome = evaluate(
+                        record,
+                        vendor,
+                        AssetSoftware(
+                            item["product"],
+                            item["version"],
+                            item.get("platform"),
+                            item.get("edition"),
+                            item.get("model"),
+                        ),
+                    )
+                    results[vendor]["candidate_pairs"] += 1
+                    results[vendor][outcome.state.lower()] += 1
+                    if outcome.state == "AFFECTED":
+                        results[vendor]["explicit_fix"] += outcome.fixed_version is not None
+        total = {
+            "parse_failed_cves": failures,
+            "archive_kind": "delta" if delta else "baseline",
+            "counts": dict(counts),
+            "by_vendor": {
+                vendor: {
+                    "cves": len(records[vendor]),
+                    "products": len(product_counts[vendor]),
+                    "top_products": dict(product_counts[vendor].most_common(10)),
+                    **results[vendor],
+                }
+                for vendor in sorted(records)
+            },
+            "seconds": round(time.monotonic() - started, 2),
+        }
+        if engine:
+            with engine.begin() as conn:
+                baseline_status = None
+                if delta:
+                    baseline_status = conn.scalar(
+                        select(IngestionRun.status)
+                        .where(
+                            IngestionRun.source == "CVE_LIST_LAB",
+                            IngestionRun.coverage_details["archive_kind"].as_string() == "baseline",
+                        )
+                        .order_by(IngestionRun.completed_at.desc())
+                        .limit(1)
+                    )
+                partial = bool(counts["parse_failed"]) or (delta and baseline_status != "COMPLETE")
+                total["baseline_status"] = (
+                    baseline_status if delta else ("PARTIAL" if partial else "COMPLETE")
+                )
+                conn.execute(
+                    insert(IngestionRun).values(
+                        id=uuid4(),
+                        source="CVE_LIST_LAB",
+                        status="PARTIAL" if partial else "COMPLETE",
+                        discovered=counts["scanned"],
+                        attempted=counts["scanned"],
+                        imported=counts["revisions_inserted"],
+                        failure_count=counts["parse_failed"],
+                        limit_requested=MAX_MEMBERS,
+                        coverage_details=total,
+                    )
+                )
+        print(json.dumps(total, indent=2, sort_keys=True))
+        return 0
+    finally:
+        if engine:
+            engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -2,9 +2,20 @@ import {firstFixed as ciscoFirstFixed} from './cisco-vendor-guidance.mjs';
 
 export function firstFixed(advisory,f){
  const notConfirmed={reason:'Fix version not confirmed'};
- if(!['fortinet','cisco'].includes(f.vendor)||f.vendor!==advisory.vendorKey)return null;
+ if(f.vendor!==advisory.vendorKey)return null;
+ const lab=typeof f.source_url==='string'&&f.source_url==='https://www.cve.org/CVERecord?id='+advisory.key;
+ if(!lab&&!['fortinet','cisco'].includes(f.vendor))return null;
  if(f.evaluation_stale!==false||f.workflow_state==='RECHECK_PENDING'||
     !advisory.revision||advisory.key!==f.vendor_advisory_id||advisory.revision!==f.latest_revision_sha256)return notConfirmed;
+ if(lab){
+  if(f.match_state==='NOT_AFFECTED')return null;
+  const e=f.cvelist_first_fixed;
+  if(f.match_state!=='AFFECTED'||!e||e.advisory!==advisory.key||e.revision!==advisory.revision||
+   e.source!=='CVE List CNA'||e.product!==f.product||e.installed!==f.version||
+   (e.model??null)!==(f.model??null)||(e.platform??null)!==(f.platform??null)||
+   (e.edition??null)!==(f.edition??null)||!e.version)return notConfirmed;
+  return {version:e.version,source:'CVE List CNA (model compatibility not verified)'};
+ }
  if(f.match_state==='NOT_AFFECTED'){
   // The matcher itself verified this firmware floor against the exact assessment.
   return f.fixed_firmware_from?{version:f.fixed_firmware_from}:null;

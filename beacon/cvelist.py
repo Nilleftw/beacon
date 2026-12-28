@@ -1,0 +1,431 @@
+"""Experimental, CNA-only CVE List evidence. Never infer exposure or fix compatibility."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from beacon.fortinet import PRODUCTS, no_duplicate_keys
+from beacon.matching import Applicability, AssetSoftware
+from beacon.software_identity import inventory_product
+
+SOURCE_PREFIX = "https://www.cve.org/CVERecord?id="
+MAX_RECORD = 8_000_000
+CVE_ID = re.compile(r"CVE-[0-9]{4}-[0-9]{4,19}")
+VENDOR_ALIASES = {
+    "fortinet": "fortinet",
+    "cisco": "cisco",
+    "juniper networks": "juniper",
+    "juniper networks, inc.": "juniper",
+    "palo alto networks": "palo_alto",
+    "ubiquiti inc": "ubiquiti",
+    "ubiquiti": "ubiquiti",
+    "mikrotik": "mikrotik",
+    "netgate": "netgate",
+    "extreme networks": "extreme",
+    "clavister": "clavister",
+    "hewlett packard enterprise (hpe)": "hpe",
+    "hewlett packard enterprise": "hpe",
+    "hpe": "hpe",
+}
+VENDORS = tuple(sorted(set(VENDOR_ALIASES.values())))
+CISCO_PRODUCTS = {
+    "ios": "ios",
+    "cisco ios software": "ios",
+    "ios xe": "ios_xe",
+    "cisco ios xe software": "ios_xe",
+    "cisco secure firewall adaptive security appliance (asa) software": "asa",
+    "cisco adaptive security appliance (asa) software": "asa",
+    "cisco firepower threat defense software": "ftd",
+    "cisco secure firewall threat defense (ftd) software": "ftd",
+    "cisco identity services engine software": "ise",
+    "cisco wireless lan controller (wlc) software": "aireos",
+}
+FORTINET_PRODUCTS = {name.casefold(): (product, platform) for name, (product, platform) in PRODUCTS.items()}
+NUMERIC = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
+EXACT_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.()_+/-]{0,95}")
+QUALIFIERS = ("platforms", "modules", "programFiles", "programRoutines")
+STATUSES = {"affected", "unaffected", "unknown"}
+CVE_MATCHER_REVISION = "cvelist-experiment-v1"
+
+
+def is_cvelist(url: object) -> bool:
+    return (
+        isinstance(url, str)
+        and url.startswith(SOURCE_PREFIX)
+        and CVE_ID.fullmatch(url[len(SOURCE_PREFIX) :]) is not None
+    )
+
+
+def _text(value: object, limit: int = 4000) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _timestamp(value: object) -> datetime:
+    if not isinstance(value, str) or len(value) > 64:
+        raise ValueError("invalid CVE timestamp")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("CVE timestamp requires a timezone")
+    return parsed
+
+
+@dataclass(frozen=True)
+class Record:
+    cve: str
+    digest: str
+    state: str
+    published: datetime
+    updated: datetime
+    cna: dict[str, Any]
+
+    @property
+    def url(self) -> str:
+        return SOURCE_PREFIX + self.cve
+
+
+def parse(raw: bytes, url: str | None = None) -> Record:
+    if len(raw) > MAX_RECORD:
+        raise ValueError("CVE record outside byte limit")
+    doc = json.loads(raw, object_pairs_hook=no_duplicate_keys)
+    if (
+        not isinstance(doc, dict)
+        or doc.get("dataType") != "CVE_RECORD"
+        or doc.get("dataVersion") not in {"5.0", "5.1", "5.1.1", "5.2", "5.2.0"}
+    ):
+        raise ValueError("unsupported CVE Record version")
+    meta = doc.get("cveMetadata")
+    if not isinstance(meta, dict):
+        raise ValueError("missing CVE metadata")
+    cve, state = meta.get("cveId"), meta.get("state")
+    if not isinstance(cve, str) or not CVE_ID.fullmatch(cve) or state not in {"PUBLISHED", "REJECTED"}:
+        raise ValueError("invalid CVE identity or state")
+    if url is not None and url != SOURCE_PREFIX + cve:
+        raise ValueError("CVE identity does not match source URL")
+    updated = _timestamp(meta.get("dateUpdated"))
+    published = _timestamp(meta.get("datePublished") or meta.get("dateReserved") or meta.get("dateUpdated"))
+    containers = doc.get("containers")
+    cna = containers.get("cna") if isinstance(containers, dict) else None
+    if not isinstance(cna, dict):
+        raise ValueError("missing CNA container")
+    if state == "PUBLISHED" and not isinstance(cna.get("affected"), list):
+        raise ValueError("missing CNA affected array")
+    return Record(cve, hashlib.sha256(raw).hexdigest(), state, published, updated, cna)
+
+
+def _identity(item: dict[str, Any]) -> tuple[str, str, str | None] | None:
+    v, p = item.get("vendor"), item.get("product")
+    if not isinstance(v, str) or not isinstance(p, str) or not 1 <= len(p.strip()) <= 80:
+        return None
+    vendor = VENDOR_ALIASES.get(v.strip().casefold())
+    if not vendor or p.strip().casefold() in {"n/a", "unknown", "*", "unspecified"}:
+        return None
+    label = p.strip().casefold()
+    if vendor == "fortinet":
+        product, platform = FORTINET_PRODUCTS.get(label, (inventory_product(vendor, label), None))
+    else:
+        product, platform = (
+            (CISCO_PRODUCTS.get(label, inventory_product(vendor, label)) if vendor == "cisco" else label),
+            None,
+        )
+    return vendor, product, platform
+
+
+def scoped_rows(record: Record, vendor: str) -> list[tuple[int, dict[str, Any], str, str | None]]:
+    rows = []
+    for index, item in enumerate(record.cna.get("affected", [])):
+        if not isinstance(item, dict):
+            continue
+        identity = _identity(item)
+        if identity and identity[0] == vendor:
+            rows.append((index, item, identity[1], identity[2]))
+    return rows
+
+
+def products(record: Record) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    for vendor in VENDORS:
+        ids = {identity for _, _, identity, _ in scoped_rows(record, vendor)}
+        if ids:
+            result[vendor] = ids
+    return result
+
+
+def numeric(value: object) -> tuple[int, ...] | None:
+    return tuple(map(int, value.split("."))) if isinstance(value, str) and NUMERIC.fullmatch(value) else None
+
+
+def _range(rule: dict[str, Any], version: str) -> tuple[str, str | None] | None:
+    """Return a proven matching status and optionally an explicit numeric status transition."""
+    start = rule.get("version")
+    status = rule.get("status")
+    if not isinstance(start, str) or status not in STATUSES:
+        return None
+    inclusive = "lessThanOrEqual" in rule
+    exclusive = "lessThan" in rule
+    if not inclusive and not exclusive:
+        if rule.get("changes"):
+            return ("unknown", None)
+        if (
+            start == version
+            and EXACT_VERSION.fullmatch(start)
+            and start.casefold() not in {"unknown", "all", "n/a"}
+        ):
+            return (status, None)
+        return None
+    if inclusive and exclusive or rule.get("versionType") != "semver":
+        # Unsupported comparator: do not infer an exclusion.
+        return ("unknown", None)
+    actual = numeric(version)
+    lower = numeric(start) if start != "0" else (0, 0, 0)
+    end = rule.get("lessThanOrEqual" if inclusive else "lessThan")
+    upper = numeric(end)
+    if exclusive and isinstance(end, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.\*", end):
+        major, minor = map(int, end.split(".")[:2])
+        upper = (major, minor + 1, 0)
+    if not (actual is not None and lower is not None and (upper is not None or exclusive and end == "*")):
+        return ("unknown", None)
+    if upper is not None and (lower > upper or exclusive and lower == upper):
+        return ("unknown", None)
+    if actual < lower or upper is not None and (actual > upper if inclusive else actual >= upper):
+        return None
+    changes = rule.get("changes", [])
+    if not isinstance(changes, list):
+        return ("unknown", None)
+    parsed = []
+    for change in changes:
+        at = numeric(change.get("at")) if isinstance(change, dict) else None
+        new = change.get("status") if isinstance(change, dict) else None
+        if at is None or new not in STATUSES or at < lower or upper is not None and at > upper:
+            return ("unknown", None)
+        parsed.append((at, new))
+    if len({at for at, _ in parsed}) != len(parsed):
+        return ("unknown", None)
+    fixed = None
+    for at, new in sorted(parsed):
+        if at <= actual:
+            status = new
+        elif status == "affected" and new == "unaffected" and at[:2] == actual[:2]:
+            fixed = ".".join(map(str, at))
+            break
+    return status, fixed
+
+
+def _fortinet_solution(
+    record: Record, row: dict[str, Any], installed: str, *, future_only: bool = True
+) -> str | None:
+    actual = numeric(installed)
+    product = row.get("product")
+    if actual is None or not isinstance(product, str):
+        return None
+    candidates = set()
+    for solution in record.cna.get("solutions", []):
+        if not isinstance(solution, dict) or solution.get("lang") != "en":
+            continue
+        for line in _text(solution.get("value"), 40_000).splitlines():
+            match = re.fullmatch(
+                r"Upgrade to " + re.escape(product) + r" version ([0-9]+\.[0-9]+\.[0-9]+) or above\.?",
+                line.strip(),
+                re.I,
+            )
+            if match:
+                target = numeric(match[1])
+                if target is not None and target[:2] == actual[:2] and (not future_only or target > actual):
+                    candidates.add(match[1])
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicability:
+    def verdict(
+        state: str, reason: str, pointers: list[str] | None = None, fixed: str | None = None
+    ) -> Applicability:
+        from typing import cast
+
+        from beacon.matching import MatchState
+
+        return Applicability(
+            cast(MatchState, state),
+            "UNKNOWN",
+            record.cve,
+            record.digest,
+            tuple(pointers or []),
+            reason,
+            fixed,
+        )
+
+    if record.state != "PUBLISHED":
+        return verdict("UNKNOWN", "CVE record rejected; historical evaluation withdrawn")
+    product = inventory_product(vendor, software.product)
+    statuses: list[tuple[str, str, str | None]] = []
+    unresolved = False
+    for index, row, identity, platform in scoped_rows(record, vendor):
+        if identity != product:
+            continue
+        pointer = f"/containers/cna/affected/{index}"
+        if (
+            platform
+            and (software.platform or "").casefold() != platform
+            or any(row.get(k) for k in QUALIFIERS)
+        ):
+            # A broad OS/hardware/feature label cannot be assumed to match inventory.
+            unresolved = True
+            continue
+        versions = row.get("versions", [])
+        if not isinstance(versions, list):
+            unresolved = True
+            continue
+        matched = False
+        for n, rule in enumerate(versions):
+            if not isinstance(rule, dict):
+                unresolved = True
+                continue
+            result = _range(rule, software.version)
+            if result is None:
+                continue
+            matched = True
+            state, fixed = result
+            if state == "unknown":
+                unresolved = True
+                continue
+            source_fixed = (
+                _fortinet_solution(record, row, software.version)
+                if vendor == "fortinet" and state == "affected"
+                else None
+            )
+            if source_fixed and fixed and source_fixed != fixed:
+                fixed = None
+            else:
+                fixed = fixed or source_fixed
+            statuses.append((state, f"{pointer}/versions/{n}", fixed))
+        if not matched and vendor == "fortinet" and row.get("defaultStatus") == "unaffected":
+            # Accept a published branch-specific patch floor only when the
+            # actual numeric version is at or above that exact floor.
+            floor = _fortinet_solution(record, row, software.version, future_only=False)
+            actual, target = numeric(software.version), numeric(floor)
+            if (
+                actual is not None
+                and target is not None
+                and actual >= target
+                and versions
+                and all(
+                    isinstance(rule, dict) and _range(rule, software.version) is None for rule in versions
+                )
+            ):
+                statuses.append(("unaffected", pointer + "/defaultStatus", None))
+                matched = True
+        if not matched:
+            # Even a CNA defaultStatus=unaffected is not proof of model/firmware
+            # compatibility or a patch. Deliberately keep missing ranges unknown
+            # for this experimental source-only comparison.
+            unresolved = True
+    distinct = {state for state, _, _ in statuses}
+    if unresolved or len(distinct) != 1:
+        return verdict(
+            "UNKNOWN",
+            "CVE List has missing, qualified or conflicting version evidence",
+            [p for _, p, _ in statuses],
+        )
+    status = distinct.pop()
+    pointers = [p for _, p, _ in statuses]
+    fixes = {value for _, _, value in statuses}
+    fixed = next(iter(fixes)) if status == "affected" and len(fixes) == 1 else None
+    if fixed:
+        for _, row, identity, platform in scoped_rows(record, vendor):
+            if identity != product:
+                continue
+            for rule in row.get("versions", []):
+                if not isinstance(rule, dict):
+                    fixed = None
+                    break
+                result = _range(rule, fixed)
+                if result and result[0] != "unaffected":
+                    fixed = None
+                    break
+            if fixed is None:
+                break
+    return verdict(
+        status.upper().replace("UNAFFECTED", "NOT_AFFECTED"),
+        "CVE List CNA explicit software version status",
+        pointers,
+        fixed,
+    )
+
+
+def metadata(record: Record, vendor: str) -> dict[str, Any]:
+    rows = scoped_rows(record, vendor)
+    summary = next(
+        (
+            _text(d.get("value"))
+            for d in record.cna.get("descriptions", [])
+            if isinstance(d, dict) and d.get("lang") == "en" and _text(d.get("value"))
+        ),
+        None,
+    )
+    labels = sorted({str(row["product"]) for _, row, _, _ in rows})
+    groups = []
+    omitted = False
+    for _, row, _, _ in rows:
+        versions = []
+        for v in row.get("versions", []) if isinstance(row.get("versions"), list) else []:
+            if not isinstance(v, dict):
+                continue
+            start = _text(v.get("version"), 100)
+            upper = _text(v.get("lessThan"), 100)
+            inclusive = _text(v.get("lessThanOrEqual"), 100)
+            if start:
+                description = start + (
+                    " to < " + upper if upper else " through " + inclusive if inclusive else ""
+                )
+                description += " (" + (_text(v.get("status"), 20) or "unknown") + ")"
+                changes = v.get("changes")
+                if isinstance(changes, list):
+                    for transition in changes[:64]:
+                        if isinstance(transition, dict):
+                            description += (
+                                "; at "
+                                + _text(transition.get("at"), 100)
+                                + ": "
+                                + _text(transition.get("status"), 20)
+                            )
+                    omitted |= len(changes) > 64
+                versions.append(description)
+        conditions = []
+        for key in QUALIFIERS:
+            values = row.get(key)
+            if values:
+                conditions.append(key + ": " + _text(str(values), 600))
+        if row.get("defaultStatus"):
+            conditions.append("Default status: " + _text(row.get("defaultStatus"), 20))
+        if versions or conditions:
+            groups.append({"product": row["product"], "versions": versions[:160], "conditions": conditions})
+        omitted |= len(versions) > 160
+    omitted |= len(groups) > 64
+    scores = set()
+    for metric in record.cna.get("metrics", []):
+        cvss = metric.get("cvssV3_1") if isinstance(metric, dict) else None
+        if isinstance(cvss, dict) and not metric.get("scenarios"):
+            grade, score = cvss.get("baseSeverity"), cvss.get("baseScore")
+            if (
+                grade in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"}
+                and isinstance(score, (int, float))
+                and not isinstance(score, bool)
+                and 0 <= score <= 10
+            ):
+                scores.add((grade, float(score)))
+    grade, score = next(iter(scores)) if len(scores) == 1 else (None, None)
+    return {
+        "title": _text(record.cna.get("title"), 253) or record.cve,
+        "cves": [record.cve],
+        "affected_products": labels,
+        "affected_version_groups": groups[:64],
+        "cvelist_evidence_truncated": omitted,
+        "vendor_summary": summary,
+        "advisory_severity": grade,
+        "advisory_cvss_base_score": score,
+        "source_incomplete": record.state != "PUBLISHED" or not rows,
+        "source_format": "CVE_LIST",
+    }

@@ -69,7 +69,7 @@ import {CompactDeviceSummary} from './device-summary.jsx';
 import './style.scss';
 
 const safeHref=url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}};
-const vendorName=v=>({fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v]??v;
+const vendorName=v=>({fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft',juniper:'Juniper',palo_alto:'Palo Alto Networks',ubiquiti:'Ubiquiti',mikrotik:'MikroTik',netgate:'Netgate',extreme:'Extreme Networks',clavister:'Clavister',hpe:'HPE'})[v]??v;
 const label=v=>v?String(v).replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase()):'—';
 const advisoryDates=({published,updated})=>[
  published&&'Published '+formatRegionalDateTime(published),updated&&updated!==published&&'Updated '+formatRegionalDateTime(updated),
@@ -284,7 +284,9 @@ function Login({onLogin,entra=false,localAvailable=false,onForgot,light,microsof
   </Stack>
  </section></div>;
 }
+const hasCveListEvidence=a=>/^CVE-[0-9]{4}-[0-9]{4,19}$/.test(a.key)&&a.source==='https://www.cve.org/CVERecord?id='+a.key;
 function advisorySource(a){
+ if(hasCveListEvidence(a))return a.source;
  if(a.vendorKey==='cisco'){
   if(!/^cisco-sa-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(a.key)||a.key.length>100)return undefined;
   return 'https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/'+a.key;
@@ -315,11 +317,11 @@ function CompactAdvisoryCounts({remaining,completed,status}){
 }
 function SourceAdvisoryLink({advisory}){
  const url=advisorySource(advisory);
- const name=({fortinet:'Fortinet PSIRT',cisco:'Cisco Security Advisory'})[advisory.vendorKey]??'View source advisory';
+ const name=advisory.source==='https://www.cve.org/CVERecord?id='+advisory.key?'CVE List':(({fortinet:'Fortinet PSIRT',cisco:'Cisco Security Advisory'})[advisory.vendorKey]??'View source advisory');
  return url?<ExternalLink href={url}>{name}</ExternalLink>:null;
 }
 function useAdvisoryEvidence(advisory){
- const available=hasFortinetEvidence(advisory)||(advisory.vendorKey==='microsoft'&&Boolean(advisory.revision));
+ const available=hasFortinetEvidence(advisory)||((hasCveListEvidence(advisory)||advisory.vendorKey==='microsoft')&&Boolean(advisory.revision));
  return useLoad(signal=>available?
   api(endpoint('advisories',advisory.vendorKey,advisory.key,'revisions',advisory.revision),{signal}):Promise.resolve({}),
   [advisory.id,advisory.revision,available]);
@@ -410,7 +412,7 @@ function AdvisorySummaryCopy({text,details=false}){
  </div>;
 }
 function hasFortinetEvidence(a){
- return a.vendorKey==='fortinet'&&/^[a-f0-9]{64}$/.test(a.revision??'');
+ return a.vendorKey==='fortinet'&&!hasCveListEvidence(a)&&/^[a-f0-9]{64}$/.test(a.revision??'');
 }
 function FortinetGuidance({revision}){
  if(revision.error)return <p role="status">Guidance could not be loaded. Check the source advisory.</p>;
@@ -571,6 +573,20 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
 }
 
 function AdvisoryGuidance({advisory,revision}){
+ if(hasCveListEvidence(advisory)){
+  if(revision.error)return <p role="status">CVE List evidence could not be loaded.</p>;
+  if(!revision.value)return <InlineLoading description="Loading CVE List evidence"/>;
+  const groups=revision.value.affected_version_groups??[];
+  const solutions=revision.value.cvelist_solutions??[];
+  return <Stack gap={4}>
+   <h3>CVE List evidence</h3>
+   <p>Source-declared versions only. Hardware compatibility and configuration exposure are not verified.</p>
+   {groups.length?<dl className="record-facts">{groups.map((group,index)=><div key={index}><dt>{group.product}</dt><dd>{group.versions.join(', ')}{(group.conditions??[]).map((condition,i)=><div key={i}>{condition}</div>)}</dd></div>)}</dl>:<p>No affected version list is recorded.</p>}
+   {revision.value.cvelist_evidence_truncated&&<p>Some entries are omitted here. See the original CVE record for the complete evidence.</p>}
+   <h3>Published remediation</h3>
+   {solutions.length?solutions.map((text,index)=><AdvisorySummaryCopy key={index} text={text} details/>):<p>No remediation is recorded in this CVE entry.</p>}
+  </Stack>;
+ }
  const facts=revision.value?.advisory_facts;
  const display=values=>values?.length===1?values[0]:values?.length>1?'Varies across source entries':null;
  const metadata=[
@@ -657,6 +673,7 @@ const sourceDefinitions=[
  {key:'fortinet',name:'Fortinet',source:'Fortinet PSIRT feed'},
  {key:'cisco',name:'Cisco',source:'Cisco PSIRT change index'},
 ];
+const selectedSourceDefinitions=context=>context?.cve_list_lab?[{key:'cvelist',name:'CVE List',source:'Official CVE List V5 (experimental snapshot)'}]:sourceDefinitions;
 function MicrosoftStatus(){
  const result=useLoad(signal=>api('/api/sources/msrc',{signal}),[]);
  const state=result.value;
@@ -667,7 +684,7 @@ function MicrosoftStatus(){
 }
 function SourceStatus(){
  const context=useLoad(signal=>api('/api/context',{signal}),[]);
- const records=context.value?advisorySources(context.value,sourceDefinitions):[];
+ const records=context.value?advisorySources(context.value,selectedSourceDefinitions(context.value)):[];
  const summary=context.error?{kind:'unknown',label:'Unavailable'}:
   !context.value?{kind:'in-progress',label:'Checking'}:advisorySyncSummary(records);
  return <div className="source-status-summary">
@@ -1388,7 +1405,7 @@ function FindingRows({a,affected,items,deviceFallback,sites,directory,reload,rel
  }
  return <>
  <AdvisoryOverview advisory={a} counts={items?counts:null} affected={affected}
-  canReport={workspaces.some(w=>w.can_report??w.can_record===true)} reportCustomers={workspaces} exportProps={exportProps}>
+  canReport={!hasCveListEvidence(a)&&workspaces.some(w=>w.can_report??w.can_record===true)} reportCustomers={workspaces} exportProps={exportProps}>
  {items?<><section ref={deviceArea} aria-labelledby="advisory-devices-heading">
  {reloadError&&<Notice message="Device status could not be reloaded. Showing the last loaded data."/>}
  {focusedAsset&&!focusedRow&&<Notice message="This finding is no longer available."/>}
@@ -2191,9 +2208,9 @@ function SystemPage(){
  const [jobsRefresh,setJobsRefresh]=useState(0);
  const jobs=useLoad(signal=>jobsSelected?api('/api/evaluation-jobs'+(jobsHistory?'?history=true':''),{signal}):Promise.resolve(null),[jobsSelected,jobsHistory,jobsRefresh]);
  const delivery=useLoad(signal=>deliverySelected?readPages('/api/notifications',100,signal):Promise.resolve(null),[deliverySelected]);
- const sources=context.value&&advisorySources(context.value,sourceDefinitions);
+ const sources=context.value&&advisorySources(context.value,selectedSourceDefinitions(context.value));
  const revision=context.value?.running_build_revision;
- const description=<>Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.
+ const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Vendor PSIRT, firmware/lifecycle catalogs and external integrations are disabled.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
   {context.value&&<><br/><span>Running web build: {revision
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;

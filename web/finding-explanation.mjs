@@ -1,5 +1,9 @@
 // Display only. Never infer exposure or change an assessment from presentation data.
 const unresolved = {
+ 'CVE List has missing, qualified or conflicting version evidence': [
+  'The CVE List does not establish a version status for this device and its recorded scope.',
+  'Check the exact product, firmware, model, and vendor advisory. No safety conclusion can be drawn.',
+ ],
  'build-specific fix requires verified branch evidence': [
   'The vendor specifies a build for this fix. The installed build has not been confirmed against that requirement.',
   'Check the exact installed build and model against the vendor’s advisory.',

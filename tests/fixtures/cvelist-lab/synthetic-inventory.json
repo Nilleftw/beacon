@@ -1,0 +1,13 @@
+[
+ {"vendor":"fortinet","product":"fortios","version":"7.4.9","model":"FortiGate 60F"},
+ {"vendor":"fortinet","product":"fortios","version":"7.4.13","model":"FortiGate 60F"},
+ {"vendor":"fortinet","product":"fortimanager","version":"7.0.2"},
+ {"vendor":"cisco","product":"asa","version":"9.16(4)103","model":"ASA 5508-X"},
+ {"vendor":"cisco","product":"ios_xe","version":"17.9.4","model":"C9200-24P"},
+ {"vendor":"cisco","product":"ise","version":"3.3 P2"},
+ {"vendor":"juniper","product":"junos os","version":"23.4R2-S2"},
+ {"vendor":"palo_alto","product":"pan-os","version":"11.1.4"},
+ {"vendor":"mikrotik","product":"routeros","version":"7.15.3"},
+ {"vendor":"ubiquiti","product":"unifi network application","version":"8.6.9"},
+ {"vendor":"netgate","product":"pfsense ce","version":"2.7.2"}
+]

@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, Connection, Engine, case, func, literal, o
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.sql.selectable import ScalarSelect
 
+from beacon import cvelist
 from beacon.advisory_dates import ADVISORY_DATE_SORTS
 from beacon.advisory_metadata import (
     SEVERITY_RANK,
@@ -184,6 +185,8 @@ def _assessment_fingerprint(
     base = _fingerprint(asset)
     vendor = inventory_vendor(cast(str, asset["vendor"]))
     product = inventory_product(vendor, cast(str, asset["product"]))
+    if cvelist.CVE_ID.fullmatch(advisory_id) and vendor != "microsoft":
+        return hashlib.sha256(f"{base}:{cvelist.CVE_MATCHER_REVISION}".encode()).hexdigest()
     if vendor == "cisco" and product == "ios_xe":
         if advisory_id.casefold() in EXPANDED_XE_SCOPES:
             return hashlib.sha256(f"{base}:xe-model-scope-v2".encode()).hexdigest()
@@ -302,7 +305,11 @@ def evaluate_asset(
         ):
             return {"skipped_scope": True}
         windows_context = evidence_context(connection, vendor == "microsoft", freshness=False)
-        if revision["parse_status"] == "INCOMPLETE" and vendor == "fortinet":
+        if revision["parse_status"] == "INCOMPLETE" and cvelist.is_cvelist(revision["source_url"]):
+            result = cvelist.evaluate(cvelist.parse(revision["raw_evidence"], revision["source_url"]), vendor,
+                AssetSoftware(asset_row.product, asset_row.version, asset_row.platform,
+                              asset_row.edition, asset_row.model))
+        elif revision["parse_status"] == "INCOMPLETE" and vendor == "fortinet":
             software = AssetSoftware(
                 cast(str, asset["product"]), cast(str, asset["version"]),
                 cast(str | None, asset["platform"]), cast(str | None, asset["edition"]),
@@ -346,7 +353,8 @@ def evaluate_asset(
         vendor_guidance_changed = False
         if (vendor == "fortinet" and result.state == "AFFECTED"
             and previous_state == "AFFECTED" and previous
-            and previous["latest_revision_sha256"] != revision_hash):
+            and previous["latest_revision_sha256"] != revision_hash
+            and not cvelist.is_cvelist(revision["source_url"])):
             old_revision = connection.execute(select(
                 AdvisoryRevision.raw_evidence, AdvisoryRevision.source_url,
             ).where(
@@ -641,15 +649,17 @@ def list_findings(
         if include_assignment or assignee_id is not None:
             assignment_projection(connection, tenant_id, principal.id, results)
         revision_keys = {
-            (item["vendor"], cast(str, item["vendor_advisory_id"]),
+            (cast(str, item["vendor"]), cast(str, item["vendor_advisory_id"]),
              cast(str, item["latest_revision_sha256"]))
             for item in results if item["vendor"] in {"fortinet", "cisco", "microsoft"}
+            or cvelist.is_cvelist(item["source_url"])
         }
         windows = {}
         summaries: dict[tuple[str, str, str],
                         tuple[str | None, dict[int, str], list[dict[str, object]]]] = {}
         source_incomplete_revisions: set[tuple[str, str, str]] = set()
         cvrf_sources: dict[tuple[str, str, str], CvrfAdvisory] = {}
+        cve_sources: dict[tuple[str, str, str], cvelist.Record] = {}
         cisco_sources: dict[tuple[str, str, str], CiscoMetadata] = {}
         fix_memo: dict[CiscoFixScope, tuple[str | None, str | None]] = {}
         cisco_fixed_sources: dict[tuple[str, str, str], bytes] = {}
@@ -674,6 +684,9 @@ def list_findings(
                     cast(str, source["content_sha256"]),
                 )
                 try:
+                    if cvelist.is_cvelist(source["source_url"]):
+                        cve_sources[key] = cvelist.parse(source["raw_evidence"], source["source_url"])
+                        continue
                     if key[0] == "microsoft":
                         windows[key] = json.loads(source["raw_evidence"])
                         continue
@@ -705,6 +718,31 @@ def list_findings(
             key = (cast(str, result["vendor"]), cast(str, result["vendor_advisory_id"]),
                    cast(str, result["latest_revision_sha256"]))
             title, cves, entries = summaries.get(key, (None, {}, []))
+            if key in cve_sources:
+                record = cve_sources[key]
+                info = cvelist.metadata(record, key[0])
+                current = result["match_state"] == "AFFECTED" and not result["evaluation_stale"]
+                result.update(advisory_title=info["title"], source_incomplete=info["source_incomplete"],
+                              matched_cves=[record.cve] if current else [],
+                              source_descriptions=[], matched_impacts=[], matched_cvss_scores=[])
+                if current:
+                    if info["advisory_cvss_base_score"] is not None and info["advisory_severity"]:
+                        result["matched_cvss_scores"] = [{"cve": record.cve,
+                            "severity": info["advisory_severity"],
+                            "cvss_version": "3.1", "score": info["advisory_cvss_base_score"],
+                            "source_pointer": "/containers/cna/metrics"}]
+                    outcome = cvelist.evaluate(record, key[0], AssetSoftware(
+                        cast(str, result["product"]), cast(str, result["version"]),
+                        cast(str | None, result["platform"]), cast(str | None, result["edition"]),
+                        cast(str | None, result["model"])))
+                    if (outcome.fixed_version
+                            and list(outcome.evidence_pointers) == result["evidence_pointers"]):
+                        result["cvelist_first_fixed"] = {"version": outcome.fixed_version,
+                            "source": "CVE List CNA",
+                            "revision": key[2], "advisory": key[1], "product": result["product"],
+                            "installed": result["version"], "model": result["model"],
+                            "platform": result["platform"], "edition": result["edition"]}
+                continue
             if key in windows:
                 evidence = windows[key]["products"].get(result["product"], {})
                 from beacon.windows import rating, verified_update, verified_winre_update
@@ -1280,8 +1318,10 @@ def finding_overview(
 
         open_keys = {key for _, key in open_pairs}
         catalog_scope = select(AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id).where(
-            AdvisoryRevision.vendor.in_(("microsoft",) if servers else ("fortinet", "cisco")
+            or_(AdvisoryRevision.vendor.in_(("microsoft",) if servers else ("fortinet", "cisco")
                                         if servers is False else ("fortinet", "cisco", "microsoft")),
+                AdvisoryRevision.source_url.startswith(cvelist.SOURCE_PREFIX)
+                if servers is not True else literal(False)),
         ).distinct()
         metrics.update({
             "open_advisories": len(open_keys), "open_assets": len(open_assets), "open_sites": len(open_sites),
@@ -1354,6 +1394,28 @@ def finding_overview(
                 group["published_date"] = revision["published_date"]
                 group["updated_date"] = revision["updated_date"]
                 try:
+                    if cvelist.is_cvelist(revision["source_url"]):
+                        record = cvelist.parse(revision["raw_evidence"], revision["source_url"])
+                        info = cvelist.metadata(record, key[0])
+                        products_cve = info["affected_products"]
+                        group.update(title=info["title"], cves=info["cves"],
+                                     affected_products=products_cve[:30],
+                                     advisory_severity=info["advisory_severity"],
+                                     source_incomplete=info["source_incomplete"])
+                        catalog_names[key] = products_cve
+                        grade = info["advisory_severity"]
+                        matched = False
+                        for row_asset_id, digest, _, _, _ in affected_evidence.get(key, []):
+                            if digest == revision["content_sha256"]:
+                                matched = True
+                                if (row_asset_id, key) in open_pairs:
+                                    record_cves(row_asset_id, key, {record.cve})
+                                if grade:
+                                    record_asset_severity(row_asset_id, [{"severity": grade}])
+                                    if group_by == "remediation":
+                                        action_scores[row_asset_id, key] = grade
+                        group["matched_severity"] = grade if matched else None
+                        continue
                     if key[0] == "microsoft":
                         from beacon.windows import PRODUCTS, advisory_rating, rating
 
@@ -1716,6 +1778,13 @@ def finding_overview(
                 group["revision_sha256"] = revision["content_sha256"]
                 group["source_export_url"] = revision["source_url"]
                 try:
+                    if cvelist.is_cvelist(revision["source_url"]):
+                        record = cvelist.parse(revision["raw_evidence"], revision["source_url"])
+                        info = cvelist.metadata(record, key[0])
+                        group["advisory_description"] = info["vendor_summary"]
+                        group["affected_version_groups"] = info["affected_version_groups"]
+                        group["source_url"] = revision["source_url"]
+                        continue
                     if key[0] == "cisco":
                         metadata = cisco_finding_metadata(revision["raw_evidence"], key[1])
                         group["advisory_description"] = metadata.summary

@@ -16,10 +16,11 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import Connection, create_engine, func, select, text
+from sqlalchemy import Connection, create_engine, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
+from beacon import cvelist
 from beacon.action_notices import action_notices
 from beacon.advisory_display import affected_ranges_by_vulnerability, catalog_kev_matches
 from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity, affected_product_names
@@ -40,7 +41,7 @@ from beacon.csv_import import (
     preview_asset_csv,
 )
 from beacon.cvrf import CVRF_URL_PREFIX, normalize_cvrf
-from beacon.db import AdvisoryDescription, AdvisoryRevision, ManagedLocalRole, Tenant
+from beacon.db import AdvisoryDescription, AdvisoryRevision, IngestionRun, ManagedLocalRole, Tenant
 from beacon.descriptions import complete_vendor_ratings, descriptions_for_revisions, ratings_for_revisions
 from beacon.device_model_admin import (
     catalog_for_operator,
@@ -1036,6 +1037,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             name = connection.scalar(select(Tenant.name).where(Tenant.id == scope.tenant_id))
             if name is None:
                 raise HTTPException(status_code=404, detail={"code": "TENANT_NOT_FOUND"})
+            cve_lab = os.environ.get("BEACON_CVE_LIST_LAB") == "1"
+            cve_health = latest_source_run(connection, "CVE_LIST_LAB") if cve_lab else None
+            cve_complete = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
+                IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
+            )) if cve_lab else None
             source_health = latest_source_run(connection, "FORTINET_CURRENT_RSS")
             if source_health is not None:
                 source_health.pop("pending_count")
@@ -1096,7 +1102,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
             ),
             "fortinet_scope_review": scope_review,
-            "source_health_by_vendor": {
+            **({"cve_list_lab": True} if cve_lab else {}),
+            "source_health_by_vendor": ({
+                "cvelist": {"coverage": "CVE_LIST_LAB", "latest_run": cve_health,
+                            "last_complete_sync": cve_complete}
+            } if cve_lab else {
                 "fortinet": {
                     "coverage": "CURRENT_RSS_ONLY",
                     "latest_run": source_health,
@@ -1125,7 +1135,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         "latest": cisco_health,
                     },
                 },
-            },
+            }),
             "advisory_description_coverage": {
                 "available": description_counts.available,
                 "total": description_counts.total,
@@ -1410,9 +1420,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 partition_by=(AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id),
                 order_by=advisory_revision_order(),
             ).label("revision_rank"),
-        ).where(AdvisoryRevision.vendor.in_(
+        ).where(or_(AdvisoryRevision.vendor.in_(
             ("microsoft",) if server_area(request) else ("fortinet", "cisco"),
-        )).subquery()
+        ), AdvisoryRevision.source_url.startswith(cvelist.SOURCE_PREFIX) if not server_area(request) else
+            AdvisoryRevision.vendor == "microsoft")).subquery()
         date_column = ranked.c.published_date if sort == "published" else ranked.c.updated_date
         date_order = date_column.desc() if direction == "desc" else date_column.asc()
         with engine.begin() as connection:
@@ -1443,6 +1454,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 for source in rows[:limit]:
                     key = (source["vendor"], source["advisory_id"], source["content_sha256"])
                     try:
+                        if cvelist.is_cvelist(source["source_url"]):
+                            record = cvelist.parse(source["raw_evidence"], source["source_url"])
+                            summaries[key] = cvelist.metadata(record, key[0])
+                            catalog_indices.put(key, CveIndex.cvelist(record))
+                            continue
                         if source["vendor"] == "microsoft":
                             from beacon.msrc import month_order
                             from beacon.windows import PRODUCTS, advisory_rating
@@ -1554,7 +1570,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                                 {"source_url": item["source_url"], "sha256": item["content_sha256"]}
                             )
                     item["advisory_rating_sources"] = provenance
-                if (item["vendor"] == "fortinet" and not item["advisory_description"]
+                if (item["vendor"] == "fortinet" and not cvelist.is_cvelist(item["source_url"])
+                    and not item["advisory_description"]
                     and not item["source_descriptions"]):
                     key = (item["vendor"], item["advisory_id"], item["content_sha256"])
                     item["vendor_summary"] = summaries.get(key, {}).get("csaf_note_summary")
@@ -1600,6 +1617,19 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 (vendor, advisory_id, revision_sha256),
             }).get((vendor, advisory_id, revision_sha256))
             raw = result.pop("raw_evidence")
+            if cvelist.is_cvelist(result["source_url"]):
+                record = cvelist.parse(raw, result["source_url"])
+                result.update(cvelist.metadata(record, vendor))
+                result["cisa_kev"] = advisory_kev(connection, raw, verified_cves=[record.cve])
+                result["first_epss"] = advisory_epss(connection, [record.cve])
+                result["source_descriptions"] = []
+                result["advisory_facts"] = {"impacts": []}
+                result["cvelist_solutions"] = [s["value"][:4000] for s in record.cna.get("solutions", [])
+                    if isinstance(s, dict) and s.get("lang") == "en" and isinstance(s.get("value"), str)][:20]
+                result["current_parser"] = {"revision": cvelist.CVE_MATCHER_REVISION,
+                    "status": "INCOMPLETE", "issues": result["issues"], "issue_count": len(result["issues"]),
+                    "issues_truncated": False}
+                return result
             if vendor == "microsoft":
                 from beacon.windows import advisory_facts as windows_facts
 

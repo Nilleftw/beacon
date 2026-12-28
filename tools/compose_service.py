@@ -201,6 +201,7 @@ SOURCE_COMMANDS = {
     "cisco": ("tools.run_cisco_source_worker", "BEACON_ENABLE_CISCO_WORKER"),
     "msrc": ("tools.run_msrc_source_worker", "BEACON_ENABLE_MSRC_WORKER"),
     "kev": ("tools.run_kev_source_worker", "BEACON_ENABLE_KEV_WORKER"),
+    "cvelist": ("tools.cvelist_lab", "BEACON_ENABLE_CVE_LIST_LAB"),
 }
 
 
@@ -619,7 +620,10 @@ def main() -> None:
         module, flag = SOURCE_COMMANDS[service]
         archive = SOURCE_DIR
         options: tuple[str, ...] = ()
-        if service == "cisco":
+        if service == "cvelist":
+            archive = "/var/lib/beacon/cvelist/cves.zip"
+            options = ("--import-db",)
+        elif service == "cisco":
             options = ("--supported-families", "--include-history")
         elif service == "fortinet-history":
             enabled = os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "0")

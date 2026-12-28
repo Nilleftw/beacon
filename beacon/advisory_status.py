@@ -9,6 +9,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Engine, Select, case, func, select, tuple_
 
+from beacon import cvelist
 from beacon.advisory_revisions import advisory_revision_order
 from beacon.cisco_matching import CiscoMetadata, cisco_evidence_indices, cisco_finding_metadata
 from beacon.csaf import normalize_csaf
@@ -63,6 +64,16 @@ class CveIndex:
                 statuses[status.pointer].update(entry.cves)
         return cls({}, statuses)
 
+    @classmethod
+    def cvelist(cls, record: cvelist.Record) -> "CveIndex":
+        statuses: dict[str, set[str]] = {}
+        for vendor in cvelist.VENDORS:
+            for index, row, _, _ in cvelist.scoped_rows(record, vendor):
+                for n, rule in enumerate(row.get("versions", [])):
+                    if isinstance(rule, dict):
+                        statuses[f"/containers/cna/affected/{index}/versions/{n}"] = {record.cve}
+        return cls({}, statuses)
+
     def matches(self, vendor: str, evidence: set[Evidence]) -> set[str]:
         result: set[str] = set()
         for product, pointers in evidence:
@@ -114,7 +125,9 @@ class CatalogIndices:
                 )
             ):
                 try:
-                    if vendor == "microsoft":
+                    if cvelist.is_cvelist(url):
+                        index = CveIndex.cvelist(cvelist.parse(raw, url))
+                    elif vendor == "microsoft":
                         from beacon.windows import PRODUCTS
 
                         index = CveIndex({}, {f"/products/{pid}": {name} for pid in PRODUCTS})
