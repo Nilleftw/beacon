@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 from beacon import juniper_catalog, ubiquiti
 from beacon.importer import engine_from_env
 from beacon.vendor_catalog import MAX_BYTES, PAN_URLS, build_panos
+from beacon.vendor_products import ProductPolicy, policy
 from tools.cve_archive_worker import start as start_archive_worker
 from tools.cvelist_lab import SourcePaused
 
@@ -50,7 +51,8 @@ def fetch(client: httpx.Client, url: str) -> bytes:
     raise ValueError("Catalog redirect limit exceeded")
 
 
-def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None = None) -> dict[str, Any]:
+def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None = None,
+             selection: ProductPolicy = ProductPolicy(None)) -> dict[str, Any]:
     with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False) as client:
 
         def selected_fetch(url: str) -> bytes:
@@ -74,8 +76,36 @@ def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None
                         return None
                     raise
 
-            return ubiquiti.build_catalog(selected_fetch(ubiquiti.INDEX), product)
+            # Network Application releases share hardware download pages. The
+            # product data is filtered after verification in that case.
+            include = None if selection.catalog_includes(vendor, "unifi network application") else (
+                lambda name: selection.catalog_includes(vendor, name))
+            return ubiquiti.build_catalog(selected_fetch(ubiquiti.INDEX), product, include_family=include)
     raise ValueError("Unsupported catalog vendor")
+
+
+def retain_excluded_catalog(vendor: str, latest: dict[str, Any], prior: dict[str, Any] | None,
+                            selection: ProductPolicy) -> dict[str, Any]:
+    """Refresh selected product families, retain verified excluded families unchanged."""
+    if selection.products is None:
+        return latest
+    if vendor == "palo_alto":
+        return latest  # PAN-OS is the sole verified catalog family.
+    old = prior or {}
+    result = dict(latest)
+    for field in ("models", "releases"):
+        result[field] = (
+            [row for row in latest[field] if selection.catalog_includes(vendor, row["product"])] +
+            [row for row in old.get(field, []) if not selection.catalog_includes(vendor, row["product"])]
+        )
+    result["unresolved_model_groups"] = sorted(set(latest.get("unresolved_model_groups", [])) |
+                                           set(old.get("unresolved_model_groups", [])))
+    sources = {tuple(sorted(row.items())): row
+               for row in [*latest.get("sources", []), *old.get("sources", [])]}
+    result["sources"] = list(sources.values())
+    result["limitations"] = [*latest.get("limitations", []),
+        "Excluded product catalog records are retained from their last verification."]
+    return result
 
 
 def synchronize(
@@ -89,30 +119,36 @@ def synchronize(
     with engine.begin() as conn:
         if not conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params):
             return False
+        selection = policy(conn, vendor)
         due = conn.scalar(
             text("""
             SELECT NOT EXISTS (SELECT FROM vendor_catalog_snapshots WHERE vendor=:vendor
-              AND state <> 'paused' AND attempted_at > now() - make_interval(
+              AND state <> 'paused' AND product_generation=:generation
+              AND attempted_at > now() - make_interval(
                   secs=>CASE WHEN state='failed' THEN :retry ELSE :interval END))
             """),
-            {"retry": RETRY, "interval": INTERVAL * (7 if vendor == "ubiquiti" else 1), **params},
+            {"retry": RETRY, "interval": INTERVAL * (7 if vendor == "ubiquiti" else 1),
+             "generation": selection.generation, **params},
         )
         if not due:
             return False
         conn.execute(
             text("""
-            INSERT INTO vendor_catalog_snapshots(vendor,state) VALUES (:vendor,'syncing')
-            ON CONFLICT(vendor) DO UPDATE SET state='syncing', attempted_at=now()
+            INSERT INTO vendor_catalog_snapshots(vendor,state,product_generation)
+            VALUES (:vendor,'syncing',:generation) ON CONFLICT(vendor) DO UPDATE
+            SET state='syncing', attempted_at=now(), product_generation=:generation
         """),
-            params,
+            {**params, "generation": selection.generation},
         )
 
     def enabled_now() -> bool:
         with engine.begin() as conn:
-            return bool(conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params))
+            return (bool(conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params))
+                    and policy(conn, vendor).generation == selection.generation)
 
     try:
-        catalog = retrieve_catalog() if retrieve_catalog else retrieve(vendor, keep_going=enabled_now)
+        catalog = retrieve_catalog() if retrieve_catalog else retrieve(vendor, keep_going=enabled_now,
+                                                                       selection=selection)
         with engine.begin() as conn:
             # Operator may pause while a request is in flight; no new publication.
             if not conn.scalar(
@@ -122,6 +158,11 @@ def synchronize(
                     text("UPDATE vendor_catalog_snapshots SET state='paused' WHERE vendor=:vendor"), params
                 )
                 return False
+            if policy(conn, vendor).generation != selection.generation:
+                raise SourcePaused
+            prior = conn.scalar(text("SELECT payload FROM vendor_catalog_snapshots WHERE vendor=:vendor"),
+                                params)
+            catalog = retain_excluded_catalog(vendor, catalog, prior, selection)
             if vendor == "palo_alto":
                 conn.execute(
                     text("SELECT public.seed_public_panos_models(CAST(:models AS jsonb))"),
@@ -130,7 +171,8 @@ def synchronize(
             else:
                 families: dict[str, list[str]] = defaultdict(list)
                 for model in catalog["models"]:
-                    families[model["product"]].append(model["name"])
+                    if selection.catalog_includes(vendor, model["product"]):
+                        families[model["product"]].append(model["name"])
                 for family, names in families.items():
                     conn.execute(
                         text(

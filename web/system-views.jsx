@@ -3,6 +3,7 @@ import {Button,Stack,Tile,preview__IconIndicator as IconIndicator} from '@carbon
 import {ColumnAlignedDetails,RowDetailHeading,RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
 import {recordedStatusLabels} from './recorded-status-labels.mjs';
 import {formatRegionalDateTime} from './display-datetime.mjs';
+import {CatalogOverview} from './vendor-status.jsx';
 
 const syncFreshnessMs=90*60*1000;
 const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:null;
@@ -14,6 +15,7 @@ const state={
  failed:{kind:'failed',label:'Failed'},
  pending:{kind:'in-progress',label:'Syncing'},
  unknown:{kind:'unknown',label:'Not verified'},
+ unavailable:{kind:'unknown',label:'Unavailable'},
  paused:{kind:'not-started',label:'Paused'},
  overdue:{kind:'caution-minor',label:'Overdue'},
  limited:{kind:'caution-minor',label:'Limited'},
@@ -28,16 +30,27 @@ function runState(run){
 
 export function advisorySources(context,definitions,now=Date.now()){
  return definitions.map(({key,name,source})=>{
-  const info=context.source_health_by_vendor?.[key]??(key==='fortinet'?{
+  const base=context.source_health_by_vendor?.[key]??(key==='fortinet'?{
    latest_run:context.source_health,last_complete_sync:context.last_complete_sync,
   }:null);
-  const run=info?.latest_run;
-  const lastRun=timestamp(run?.completed_at);
-  const lastSuccess=timestamp(info?.last_complete_sync);
-  const recorded=runState(run);
-  const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||run?.imported<run?.attempted);
+  const extra=context.source_details_by_vendor?.[key];
+  const info=extra?{...base,...extra}:base;
+  const run=info?.shared_download?null:info?.latest_run;
+  const lastRun=timestamp(info?.shared_download?info.download?.checked_at:run?.completed_at);
+  const lastSuccess=timestamp(info?.shared_download?info.download?.last_success_at:info?.last_complete_sync);
+  const recorded=info?.shared_download?({success:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.unavailable})[info.download?.state]??state.unknown:runState(run);
+  const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||(run?.imported??0)+(run?.product_excluded??0)<run?.attempted);
   const age=lastSuccess?now-Date.parse(lastSuccess):null;
-  const health=info?.module_enabled===false||info?.deployment_available===false||key==='cvelist'&&info?.enabled_modules===0?state.paused:
+  const archive=info?.history?.mode==='archive';
+  const ms=info?.history?.mode==='msrc';
+  const health=info?.module_enabled===false||key==='cvelist'&&info?.enabled_modules===0?state.paused:
+   extra&&info?.deployment_available===false?state.unavailable:
+   info?.deployment_available===false?state.paused:
+   info?.shared_download?({success:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.paused})[info.download?.state]??state.unknown:
+   archive?info.download?.state==='failed'?state.failed:info.download?.state==='stale'?state.overdue:
+    !info.ready?state.pending:info.archive_parse_failures>0?state.partial:recorded===state.failed?state.failed:state.ok:
+   ms?info.index_failed?state.failed:recorded===state.failed?state.failed:!run||info.history.confirmed_months<info.history.known_months?state.pending:
+    age!=null&&age>7*86400000?state.overdue:recorded:
    key==='cvelist'&&info?.download?.state==='disabled'?state.paused:
    key==='cvelist'&&info?.download?.state==='failed'?state.failed:
    key==='cvelist'&&info?.download?.state==='stale'?state.overdue:
@@ -51,7 +64,7 @@ export function advisorySources(context,definitions,now=Date.now()){
   }:null);
   const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?history?.latest?.status==='PENDING'?state.pending:health:
    history?.latest?runState(history.latest):history?state.unknown:null;
-  return {id:key,name,source,run,lastRun,lastSuccess,download:info?.download,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
+  return {id:key,name,source,run,lastRun,lastSuccess,download:info?.download,details:extra,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
 
  });
 }
@@ -72,7 +85,10 @@ export function advisorySyncSummary(sources){
 export function sourceHistoryLabel(source){
  const history=source.history;
  if(source.health===state.paused)return 'Paused';
+ if(source.details?.shared_download)return 'Shared archive';
  if(!history)return 'Not recorded';
+ if(history.mode==='archive')return history.ready?history.parse_failures>0?'Partial index':(history.available??0).toLocaleString('en')+' indexed':'Index pending';
+ if(history.mode==='msrc')return history.known_months?history.confirmed_months+' of '+history.known_months+' releases verified':'Waiting for release index';
  if(history.enabled===false)return 'Disabled';
  const pending=history.mode==='combined'?history.latest?.pending_count:history.latest?.pending;
  if(history.mode==='combined')return pending==null?history?.latest?.status==='PENDING'?'History pending':'Combined with source sync':pending===0?'Combined queue clear':pending.toLocaleString('en')+' pending (combined)';
@@ -89,6 +105,7 @@ export function sourceRunDescription(source){
  if(source.health===state.partial)return 'Some advisories couldn’t be updated'+time+'.';
  if(source.health===state.overdue)return 'The latest sync is overdue.';
  if(source.health===state.pending)return source.run?.pending_count!=null?source.run.pending_count.toLocaleString('en')+' documents queued for sync.':'Documents are queued for sync.';
+ if(source.health===state.unavailable)return 'This deployment does not run the source.';
  if(source.health===state.unknown)return 'No complete sync has been recorded.';
  return null;
 }
@@ -98,7 +115,7 @@ export function SystemIssues({sources,sourceError,deliveries,onSyncHistory,onDel
   ...(source.history?.mode==='separate'&&issueHealth.has(source.historyHealth)?[{...source,id:source.id+'-history',name:source.name+' history',health:source.historyHealth,lastRun:source.history.latest?.recorded_at}]:[]),
  ]);
  const failed=deliveries.value?.items?.[0];
- const syncUnknown=Boolean(sourceError)||sources?.some(source=>source.health===state.unknown);
+ const syncUnknown=Boolean(sourceError)||sources?.some(source=>source.health===state.unknown||source.health===state.unavailable);
  const deliveryDenied=[401,403].includes(deliveries.error?.status);
  const checking=(!sources&&!sourceError)||(!deliveries.value&&!deliveries.error);
  const incomplete=syncUnknown||deliveries.error;
@@ -177,21 +194,23 @@ function CompactRecord({name,fields}){
 
 function HistoryDetails({source}){
  const history=source.history,latest=history?.latest;
+ if(source.details?.shared_download)return <p>One verified archive serves all selected archive vendors. Per-vendor indexing and retained counts are listed separately.</p>;
  if(!history)return <p>No history coverage information has been recorded.</p>;
  const window=history.years===1?'Current calendar year':
   history.years===2?'Current year and previous year':history.years===3?'Current year and previous two years':null;
  const cutoff=/^\d{4}-01-01$/.test(latest?.history_cutoff??'')?latest.history_cutoff:null;
  return <RowDetailPanel className="source-history-details"><Stack gap={3}>
-  <h3>Advisory history · {source.name}</h3>
+  <h3>Advisory history: {source.name}</h3>
   {history.enabled===false?<p>Importing older advisories is off.</p>:<>
-   <p className="settings-section-description">{history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
+   <p className="settings-section-description">{history.mode==='archive'?'Indexing uses the verified shared archive and selected products.':history.mode==='msrc'?'Microsoft release documents are verified for selected products.':history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
    <RecordFields fields={[
     ['Coverage window',cutoff?'From '+displayTime(cutoff):window??'Not recorded'],
-    ...(history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
+    ...(history.mode==='archive'?[['Indexed CVEs',history.available??'Pending'],['Parse failures',history.parse_failures??0]]:history.mode==='msrc'?[['Verified releases',history.confirmed_months],['Known releases',history.known_months]]:history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
      ['Scanned in latest run',latest?.attempted??'Not recorded'],['Imported in latest run',latest?.imported??'Not recorded'],
     ]),
-    ['Pending',history.mode==='combined'?latest?.pending_count??'Not recorded':latest?.pending??'Not recorded'],
-    ['Failures',history.mode==='combined'?latest?.failure_count??'Not recorded':latest?.failed??'Not recorded'],
+    ...(['archive','msrc'].includes(history.mode)?[]:[['Pending',history.mode==='combined'?latest?.pending_count??'Not recorded':latest?.pending??'Not recorded'],
+    ['Failures',history.mode==='combined'?latest?.failure_count??'Not recorded':latest?.failed??'Not recorded']]),
+    ...(latest?.product_excluded?[['Excluded by product selection',latest.product_excluded]]:[]),
     ['Last progress',displayTime(latest?.recorded_at??latest?.completed_at)],
     ...(latest?.outside_history_window?[['Outside window',latest.outside_history_window]]:[]),
    ]}/>
@@ -201,19 +220,22 @@ function HistoryDetails({source}){
 
 export function SourceHealthTable({sources}){
  const compact=useCompactLayout();
+ const detailed=sources.some(entry=>entry.details);
  const rows=sources.map(entry=>{
   const {id,source,lastRun,lastSuccess,health}=entry;
-  const latest=displayTime(lastRun);
-  const success=lastSuccess?displayTime(lastSuccess):'No successful sync';
+  const latest=lastRun?displayTime(lastRun):detailed?'Not yet attempted':displayTime(lastRun);
+  const success=lastSuccess?displayTime(lastSuccess):detailed?'No complete sync':'No successful sync';
   const status=indicator(health);
   const history=sourceHistoryLabel(entry);
   return {...entry,id,entry,source:compact?<CompactRecord name={source} fields={[
-   ['Status',status],['Latest attempt',latest],['Last successful sync',success],['History',history],
-  ]}/>:source,status,latest,success,history};
+   ['Status',status],['Latest attempt',latest],[detailed?'Last complete sync':'Last successful sync',success],['History',history],
+   ...(detailed?[['Retained records',entry.details?.retained?.toLocaleString('en')??'—'],['Catalog',entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}}/>]]:[]),
+  ]}/>:source,status,latest,success,history,retained:entry.details?.retained?.toLocaleString('en')??'—',
+  catalog:entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}}/>};
  });
  return <TableView id="sync-sources" title="Advisory sources" rows={rows}
   toolbarHeader={<p className="advisories-table-heading page-description">Advisory sync and history coverage for each vendor.</p>}
-  headers={[[ 'source','Source',false],['status','Status',false],['latest','Latest attempt',false],['success','Last successful sync',false],['history','History',false]]}
+  headers={[[ 'source','Source',false],['status','Status',false],['latest','Latest attempt',false],['success',detailed?'Last complete sync':'Last successful sync',false],['history','History',false],...(detailed?[['retained','Retained records',false],['catalog','Catalog',false]]:[])]}
   expandedLabel={row=>'History details for '+row.name} expand={row=><HistoryDetails source={row.entry}/>}
   compactColumns={['source']} rowHeader="source" compactControls={false} showToolbar={false} pager={false}/>;
 }
@@ -228,7 +250,7 @@ export function SyncHistory({sources}){
   return entries.map(({key,recorded,runLabel,outcome,run})=>{
    const time=displayTime(recorded);
    const detail=['attempted','imported','failure_count','pending_count'].flatMap((key,i)=>Number.isInteger(run?.[key])?
-    [run[key].toLocaleString('en')+' '+[id==='cvelist'?'scanned':'attempted','imported',id==='cvelist'?'parse failures':'failed','pending'][i]]:[]).join(', ')||'—';
+    [run[key].toLocaleString('en')+' '+[['cvelist','palo_alto','ubiquiti','juniper'].includes(id)?'scanned':'attempted','imported',['cvelist','palo_alto','ubiquiti','juniper'].includes(id)?'parse failures':'failed','pending'][i]]:[]).join(', ')||'—';
    const status=indicator(outcome);
    return {id:id+'-'+key,
     source:compact?<CompactRecord name={source} fields={[
@@ -269,7 +291,7 @@ const auditActions={
  LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
  LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
  LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
- VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',
+ VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',VENDOR_PRODUCTS_CHANGED:'Vendor product selection changed',
  SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
  WORKFLOW_CHANGED:'Device finding status updated',
 };

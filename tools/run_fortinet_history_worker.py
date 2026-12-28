@@ -16,6 +16,7 @@ from beacon.importer import engine_from_env
 from beacon.source_health import record_fortinet_history
 from beacon.source_settings import history_years
 from beacon.vendor_modules import wait_enabled, wait_interval
+from beacon.vendor_products import policy
 
 
 def main() -> int:
@@ -44,25 +45,30 @@ def main() -> int:
             if not wait_enabled(engine, "fortinet", once=args.once):
                 return 0
             selected_years = None
+            generation = None
             try:
                 with engine.begin() as conn:
                     selected_years = history_years(conn, fallback=int(years))
+                    generation = policy(conn, "fortinet").generation
                 cutoff = date(datetime.now(UTC).year - selected_years + 1, 1, 1)
                 report = sync_historical_catalog(engine, args.archive, args.limit,
-                                                 refresh_seconds=args.refresh_seconds, cutoff=cutoff)
+                                                 refresh_seconds=args.refresh_seconds, cutoff=cutoff,
+                                                 generation=generation or 0)
                 record_fortinet_history(engine, report, args.limit)
             except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
                 print(json.dumps({"status": "FAILED", "error_type": type(exc).__name__}), flush=True)
                 if args.once or args.refresh_seconds is None:
                     return 1
-                wait_interval(engine, "fortinet", args.interval_seconds, years=selected_years)
+                wait_interval(engine, "fortinet", args.interval_seconds, years=selected_years,
+                              generation=generation)
                 continue
             print(json.dumps(report, sort_keys=True), flush=True)
             if report["complete"] and args.refresh_seconds is None:
                 return int(bool(report["failures"]))
             if args.once:
                 return int(bool(report["catalog_error"] or report["failures"]))
-            wait_interval(engine, "fortinet", args.interval_seconds, years=selected_years)
+            wait_interval(engine, "fortinet", args.interval_seconds, years=selected_years,
+                              generation=generation)
     finally:
         engine.dispose()
 

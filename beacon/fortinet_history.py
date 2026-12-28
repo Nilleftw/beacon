@@ -18,6 +18,7 @@ from beacon.cvrf import cvrf_advisory_id, normalize_cvrf
 from beacon.fortinet import MAX_BYTES
 from beacon.importer import import_advisory_description, import_csaf, import_cvrf
 from beacon.source_sync import Fetcher, fetch_official, store_raw
+from beacon.vendor_products import tracked
 
 DETAIL_ID = re.compile(rb"<td>IR Number</td>\s*<td>(FG-IR-[0-9]{2}-[0-9]{3,4})</td>")
 
@@ -154,7 +155,9 @@ def backfill_historical(
                 except _UnavailableCsaf:
                     unavailable_csaf = True
             if usable and csaf_url is not None:
-                if _before_window(dates, cutoff):
+                with engine.begin() as conn:
+                    already_tracked = tracked(conn, "fortinet", advisory_id)
+                if _before_window(dates, cutoff) and not already_tracked:
                     items.append({"advisory_id": advisory_id, "status": "OUTSIDE_HISTORY_WINDOW"})
                     continue
                 stage = "IMPORT"
@@ -172,7 +175,9 @@ def backfill_historical(
                     continue
                 raw, usable, dates = _capture_cvrf(archive, advisory_id, cvrf_url, fetch)
                 if usable:
-                    if _before_window(dates, cutoff):
+                    with engine.begin() as conn:
+                        already_tracked = tracked(conn, "fortinet", advisory_id)
+                    if _before_window(dates, cutoff) and not already_tracked:
                         items.append({"advisory_id": advisory_id, "status": "OUTSIDE_HISTORY_WINDOW"})
                         continue
                     stage = "IMPORT"
@@ -181,9 +186,9 @@ def backfill_historical(
             if not usable:
                 items.append({"advisory_id": advisory_id, "status": "NO_VULNERABILITY_ENTRIES"})
                 continue
-            status = str(result.get("retained_reason") or (
-                "IMPORTED" if result["new_revision"] else "ALREADY_PRESENT"
-            ))
+            status = ("PRODUCT_EXCLUDED" if result.get("product_excluded") else
+                      str(result.get("retained_reason") or (
+                          "IMPORTED" if result["new_revision"] else "ALREADY_PRESENT")))
             if status in {"IMPORTED", "ALREADY_PRESENT"}:
                 try:
                     import_advisory_description(engine, advisory_id, str(result["content_sha256"]),

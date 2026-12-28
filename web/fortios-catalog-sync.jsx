@@ -63,12 +63,12 @@ export function FortiosCatalogSync({
    if(!controller.signal.aborted)setBusy(false);
   }
  };
- const status=<p role="status">{state?.module_paused?'Vendor module paused. Source preferences are retained.':state?(labels(name)[state.phase]??labels(name).unavailable):'Checking sync status…'}
+ const status=<p role="status">{state?.module_paused?'Vendor module paused. Source preferences are retained.':state?.product_excluded?'Product excluded. Source preferences are retained.':state?(labels(name)[state.phase]??labels(name).unavailable):'Checking sync status…'}
   {state?.phase==='disabled'&&state.running?' The current run will finish.':''}</p>;
  const control=state?.can_manage&&<Toggle id={sourceKey+'-periodic-sync'} size={compact?'sm':'md'} {...(compact?{'aria-label':'Automatic '+name+' sync'}:{labelText:'Automatic '+name+' sync'})}
-  labelA="Off" labelB="On" toggled={state.enabled===true} disabled={busy||state.module_paused===true}
+  labelA="Off" labelB="On" toggled={state.enabled===true} disabled={busy||state.module_paused===true||state.product_excluded===true}
   onToggle={checked=>send('PUT',checked?'/enabled':'/disabled')}/>;
- return <SourceControlRow compact={compact} title={title} status={compact?<SourceState phase={state?.module_paused?'disabled':state?.phase}/>:status} toggle={control}
+ return <SourceControlRow compact={compact} title={title} status={compact?<SourceState phase={state?.module_paused?'disabled':state?.product_excluded?'product excluded':state?.phase}/>:status} toggle={control}
   times={compact&&state&&<SourceRunTimes unavailable={state?.phase==='unavailable'} finished={state?.last_finished_at} success={state?.last_success_at} result={state?.last_result}/>}
   feedback={error&&<InlineNotification kind="error" hideCloseButton title={'Could not update '+name+' sync.'}
    subtitle="Check the sync status and try again."/>}>
@@ -77,7 +77,7 @@ export function FortiosCatalogSync({
   {compact&&<p className="settings-section-description">Source: official {name} {evidence}.</p>}
   {!compact&&state?.last_finished_at&&state.last_result!=='success'&&<p>Last run: {formatRegionalDateTime(state.last_finished_at)} ({state.last_result}).</p>}
   {!compact&&state?.last_success_at&&<p>Last successful sync: {formatRegionalDateTime(state.last_success_at)}.</p>}
-  {state?.can_manage&&manual&&<div><Button size="sm" kind="secondary" aria-disabled={busy||state.module_paused||state.phase!=='ready'}
-   onClick={()=>{if(!busy&&!state.module_paused&&state.phase==='ready')send('POST');}}>Sync now</Button></div>}
+  {state?.can_manage&&manual&&<div><Button size="sm" kind="secondary" aria-disabled={busy||state.module_paused||state.product_excluded||state.phase!=='ready'}
+   onClick={()=>{if(!busy&&!state.module_paused&&!state.product_excluded&&state.phase==='ready')send('POST');}}>Sync now</Button></div>}
  </SourceControlRow>;
 }

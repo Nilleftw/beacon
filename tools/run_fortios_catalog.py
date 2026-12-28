@@ -10,7 +10,8 @@ from functools import partial
 from pathlib import Path
 
 from beacon.fortios_sync import COOLDOWN, configured_directory, edit
-from beacon.vendor_modules import projected_enabled
+from beacon.vendor_modules import projected_product_enabled, projected_product_generation
+from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS
 
 REFRESH_INTERVAL = 6 * 60 * 60
 REFRESH_TIMEOUT = 30 * 60
@@ -49,6 +50,7 @@ def poll(
     enabled_by_default: bool = True,
     label: str = "FortiOS catalog",
     module_enabled: Callable[[], bool] = lambda: True,
+    product_generation: Callable[[], int | None] = lambda: None,
 ) -> None:
     with (directory / "worker.lock").open("a") as leader:
         # A second replica/restart must not run a concurrent outbound refresh.
@@ -57,6 +59,7 @@ def poll(
             state.setdefault("enabled", enabled_by_default)
             if state.get("started") is not None:
                 state.update({"started": None, "finished": clock(), "result": "interrupted"})
+        previously_selected = None
         while True:
             now = clock()
             with edit(directory) as state:
@@ -64,7 +67,20 @@ def poll(
                 finished = state.get("finished")
                 due = finished is None or now - finished >= interval
                 allowed = finished is None or now - finished >= COOLDOWN
-                should_run = (module_enabled() and allowed and state.get("enabled", True)
+                selected = module_enabled()
+                generation = product_generation() if selected else None
+                if generation and generation != state.get("product_generation"):
+                    # Prior disabled catalogs with a completed run may have been
+                    # deliberately stopped; preserve those legacy choices.
+                    if "operator_override" not in state and not state["enabled"] and "finished" in state:
+                        state["operator_override"] = False
+                    if state.get("operator_override") is not False:
+                        state.update({"enabled": True, "requested": True})
+                    state["product_generation"] = generation
+                if selected and previously_selected is False:
+                    state["requested"] = True
+                previously_selected = selected
+                should_run = (selected and allowed and state.get("enabled", True)
                               and (due or state.get("requested", False)))
                 if should_run:
                     state.update({"started": now, "requested": False})
@@ -102,10 +118,15 @@ if __name__ == "__main__":
                 target=poll, args=(product_directory, partial(_product_refresh, key, product_directory)),
                 kwargs={
                     "interval": REFRESH_INTERVAL, "enabled_by_default": False, "label": PRODUCTS[key].name,
-                    "module_enabled": partial(projected_enabled, PRODUCTS[key].vendor.lower()),
+                    "module_enabled": partial(projected_product_enabled, PRODUCTS[key].vendor.lower(),
+                                              NATIVE_CATALOG_PRODUCTS[key]),
+                    "product_generation": partial(projected_product_generation,
+                        PRODUCTS[key].vendor.lower(), NATIVE_CATALOG_PRODUCTS[key]),
                 },
                 daemon=True,
             ).start()
-        poll(directory, refresh_once, module_enabled=partial(projected_enabled, "fortinet"))
+        poll(directory, refresh_once,
+             module_enabled=partial(projected_product_enabled, "fortinet", "fortios"),
+             product_generation=partial(projected_product_generation, "fortinet", "fortios"))
     else:
         run(refresh_once)

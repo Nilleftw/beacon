@@ -4,7 +4,7 @@ This guide is for the person configuring an installation. For installation,
 updates and backups, use the [Docker Compose guide](COMPOSE.md). For daily
 technician work, open **Help** in Beacon. The active workspace guide opens
 first. General, Network & Security, Servers and About are available in English and Swedish.
-Open **Help → About** to identify the installed application version, exact build
+Open **Account → About Beacon** or **Help → About** to identify the installed application version, exact build
 revision (when recorded), project repository and the notices bundled with the installation.
 This page does not contact GitHub to check for updates.
 
@@ -20,7 +20,7 @@ interface are not proof that the corresponding service is installed.
    Open the trusted HTTPS address and sign in as `operator`. Replace a
    generated password before continuing. Keep this account available for emergencies, including
    when Microsoft sign-in is enabled.
-2. Open **Settings → System status**. Check the running build, source attempts
+2. Open **Settings → System status**. Check the running version, build revision, source attempts
    and assessment jobs. Fortinet and Cisco public advisory sync starts in
    online Compose installations; the initial history may take time. The advisory source table groups feed and history coverage per vendor. Expand a vendor for the recorded coverage window and queue details. A progressing queue shows Syncing, not Degraded. Cisco shares one queue for new and historical documents; Fortinet tracks history separately.
 3. Open **Settings → Sources**. In **Vendor modules**, enable or pause each of the six supported vendors. The new Palo Alto Networks, Juniper and Ubiquiti modules default to off. Enabling one downloads a shared verified CVE archive and its updates; pausing retains imported evidence and work. See [module operation and storage](VENDOR_MODULES.md). This page also manages CISA KEV enrichment, the optional

@@ -32,6 +32,7 @@ from beacon.db import AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
 from beacon.source_settings import history_years as configured_history_years
 from beacon.vendor_modules import native_enabled, wait_enabled, wait_interval
+from beacon.vendor_products import policy
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
 SOURCE_ERRORS = (OSError, ValueError, RecursionError, HTTPException, SQLAlchemyError)
@@ -119,6 +120,10 @@ def sync_cycle(
     coverage_details = (
         {"coverage": "CISCO_FULL_CATALOG", "families": sorted(BACKFILL_FAMILIES)} if backfill else None
     )
+    with engine.begin() as conn:
+        generation = policy(conn, "cisco").generation
+    if generation:
+        checkpoint = checkpoint.with_name(checkpoint.stem + f"-products-{generation}.json")
     with (directory / "worker.lock").open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
@@ -142,7 +147,7 @@ def sync_cycle(
                 imported=summary["imported"], failure_count=summary["failure_count"],
                 limit_requested=limit, pending_count=summary["pending"],
                 coverage_details=coverage_details or (
-                    {"history_cutoff_year": summary["history_cutoff_year"]}
+                    {"history_cutoff_year": summary["history_cutoff_year"], "product_generation": generation}
                     if history_years is not None else None),
             ))
     return summary
@@ -170,6 +175,10 @@ def _sync_checkpoint(
         "worker-supported-backfill-checkpoint-v5.json": "worker-supported-backfill-checkpoint-v4.json",
         "worker-supported-incremental-checkpoint-v2.json": "worker-supported-incremental-checkpoint-v1.json",
     }.get(checkpoint.name)
+    if "-products-" in checkpoint.stem:
+        base, _, suffix = checkpoint.stem.partition("-products-")
+        generation = int(suffix)
+        prior_name = base + (f"-products-{generation - 1}" if generation > 1 else "") + ".json"
     prior = _read_checkpoint(checkpoint.with_name(prior_name)) if prior_name else None
     retained_paths = frozenset(path for path, stamp in prior[0].items()
                                if changes.get(path) == stamp) if prior else frozenset()
@@ -199,8 +208,12 @@ def _sync_checkpoint(
         saved_retries, _ = (_read_checkpoint(retry_path)
                             or _read_checkpoint(retry_path.with_name("worker-recent-history-retries-v1.json"))
                             or ({}, ""))
+        with engine.connect() as conn:
+            tracked_paths = frozenset(url[len(BASE_URL):] for url in conn.scalars(
+                select(AdvisoryRevision.source_url).where(AdvisoryRevision.vendor == "cisco",
+                    AdvisoryRevision.source_url.startswith(BASE_URL)).distinct()))
         paths, retries, pending_count = plan_recent_history(
-            changes, observed, saved_retries, limit, cutoff_year=cutoff_year,
+            changes, observed, saved_retries, limit, cutoff_year=cutoff_year, tracked=tracked_paths,
         )
     else:
         observed, paths, pending_count, after = plan_scan(
@@ -282,10 +295,12 @@ def main() -> int:
             if not wait_enabled(engine, "cisco", once=args.once):
                 return 0
             selected_years = None
+            generation = None
             try:
                 if args.include_history:
                     with engine.begin() as conn:
                         selected_years = configured_history_years(conn, fallback=args.history_years)
+                        generation = policy(conn, "cisco").generation
                 summary = sync_cycle(
                     engine, args.archive, args.limit, backfill=args.backfill,
                     supported_families=args.supported_families, include_history=args.include_history,
@@ -300,13 +315,16 @@ def main() -> int:
                 print(json.dumps(summary, sort_keys=True), flush=True)
             if args.supported_families and native_enabled(engine, "cisco"):
                 try:
-                    refresh_asa_lifecycle()
+                    with engine.begin() as conn:
+                        asa_enabled = policy(conn, "cisco").catalog_includes("cisco", "asa")
+                    if asa_enabled:
+                        refresh_asa_lifecycle()
                 except (OSError, ValueError, HTTPException, RecursionError) as exc:
                     print(json.dumps({"source": "CISCO_ASA_LIFECYCLE", "status": "UNAVAILABLE",
                                       "error_type": type(exc).__name__}), flush=True)
             if args.once:
                 return int(failed)
-            wait_interval(engine, "cisco", args.interval_seconds, years=selected_years)
+            wait_interval(engine, "cisco", args.interval_seconds, years=selected_years, generation=generation)
     finally:
         engine.dispose()
 

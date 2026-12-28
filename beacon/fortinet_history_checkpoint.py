@@ -183,7 +183,7 @@ def _prepare_refresh(state: sqlite3.Connection, refresh_seconds: int) -> None:
 
 def sync_historical_catalog(
     engine: Engine, archive: Path, limit: int, fetch: Fetcher = fetch_official,
-    *, refresh_seconds: int | None = None, cutoff: date | None = None,
+    *, refresh_seconds: int | None = None, cutoff: date | None = None, generation: int = 0,
 ) -> dict[str, object]:
     """Perform at most limit catalog pages or limit advisory imports in this pass."""
     if not 1 <= limit <= MAX_BATCH:
@@ -192,6 +192,8 @@ def sync_historical_catalog(
         raise ValueError("historical refresh interval must be positive")
     archive.mkdir(mode=0o700, parents=True, exist_ok=True)
     checkpoint = "catalog-checkpoint" + (f"-since-{cutoff.isoformat()}" if cutoff else "")
+    if generation:
+        checkpoint += f"-products-{generation}"
     with ((archive / "catalog.lock").open("a+b") as lock,
           closing(sqlite3.connect(archive / f"{checkpoint}.sqlite3")) as state):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -229,6 +231,7 @@ def sync_historical_catalog(
             "products": json.loads(scan["products"]) if scan["products"] is not None else [],
             "catalog_total": scan["total"],
             **({"history_cutoff": cutoff.isoformat()} if cutoff else {}), "catalog_pages": scan["page"] - 1,
+            "product_generation": generation,
             "catalog_discovered": bool(scan["discovered"]),
             "catalog_error": scan["catalog_error"], "discovered_ids": len(rows),
             "attempted": attempted, "outcomes": dict(counts),

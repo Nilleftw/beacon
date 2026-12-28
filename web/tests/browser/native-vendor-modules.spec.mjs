@@ -10,7 +10,8 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   await page.clock.setFixedTime(new Date('2026-12-28T15:10:00Z'));
   let rows=[...native.map((vendor,i)=>({vendor,source_kind:'native',enabled:true,ready:true,available:null,retained:[600,1013,5254][i],deployment_available:true})),
    ...archive.map((vendor,i)=>({vendor,source_kind:'cvelist',enabled:false,ready:false,available:i===0?227:null,retained:i===0?227:0,catalog_state:'paused',deployment_available:true}))];
-  const calls=[];let history=3;
+  rows=rows.map(row=>({...row,product_generation:0,selected_products:null,products:row.vendor==='cisco'?[{id:'asa',name:'Cisco ASA'},{id:'ios_xe',name:'Cisco IOS XE'}]:row.vendor==='fortinet'?['FortiOS','FortiProxy','FortiManager','FortiManager Cloud','FortiAnalyzer','FortiAnalyzer Cloud','FortiAnalyzer-BigData','FortiAuthenticator','FortiMail','FortiPAM','FortiAP','FortiAP-W2','FortiSwitch','FortiWeb'].map(name=>({id:name.toLowerCase(),name})):[{id:row.vendor,name:row.vendor}]}));
+  const calls=[],productCalls=[];let history=3;
   await page.route(/\/(?:api|auth)\//,route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.pathname==='/auth/session')return route.fulfill({json:{auth_mode:'local',authenticated:true,can_manage_accounts:operator,username:operator?'synthetic.operator':'synthetic.viewer'}});
@@ -24,6 +25,11 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    if(url.pathname==='/api/vendor-modules')return route.fulfill({json:{items:rows,can_manage:operator,archive_status:{state:'paused'}}});
    if(url.pathname==='/api/sources/msrc')return route.fulfill({json:{available:true,module_paused:!rows[2].enabled,automatic_enabled:rows[2].enabled}});
    if(url.pathname==='/api/fortios-releases/sync')return route.fulfill({json:{phase:'ready',module_paused:!rows[0].enabled,enabled:true,can_manage:operator}});
+   if(url.pathname.endsWith('/products')&&request.method()==='PUT'){
+    const vendor=url.pathname.split('/')[3],selected=request.postDataJSON().products;productCalls.push([vendor,selected]);
+    rows=rows.map(row=>row.vendor===vendor?{...row,selected_products:selected,product_generation:row.product_generation+1,excluded_inventory:1}:row);
+    return route.fulfill({json:{selected_products:selected}});
+   }
    if(url.pathname.startsWith('/api/vendor-modules/')&&request.method()==='PUT'){
     const [,vendor,state]=url.pathname.match(/vendor-modules\/([^/]+)\/([^/]+)$/);
     calls.push([vendor,state]);
@@ -59,6 +65,21 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await expect(table.getByRole('button',{name:'Enable Microsoft'})).toBeVisible();
    await table.getByRole('button',{name:'Enable Microsoft'}).press('Enter');
    await expect(table.getByRole('button',{name:'Pause Microsoft'})).toBeVisible();
+   await table.getByRole('button',{name:'Coverage for Microsoft'}).press('Enter');
+   await expect(page.getByLabel('Microsoft Security Response Center',{exact:true})).toBeVisible();
+   await table.getByRole('button',{name:'Coverage for Microsoft'}).press('Enter');
+   await table.getByRole('button',{name:'Coverage for Cisco'}).click();
+   await page.getByText('All products (including future products)',{exact:true}).click();
+   await expect(page.getByRole('checkbox',{name:'All products (including future products)'})).not.toBeChecked();
+   await page.getByRole('checkbox',{name:'Cisco ASA',exact:true}).press('Space');
+   await expect(page.getByRole('checkbox',{name:'Cisco ASA',exact:true})).toBeChecked();
+   await page.getByRole('button',{name:'Save products'}).press('Enter');
+   await expect(page.getByText('Product selection saved.',{exact:true})).toBeVisible();
+   await expect(page.getByText('1 active device uses an excluded product')).toBeVisible();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+   await page.screenshot({path:testInfo.outputPath('product-selection.png'),animations:'disabled',fullPage:true});
+   await table.getByRole('button',{name:'Coverage for Cisco'}).press('Enter');
+   expect(productCalls).toEqual([['cisco',['asa']]]);
   }else{
    await expect(historyWindow).toHaveCount(0);
    await expect(page.getByRole('button',{name:'Save history window'})).toHaveCount(0);
@@ -70,6 +91,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   await expect(table.getByText(/600/)).toBeVisible();
   await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
   await expect(table.getByText(/Fortinet PSIRT current and historical advisories/)).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await table.screenshot({path:testInfo.outputPath('coverage.png'),animations:'disabled'});
   if(operator){
    await table.getByRole('button',{name:'Pause Fortinet'}).click();
@@ -87,6 +109,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await page.screenshot({path:testInfo.outputPath('fortinet-paused.png'),animations:'disabled'});
    await table.getByRole('button',{name:'Enable Fortinet'}).press('Enter');
    await expect(table.getByRole('button',{name:'Pause Fortinet'})).toBeVisible();
+   await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
    await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeEnabled();
    await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');

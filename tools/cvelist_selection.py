@@ -17,14 +17,16 @@ from beacon.db import IngestionRun
 from beacon.importer import engine_from_env
 from beacon.source_settings import history_cutoff_year
 from beacon.vendor_modules import ARCHIVE, archive_auto_configured, archive_configured
+from beacon.vendor_products import ProductPolicy, all_policies
 from tools.cvelist_lab import MAX_MEMBERS, SourcePaused, check_db, import_one, iter_records
 
 
-def index_paths(paths, existing, vendors, *, cutoff=2024, keep_going=None):
+def index_paths(paths, existing, vendors, *, cutoff=2024, keep_going=None, policies=None):
     """Scan selected, verified ZIPs. Retain only relevant revisions."""
     if not vendors:
         return {}, 0, {"baseline": 0, "delta": 0}
     history = {}
+    policies = policies or {}
     seen = set(existing)
     count = 0
     failures = {"baseline": 0, "delta": 0}
@@ -39,24 +41,26 @@ def index_paths(paths, existing, vendors, *, cutoff=2024, keep_going=None):
             except (ValueError, RecursionError, UnicodeError):
                 failures[kind] += 1
                 continue
-            if expected not in seen and (
-                record.state != "PUBLISHED"
-                or record.published.year < cutoff
-                or not vendors.intersection(products(record))
-            ):
-                continue
+            if expected not in seen:
+                if record.state != "PUBLISHED" or record.published.year < cutoff:
+                    continue
+                scoped = products(record)
+                if not any(policies.get(v, ProductPolicy(None)).includes(v, scoped[v])
+                           for v in vendors & scoped.keys()):
+                    continue
             seen.add(expected)
             history.setdefault(expected, []).append((record, raw))
     return history, count, failures
 
 
-def index(archive, existing, vendors=None, *, cutoff=2024, keep_going=None):
+def index(archive, existing, vendors=None, *, cutoff=2024, keep_going=None, policies=None):
     """Retained manual baseline and ordered deltas for the isolated lab."""
     vendors = set(VENDORS) if vendors is None else set(vendors)
     if not vendors:
         return {}, 0, 0
     paths = [(archive, False), *((p, True) for p in sorted((archive.parent / "deltas").glob("*.zip")))]
-    history, count, failures = index_paths(paths, existing, vendors, cutoff=cutoff, keep_going=keep_going)
+    history, count, failures = index_paths(paths, existing, vendors, cutoff=cutoff,
+                                           keep_going=keep_going, policies=policies)
     return history, count, sum(failures.values())
 
 
@@ -82,10 +86,13 @@ def sync_pending(engine, archive, *, allowed=None):
     allowed = set(VENDORS) if allowed is None else set(allowed)
     with engine.begin() as conn:
         cutoff = history_cutoff_year(conn) if hybrid else 2024
+        policies = all_policies(conn) if hybrid else {}
         pending = set(
             conn.scalars(
-                text("SELECT vendor FROM cve_selection WHERE enabled AND vendor=ANY(:allowed) "
-                     "AND (NOT ready OR (:hybrid AND archive_cutoff_year IS DISTINCT FROM :cutoff))"),
+                text("SELECT s.vendor FROM cve_selection s LEFT JOIN vendor_product_settings p USING(vendor) "
+                     "WHERE enabled AND s.vendor=ANY(:allowed) AND (NOT ready OR (:hybrid AND "
+                     "(archive_cutoff_year IS DISTINCT FROM :cutoff OR "
+                     "archive_product_generation IS DISTINCT FROM p.generation)))"),
                 {"allowed": sorted(allowed), "hybrid": hybrid, "cutoff": cutoff},
             )
         )
@@ -112,7 +119,8 @@ def sync_pending(engine, archive, *, allowed=None):
     if not keep_going():
         return False
     try:
-        history, count, failures = index(archive, existing, pending, cutoff=cutoff, keep_going=keep_going)
+        history, count, failures = index(archive, existing, pending, cutoff=cutoff, keep_going=keep_going,
+                                         policies=policies)
     except SourcePaused:
         print("CVE List indexing paused; retained evidence preserved", flush=True)
         return False
@@ -121,7 +129,8 @@ def sync_pending(engine, archive, *, allowed=None):
         record = max(revisions, key=lambda pair: pair[0].updated)[0]
         if record.state == "PUBLISHED" and record.published.year >= cutoff:
             for vendor in pending.intersection(products(record)):
-                available[vendor] += 1
+                if policies.get(vendor, ProductPolicy(None)).includes(vendor, products(record)[vendor]):
+                    available[vendor] += 1
     print("CVE List indexed", count, "parse failures", failures, flush=True)
 
     for vendor in sorted(pending):
@@ -140,10 +149,12 @@ def sync_pending(engine, archive, *, allowed=None):
         with engine.begin() as conn:
             if not conn.execute(
                 text(
-                    "UPDATE cve_selection SET ready=true, available=:total, archive_cutoff_year=:cutoff "
+                    "UPDATE cve_selection SET ready=true, available=:total, archive_cutoff_year=:cutoff, "
+                    "archive_product_generation=:generation "
                     "WHERE vendor=:vendor AND enabled"
                 ),
-                dict(vendor=vendor, total=available[vendor], cutoff=cutoff),
+                dict(vendor=vendor, total=available[vendor], cutoff=cutoff,
+                         generation=policies.get(vendor, ProductPolicy(None)).generation),
             ).rowcount:
                 continue
             conn.execute(
@@ -174,9 +185,11 @@ def enabled_archive_rows(engine):
         return list(
             conn.execute(
                 text("""
-            SELECT vendor,ready,archive_baseline_sha256,archive_delta_sha256,archive_cutoff_year,
-                archive_current_ids,archive_baseline_failures,archive_delta_failures
-            FROM cve_selection WHERE enabled AND vendor=ANY(:vendors) ORDER BY vendor
+            SELECT s.vendor,ready,archive_baseline_sha256,archive_delta_sha256,archive_cutoff_year,
+                archive_current_ids,archive_baseline_failures,archive_delta_failures,
+                archive_product_generation,p.generation AS product_generation
+            FROM cve_selection s JOIN vendor_product_settings p USING(vendor)
+            WHERE enabled AND s.vendor=ANY(:vendors) ORDER BY s.vendor
         """),
                 {"vendors": sorted(ARCHIVE)},
             ).mappings()
@@ -208,6 +221,9 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
                 {"vendors": sorted(pending)},
             )
         )
+        policies = all_policies(conn)
+    if any(policies[r["vendor"]].generation != r["product_generation"] for r in rows):
+        return False
     paths = [(directory / snapshot.delta_name, True)]
     if full:
         paths.insert(0, (directory / snapshot.baseline_name, False))
@@ -217,6 +233,7 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
             existing,
             pending,
             cutoff=cutoff,
+            policies=policies,
             keep_going=lambda: _still_enabled(engine, pending),
         )
     except SourcePaused:
@@ -228,7 +245,9 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
         available = set() if full else set(row["archive_current_ids"])
         for cve, revisions in history.items():
             record = max(revisions, key=lambda pair: pair[0].updated)[0]
-            if record.state == "PUBLISHED" and record.published.year >= cutoff and vendor in products(record):
+            scoped = products(record)
+            if (record.state == "PUBLISHED" and record.published.year >= cutoff and vendor in scoped
+                    and policies[vendor].includes(vendor, scoped[vendor])):
                 available.add(cve)
             else:
                 available.discard(cve)
@@ -244,6 +263,7 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
                 text("""
                 UPDATE cve_selection SET ready=true,available=:total,archive_baseline_sha256=:baseline,
                     archive_delta_sha256=:delta,archive_cutoff_year=:cutoff,
+                    archive_product_generation=:generation,
                     archive_current_ids=CAST(:current AS jsonb),
                     archive_baseline_failures=:baseline_failures,archive_delta_failures=:delta_failures
                 WHERE vendor=:vendor AND enabled
@@ -254,6 +274,7 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
                     baseline=snapshot.baseline_digest,
                     delta=snapshot.delta_digest,
                     cutoff=cutoff,
+                    generation=policies[vendor].generation,
                     current=json.dumps(sorted(available)),
                     baseline_failures=baseline_failures,
                     delta_failures=delta_failures,
@@ -276,6 +297,7 @@ def _sync_group(engine, directory, snapshot, rows, cutoff, *, full):
                         "available": len(available),
                         "release": snapshot.tag,
                         "baseline_failures": baseline_failures,
+                        "product_generation": policies[vendor].generation,
                         "delta_failures": delta_failures,
                     },
                 )
@@ -300,6 +322,7 @@ def sync_auto_pending(engine, directory, *, cutoff=None):
             if (
                 row["archive_baseline_sha256"] != snapshot.baseline_digest
                 or row["archive_cutoff_year"] != cutoff
+                or row["archive_product_generation"] != row["product_generation"]
                 or row["archive_baseline_failures"] is None
             ):
                 full.append(row)

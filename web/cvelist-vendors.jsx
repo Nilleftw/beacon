@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,InlineLoading,InlineNotification,Stack,Tag,Tile,preview__IconIndicator as IconIndicator} from '@carbon/react';
+import {Button,Checkbox,CheckboxGroup,Column,Form,Grid,InlineLoading,InlineNotification,Stack,Tag,Tile,preview__IconIndicator as IconIndicator} from '@carbon/react';
 import {api} from './live-api.mjs';
+import {CatalogOverview,catalogOverview} from './vendor-status.jsx';
 import {RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
 import {advisorySources} from './system-views.jsx';
 import {formatRegionalDateTime} from './display-datetime.mjs';
@@ -57,20 +58,53 @@ function advisorySync(row,download,nativeHealth,msrc){
  if(download&&['disabled','failed','stale','syncing','pending','paused'].includes(download.state)){
   return download.state==='paused'?archiveStates.pending:archiveStates[download.state];
  }
- return row.ready?{kind:'succeeded',label:'Indexed'}:{kind:'not-started',label:'Index pending'};
+ return row.ready?row.archive_parse_failures>0?{kind:'caution-minor',label:'Indexed with parse failures'}:{kind:'succeeded',label:'Indexed'}:{kind:'not-started',label:'Index pending'};
 }
 const syncIndicator=status=><IconIndicator kind={status.kind} label={status.label}/>;
-const catalogStates={
- Paused:paused,Unavailable:unavailable,Synchronizing:{kind:'in-progress',label:'Syncing'},
- 'Refresh failed':{kind:'failed',label:'Refresh failed'},Synchronized:{kind:'succeeded',label:'Synced'},
- Pending:{kind:'not-started',label:'Pending'},
-};
+function ProductSelection({row,canManage,onSaved,confirmed}){
+ const original=row.selected_products??null;
+ const [all,setAll]=useState(original===null),[selected,setSelected]=useState(original??[]);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+ const changed=row.product_generation===0||(all?original!==null:original===null||JSON.stringify([...selected].sort())!==JSON.stringify([...original].sort()));
+ async function save(event){
+  event.preventDefault();
+  if(!changed||busy||!canManage||!all&&!selected.length)return;
+  setBusy(true);setError(false);
+  try{
+   await api('/api/vendor-modules/'+row.vendor+'/products',{method:'PUT',json:{products:all?null:selected}});
+   onSaved();
+  }catch{setError(true);}
+  finally{setBusy(false);}
+ }
+ const labels=(row.products??[]).filter(p=>original===null||original.includes(p.id)).map(p=>p.name);
+ return <Stack gap={3}>
+  <h3>Products</h3>
+  <p className="settings-section-description">Select product families for new imports and applicable catalogs. Advisories covering any selected product are included. Unknown scope and previously retained advisories are still evaluated; existing work is not removed. For enabled vendors, saving products starts selected verified catalogs unless an individual catalog has been turned off.</p>
+  {row.excluded_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.excluded_inventory+(row.excluded_inventory===1?' active device uses an excluded product':' active devices use excluded products')} subtitle="New advisories for those products may not be imported. Existing findings and revisions are retained."/>}
+  {row.unrecognized_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.unrecognized_inventory+(row.unrecognized_inventory===1?' active device has an unrecognized product identity':' active devices have unrecognized product identities')} subtitle="Product coverage cannot be confirmed. Review their inventory identities before relying on this selection."/>}
+  {canManage?<Form onSubmit={save}><Stack gap={3}>
+   <CheckboxGroup legendText="Advisory product selection">
+    <Checkbox id={'products-all-'+row.vendor} labelText="All products (including future products)" checked={all} disabled={busy}
+     onChange={(_,event)=>{setAll(event.checked);if(!event.checked)setSelected(original??[]);}}/>
+    <Grid fullWidth>{(row.products??[]).map(product=><Column key={product.id} sm={4} md={4} lg={4}>
+     <Checkbox id={'products-'+row.vendor+'-'+product.id.replaceAll(' ','-')} labelText={product.name} checked={all||selected.includes(product.id)}
+      disabled={busy||all} onChange={(_,event)=>setSelected(previous=>event.checked?[...previous,product.id]:previous.filter(id=>id!==product.id))}/>
+    </Column>)}</Grid>
+   </CheckboxGroup>
+   {!all&&!selected.length&&<p>Select at least one product, or pause the vendor instead.</p>}
+   <div className="field-actions"><Button type="submit" size="sm" disabled={busy||!changed||!all&&!selected.length}>Save products</Button></div>
+   {error&&<InlineNotification kind="error" hideCloseButton title="Could not save product selection."/>}
+   {confirmed&&!changed&&<InlineNotification kind="success" hideCloseButton title="Product selection saved." subtitle="New sync cycles use the saved selection."/>}
+  </Stack></Form>:<p>{original===null?'All products':labels.join(', ')}</p>}
+ </Stack>;
+}
 
-export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevision=0}){
+export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevision=0,renderDetails}){
  const [data,setData]=useState(null);
- const compact=useCompactLayout();
+ const compactQuery='(width < 82rem)';
+ const compact=useCompactLayout(compactQuery);
  const [nativeHealth,setNativeHealth]=useState([]),[msrc,setMsrc]=useState(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[productRevision,setProductRevision]=useState(0),[savedVendor,setSavedVendor]=useState(null);
  const path=lab?'/api/sources/cvelist':'/api/vendor-modules';
  const lastCatalogSuccess=useRef(null);
  useEffect(()=>{
@@ -87,12 +121,12 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
     if(checked&&checked!==lastCatalogSuccess.current){lastCatalogSuccess.current=checked;window.dispatchEvent(new Event('vendor-catalog-changed'));}
     const working=next.items.some(row=>row.enabled&&(!row.ready||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing')));
     const activeArchive=next.archive_status&&next.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
-    if(working||activeArchive)timer=setTimeout(load,working||next.archive_status?.state==='syncing'?4000:30000);
+    if(working||activeArchive||next.items.some(row=>row.enabled&&row.deployment_available!==false))timer=setTimeout(load,working||next.archive_status?.state==='syncing'?4000:30000);
    }catch{if(!controller.signal.aborted)setError('Could not load vendor modules.');}
   }
   load();
   return ()=>{controller.abort();clearTimeout(timer);};
- },[busy,onSelectionChange,path,historyRevision]);
+ },[busy,onSelectionChange,path,historyRevision,productRevision]);
  const nativeEnabled=data?.items.some(row=>row.source_kind==='native'&&row.enabled&&row.deployment_available!==false);
  useEffect(()=>{
   if(lab||busy||!nativeEnabled)return;
@@ -125,12 +159,17 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
   const statusLabel=row.enabled?'Enabled':'Off';
   const status=<Tag size="sm" type={row.enabled?'blue':'gray'}>{statusLabel}</Tag>;
   const available=native?(row.vendor==='microsoft'?'MSRC':'PSIRT'):row.available==null?(row.enabled?'No index yet':'Not indexed'):row.available+(lab?'':' CVEs')+(!row.ready?' (last indexed)':'');
-  const catalog=native?row.vendor==='microsoft'?'No firmware catalog':!row.enabled?'Paused':row.deployment_available===false?'Unavailable':'Native catalogs':!catalogVendors.has(row.vendor)?'Not in CVE module':!row.enabled?'Paused':row.deployment_available===false?'Unavailable':row.catalog_state==='syncing'?'Synchronizing':row.catalog_state==='failed'?'Refresh failed':row.catalog_state==='success'?'Synchronized':'Pending';
+  const catalog=catalogOverview(row).label;
   const sync=advisorySync(row,data.archive_status,nativeHealth,msrc);
-  const syncCell=<Stack gap={2}>{syncIndicator(sync)}<span>{available}</span></Stack>;
-  const catalogCell=catalogStates[catalog]?syncIndicator(catalogStates[catalog]):catalog;
+  const selectedLabel=Array.isArray(row.products)?row.selected_products===null?'All products':
+   (row.selected_products?.length??0)+' of '+row.products.length+' products':null;
+  const syncCell=<Stack gap={2}>{syncIndicator(sync)}<span>{available}</span>
+   {row.excluded_inventory>0&&<IconIndicator kind="caution-minor" label={row.excluded_inventory+(row.excluded_inventory===1?' device uses excluded product':' devices use excluded products')}/>}
+   {row.unrecognized_inventory>0&&<IconIndicator kind="caution-minor" label={row.unrecognized_inventory+(row.unrecognized_inventory===1?' device unrecognized':' devices unrecognized')}/>}
+  </Stack>;
+  const catalogCell=<CatalogOverview row={row}/>;
   const button=data.can_manage&&<Button size="sm" kind="tertiary" disabled={busy} aria-label={action+' '+name} onClick={()=>toggle(row)}>{action}</Button>;
-  return {id:row.vendor,entry:row,name:compact?<div className="system-record"><strong>{name}</strong><div>{status}</div><span>{row.retained} {native?'advisories':'CVEs'} retained</span><div>{syncCell}</div><Stack gap={2}><span>Catalog:</span>{catalogCell}</Stack>{button&&<div>{button}</div>}</div>:name,status,available:syncCell,retained:row.retained,catalog:catalogCell,catalogLabel:catalog,action:button,
+  return {id:row.vendor,entry:row,name:compact?<div className="system-record"><strong>{name}</strong>{selectedLabel&&<span>{selectedLabel}</span>}<div>{status}</div><span>{row.retained} {native?'advisories':'CVEs'} retained</span><div>{syncCell}</div><Stack gap={2}><span>Catalog:</span>{catalogCell}</Stack>{button&&<div>{button}</div>}</div>:<Stack gap={2}><span>{name}</span>{selectedLabel&&<span>{selectedLabel}</span>}</Stack>,status,available:syncCell,retained:row.retained,catalog:catalogCell,catalogLabel:catalog,action:button,
    searchValues:[name,row.vendor,coverage(row.vendor,native)],sortValues:{name,status:statusLabel,available:sync.label,catalog:catalog}};
  });
  const download=data?.archive_status;
@@ -151,13 +190,15 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
    {error&&<InlineNotification kind="error" title={error} hideCloseButton/>}
    {rows?<TableView id="vendor-modules" title="Vendor modules" rows={rows}
     headers={[[ 'name','Vendor'],['status','Module'],['available','Advisory sync'],['retained',lab?'Retained CVEs':'Retained records'],['catalog','Catalog'],...(data.can_manage?[['action','Actions',false]]:[])]}
-    rowHeader="name" compactColumns={['name']} compactControls={false} pageSizes={[10,25,50]}
+    rowHeader="name" compactQuery={compactQuery} compactColumns={['name']} compactControls={false} pageSizes={[10,25,50]}
     searchLabel="Search vendor modules" emptyMessage="No matching vendors"
     expandedLabel={row=>'Coverage for '+vendorName(row.id)} expand={row=><RowDetailPanel><Stack gap={2}>
      <p>{coverage(row.id,row.entry.source_kind==='native')}</p>
      {row.entry.deployment_available===false&&<p>This deployment does not run this source. The setting is retained for when it is available.</p>}
      {catalogVendors.has(row.id)&&row.entry.model_count!=null&&<p>{row.entry.model_count} models, {row.entry.release_count} documented releases; {row.entry.compatibility_count}{row.id==='palo_alto'?' with train compatibility':' with documented releases'}, {row.entry.lifecycle_count} with lifecycle dates{row.entry.vendor_eol_count?'; '+row.entry.vendor_eol_count+' marked EOL by vendor':''}, {row.entry.unresolved_groups}{row.id==='ubiquiti'?' models without verified releases':' unresolved model groups'}</p>}
      {row.catalogLabel==='Refresh failed'&&<p>Last verified catalog retained if available.</p>}
+     {!lab&&Array.isArray(row.entry.products)&&<ProductSelection key={row.id+row.entry.product_generation+JSON.stringify(row.entry.selected_products)} row={row.entry} canManage={data.can_manage} confirmed={savedVendor===row.id} onSaved={()=>{setSavedVendor(row.id);setProductRevision(value=>value+1);}}/>}
+     {!lab&&renderDetails?.(row.entry)}
     </Stack></RowDetailPanel>}/>:
    !error&&<InlineLoading description="Loading vendor modules"/>}
   </Stack></section>;

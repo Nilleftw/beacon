@@ -36,6 +36,7 @@ from beacon.cisco_source import (
     verify_document,
 )
 from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision
+from beacon.vendor_products import declared_cisco_scope, policy, tracked, with_explicit_mentions
 
 
 def import_cisco(engine: Engine, raw: bytes, checksum: bytes, path: str, *,
@@ -46,6 +47,15 @@ def import_cisco(engine: Engine, raw: bytes, checksum: bytes, path: str, *,
     advisory_id = str(identity["advisory_id"])
     digest = str(identity["sha256"])
     with engine.begin() as connection:
+        products = derive_cisco_scope(advisory_id, raw)
+        declared = set(products) if products is not None else declared_cisco_scope(raw)
+        if declared is not None:
+            declared = with_explicit_mentions("cisco", declared, raw)
+        if not (tracked(connection, "cisco", advisory_id) or policy(connection, "cisco").includes(
+                "cisco", declared or [], complete=declared is not None)):
+            return {"vendor": "cisco", "advisory_id": advisory_id, "content_sha256": digest,
+                    "new_revision": False, "parse_status": "INCOMPLETE", "signature_verified": False,
+                    "product_excluded": True}
         created = connection.execute(insert(Advisory).values(
             vendor="cisco", vendor_advisory_id=advisory_id,
         ).on_conflict_do_nothing(index_elements=["vendor", "vendor_advisory_id"])
@@ -63,7 +73,7 @@ def import_cisco(engine: Engine, raw: bytes, checksum: bytes, path: str, *,
         ).on_conflict_do_nothing(
             index_elements=["vendor", "vendor_advisory_id", "content_sha256"],
         ).returning(AdvisoryRevision.content_sha256)).scalar_one_or_none()
-        if (products := derive_cisco_scope(advisory_id, raw)) is not None:
+        if products is not None:
             connection.execute(insert(AdvisoryProductScope).values(
                 vendor="cisco", vendor_advisory_id=advisory_id,
                 revision_sha256=digest, products=products, review_reason=None,
@@ -167,9 +177,11 @@ def scan_cisco_paths(
                 raw, checksum = retained
             if (BASE_URL + path in known_urls
                 or lists_cisco_families(_json(raw, MAX_DOCUMENT_BYTES), families)):
-                imported.append(import_cisco(
-                    engine, raw, checksum, path, live_publication=path in live_paths,
-                ))
+                result = import_cisco(engine, raw, checksum, path, live_publication=path in live_paths)
+                if result.get("product_excluded"):
+                    skipped += 1
+                else:
+                    imported.append(result)
             else:
                 skipped += 1
         except (OSError, ValueError, HTTPException, SQLAlchemyError) as exc:

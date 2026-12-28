@@ -173,6 +173,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
     "SELECT, INSERT ON msrc_requests",
     "SELECT, UPDATE(years) ON source_history_settings",
+    "SELECT, UPDATE(products, generation) ON vendor_product_settings",
     "SELECT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
     " fortinet_rating_evidence, ingestion_runs, kev_snapshots, kev_entries, epss_snapshots, epss_scores",
     "SELECT ON findings, evaluation_history, audit_events, asset_observations",
@@ -192,7 +193,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
 )
 SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready, archive_baseline_sha256, archive_delta_sha256, "
-    "archive_cutoff_year, archive_current_ids, archive_baseline_failures, "
+    "archive_cutoff_year, archive_product_generation, archive_current_ids, archive_baseline_failures, "
     "archive_delta_failures) ON cve_selection",
     "SELECT, UPDATE(state, checked_at, last_success_at, release_tag, published_at, "
     "baseline_sha256, delta_sha256) ON cve_archive_download",
@@ -207,6 +208,7 @@ SOURCE_GRANTS = (
     "SELECT, INSERT, UPDATE ON ingestion_runs",
     "SELECT, DELETE, UPDATE(lease_id,lease_until) ON msrc_requests",
     "SELECT ON source_history_settings",
+    "SELECT ON vendor_product_settings",
 )
 SOURCE_COMMANDS = {
     "fortinet": ("tools.run_fortinet_source_worker", "BEACON_ENABLE_SOURCE_WORKER"),

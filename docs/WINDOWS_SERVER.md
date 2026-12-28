@@ -10,7 +10,7 @@ their credentials.
 
 Open **Settings → Sources → Vendor modules** and enable Microsoft as an
 Operator. This starts automatic Microsoft advisory sync; it is off by default.
-A manual release month can also be requested under Microsoft advisories while
+A manual release month can also be requested in the expanded Microsoft vendor row while
 the module is enabled. Offline Compose
 disables the Microsoft worker and both source controls.
 

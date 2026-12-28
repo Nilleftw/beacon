@@ -171,7 +171,7 @@ def test_msrc_automatic_checkpoint_restart_failure_isolation_and_fresh_history(t
             msrc.log(conn, "INDEX", len(index), 0, rows, index=dict(index))
         return dict(index), rows
 
-    def sync(engine, selected, found, releases, *, live_publication=False):
+    def sync(engine, selected, found, releases, *, live_publication=False, allow_new=True):
         seen.append(selected)
         assert selected in found
         if selected == month and seen.count(month) == 1:
@@ -182,7 +182,7 @@ def test_msrc_automatic_checkpoint_restart_failure_isolation_and_fresh_history(t
         with engine.begin() as conn:
             return msrc.store(
                 conn, selected, {cve: synthetic_record(selected, cve, found[selected])}, releases,
-                live_publication=live_publication,
+                live_publication=live_publication, allow_new=allow_new,
             )
 
     monkeypatch.setattr(msrc, "discover", discover)

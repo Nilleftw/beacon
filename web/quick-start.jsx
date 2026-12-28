@@ -24,6 +24,7 @@ export function QuickStart({Page,section,useLoad}) {
  const labels=guideLabels[language];
  const routes=['general','network','servers','about'];
  const selected=routes.includes(section)?routes.indexOf(section):(servers?2:1);
+ const aboutSelected=routes[selected]==='about';
  const names=[language==='sv'?'Allmänt':'General','Network & Security','Servers',language==='sv'?'Om':'About'];
  const panels=[<Stack gap={6}>
   <h2>{language==='sv'?'Gemensam hjälp':'General help'}</h2>
@@ -42,8 +43,9 @@ export function QuickStart({Page,section,useLoad}) {
  }
 
  return <article lang={language}>
-  <Page title={labels.title} contentColumns={{sm:4,md:6,lg:8}} returnLink={['#/','Overview',labels.back]}
-   description={labels.description} actions={<Select id="help-language" labelText={labels.language} value={language}
+  <Page title={aboutSelected?(language==='sv'?'Om Beacon':'About Beacon'):labels.title} contentColumns={{sm:4,md:6,lg:8}}
+   returnLink={aboutSelected?['#/help','Help',language==='sv'?'Tillbaka till Hjälp':'Back to Help']:['#/','Overview',labels.back]}
+   description={aboutSelected?(language==='sv'?'Versionsinformation, licens och projektlänkar.':'Version information, license and project links.'):labels.description} actions={<Select id="help-language" labelText={labels.language} value={language}
     onChange={changeLanguage} size="sm">
     <SelectItem value="sv" text="Svenska" lang="sv"/>
     <SelectItem value="en" text="English" lang="en"/>
@@ -69,10 +71,9 @@ function AboutPanel({language,useLoad}){
  const build=demo?(sv?'Demons byggrevision':'Demo build revision'):(sv?'Byggrevision':'Build revision');
  const staticAsset=name=>import.meta.env.BASE_URL+name;
  return <Stack gap={6}>
-  <h2>{sv?'Om Beacon':'About Beacon'}</h2>
   <p>{sv?'Beacon är självhostad programvara med öppen källkod för hantering av sårbarheter.':'Beacon is self-hosted, open-source software for vulnerability management.'}</p>
   <section aria-labelledby="about-version"><Stack gap={4}>
-   <h3 id="about-version">{sv?'Version och bygge':'Version and build'}</h3>
+   <h2 id="about-version">{sv?'Version och bygge':'Version and build'}</h2>
    {result.error?<Stack gap={3}>
     <InlineNotification kind="error" lowContrast hideCloseButton title={sv?'Kunde inte läsa versionsinformationen.':'Could not load version information.'}/>
     <div><Button kind="secondary" size="sm" onClick={result.retry}>{sv?'Försök igen':'Retry'}</Button></div>
@@ -86,7 +87,7 @@ function AboutPanel({language,useLoad}){
    </>}
   </Stack></section>
   <section aria-labelledby="about-license"><Stack gap={3}>
-   <h3 id="about-license">{sv?'Licens och upphovsrätt':'License and attribution'}</h3>
+   <h2 id="about-license">{sv?'Licens och upphovsrätt':'License and attribution'}</h2>
    <p>{sv?'Beacon distribueras under Apache License 2.0. Material från tredje part omfattas av respektive licenser.':'Beacon is distributed under the Apache License 2.0. Third-party material remains subject to its applicable licenses.'}</p>
    <ul>
     <li><Link href={staticAsset('LICENSE')} target="_blank" rel="noreferrer">Apache License 2.0</Link></li>
@@ -97,10 +98,22 @@ function AboutPanel({language,useLoad}){
    </ul>
   </Stack></section>
   <section aria-labelledby="about-project"><Stack gap={3}>
-   <h3 id="about-project">{sv?'Projektet':'Project'}</h3>
-   <p><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></p>
+   <h2 id="about-project">{sv?'Projektet':'Project'}</h2>
+   <ProjectLinks language={language}/>
   </Stack></section>
  </Stack>;
+}
+
+function ProjectLinks({language,includeLicense=false}){
+ const sv=language==='sv';
+ return <ul>
+   <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
+   {includeLicense&&<li><Link href={import.meta.env.BASE_URL+'LICENSE'} target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>}
+  </ul>;
 }
 
 function GuideLinks({language='en'}){
@@ -109,14 +122,7 @@ function GuideLinks({language='en'}){
   <h2 id="help-project">{sv?'Om Beacon':'About Beacon'}</h2>
   <p>{sv?'Beacon är självhostad programvara med öppen källkod (Apache-2.0).':'Beacon is self-hosted, open-source software (Apache-2.0).'}</p>
   <Link href="#/help/about">{sv?'Visa version och licens':'View version and license details'}</Link>
-  <ul>
-   <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
-   <li><Link href={import.meta.env.BASE_URL+'LICENSE'} target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
-  </ul>
+  <ProjectLinks language={language} includeLicense/>
  </Stack></section>;
 }
 
@@ -259,8 +265,8 @@ function GeneralGuide({language}){
        <Stack gap={3}>
         <p>Skapa kunder och sajter under <Link href="#/customers" lang="en">Customers</Link>. Använd <strong lang="en">Import CSV</strong> under Inventory för CSV-import i valt arbetsområde. Ladda ned mallen, förhandsgranska och godkänn raderna innan du importerar. Befintliga enheter hoppas över om du inte väljer att uppdatera dem.</p>
         <p>Operator konfigurerar <Link href="#/settings" lang="en">Settings</Link>: <strong lang="en">Sources</strong> för firmwarekataloger och sårbarhetskällor, <strong lang="en">SMTP</strong> för e-post, <strong lang="en">Notifications</strong> för kundnotiser och <strong lang="en">Single sign-on</strong> för Microsoft Entra ID. Spara SSO-utkastet, testa och aktivera det. Tilldela användarna approller i Entra. Lokal inloggning finns kvar.</p>
-        <p>Under <Link href="#/settings/sources" lang="en">Sources</Link> väljer Operator vilka leverantörsmoduler som ska vara aktiva. Fortinet och Cisco är aktiva från början. Microsoft är avstängd från början. Palo Alto Networks, Juniper och Ubiquiti är också avstängda och delar ett automatiskt verifierat CVE-arkiv när någon av dem aktiveras. Välj ett, två eller tre kalenderår under Advisory history. Paus stoppar nya synkroniseringar men behåller historik och arbete. <Link href="https://github.com/Nilleftw/beacon/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">Läs om produktstödet och begränsningarna.</Link></p>
-        <p>Kontrollera synkroniseringar och bedömningsjobb i <strong lang="en">System status</strong>. En tom lista är inte bevis på att enheterna är säkra. Under <strong lang="en">Maintenance</strong> kan Operator hämta en krypterad kopia av databasen eller hela Beacon under drift. Spara lösenfrasen separat. Återställ i en ny isolerad installation.</p>
+        <p>Under <Link href="#/settings/sources" lang="en">Sources</Link> väljer Operator vilka leverantörsmoduler som ska vara aktiva. Fortinet och Cisco är aktiva från början. Microsoft är avstängd från början. Palo Alto Networks, Juniper och Ubiquiti är också avstängda och delar ett automatiskt verifierat CVE-arkiv när någon av dem aktiveras. Välj ett, två eller tre kalenderår under Advisory history. Expandera en leverantör för att välja produkter och verifierade firmwarekataloger. Paus stoppar nya synkroniseringar men behåller historik och arbete. <Link href="https://github.com/Nilleftw/beacon/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">Läs om produktstödet och begränsningarna.</Link></p>
+        <p>Kontrollera synkroniseringar och bedömningsjobb i <Link href="#/system" lang="en">System status</Link>. En tom lista är inte bevis på att enheterna är säkra. Under <strong lang="en">Maintenance</strong> kan Operator hämta en krypterad kopia av databasen eller hela Beacon under drift. Spara lösenfrasen separat. Återställ i en ny isolerad installation.</p>
         <p><strong lang="en">Reports &amp; export</strong> skapar interna rapporter, kundinformation på engelska eller svenska om påverkan och åtgärder samt intern Excel-export. Förhandsgranska och skicka en rapport eller engångsnotis till valda mottagare om SMTP är aktiverat. Inget skickas automatiskt.</p>
        </Stack>
       </section>
@@ -284,8 +290,8 @@ function GeneralGuide({language}){
        <Stack gap={3}>
         <p>Create customers and sites under <Link href="#/customers">Customers</Link>. Use <strong>Import CSV</strong> under Inventory to import records in the selected workspace. Download the template, preview and approve the rows before importing. Existing devices are skipped unless you choose to update them.</p>
         <p>Operators configure <Link href="#/settings">Settings</Link>: <strong>Sources</strong> for firmware catalogs and vulnerability sources, <strong>SMTP</strong> for email, <Link href="#/settings/notifications/recipients">Notifications → Recipients</Link> for customer alerts and <strong>Single sign-on</strong> for Microsoft Entra ID. Save the SSO draft, test it and enable it. Assign users to app roles in Entra. Local sign-in remains available.</p>
-        <p>In <Link href="#/settings/sources">Sources</Link>, Operators select which vendor modules are active. Fortinet and Cisco are enabled by default. Microsoft is off by default. Palo Alto Networks, Juniper and Ubiquiti are also off by default and share an automatically verified CVE archive when enabled. Choose one, two or three calendar years under Advisory history. Pausing stops new sync cycles but retains history and work. <Link href="https://github.com/Nilleftw/beacon/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">Review supported products and limitations.</Link></p>
-        <p>Check source sync and assessment jobs in <strong>System status</strong>. An empty list does not prove that devices are safe. Operators can download an encrypted database or full Beacon backup from <strong>Maintenance</strong> while Beacon runs. Keep the passphrase separately. Restore into a new isolated installation.</p>
+        <p>In <Link href="#/settings/sources">Sources</Link>, Operators select which vendor modules are active. Fortinet and Cisco are enabled by default. Microsoft is off by default. Palo Alto Networks, Juniper and Ubiquiti are also off by default and share an automatically verified CVE archive when enabled. Choose one, two or three calendar years under Advisory history. Expand a vendor to choose products and verified firmware catalogs. Pausing stops new sync cycles but retains history and work. <Link href="https://github.com/Nilleftw/beacon/blob/main/docs/SOURCES.md" target="_blank" rel="noreferrer">Review supported products and limitations.</Link></p>
+        <p>Check source sync and assessment jobs in <Link href="#/system">System status</Link>. An empty list does not prove that devices are safe. Operators can download an encrypted database or full Beacon backup from <strong>Maintenance</strong> while Beacon runs. Keep the passphrase separately. Restore into a new isolated installation.</p>
         <p><strong>Reports &amp; export</strong> provides internal reports, customer impact and recommended actions for copying in English (default) or Swedish, and an internal Excel export. If SMTP is enabled, preview and send a report or one-time notification to selected recipients. Nothing is sent automatically.</p>
        </Stack>
       </section>

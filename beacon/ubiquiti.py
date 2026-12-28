@@ -206,10 +206,13 @@ def parse_product(raw: bytes, model: str, family: str) -> list[dict[str, Any]]:
     return releases
 
 
-def build_catalog(index: bytes, fetch: Callable[[str], bytes | None]) -> dict[str, Any]:
+def build_catalog(index: bytes, fetch: Callable[[str], bytes | None], *,
+                  include_family: Callable[[str], bool] | None = None) -> dict[str, Any]:
     # Fetch published product pages, not download binaries. Each slug comes
     # from the official bounded model index and the exact heading is verified.
     models = selected_models(index)
+    if include_family is not None:
+        models = {slug: value for slug, value in models.items() if include_family(value[1])}
     rows: dict[tuple[str, str], dict[str, Any]] = {}
     items = []
     sources = [{"url": INDEX, "sha256": hashlib.sha256(index).hexdigest()}]
@@ -256,7 +259,7 @@ def build_catalog(index: bytes, fetch: Callable[[str], bytes | None]) -> dict[st
                 if m not in existing["models"]:
                     existing["models"].append(m)
                     existing["model_sources"][m] = url
-    if not items or not rows:
+    if not rows or not items and include_family is None:
         raise ValueError("Empty UniFi catalog")
     return {
         "vendor": "ubiquiti",

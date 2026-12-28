@@ -6,7 +6,7 @@ import {formatRegionalDateTime} from './display-datetime.mjs';
 
 const sourceStates={
  not_configured:'Not configured',unavailable:'Unavailable',unconfigured:'Credentials required',
- disabled:'Paused','vendor paused':'Paused',queued:'Queued',running:'Syncing',cooldown:'Waiting',ready:'Ready',
+ disabled:'Paused','product excluded':'Product excluded','vendor paused':'Paused',queued:'Queued',running:'Syncing',cooldown:'Waiting',ready:'Ready',
  starting:'Starting','waiting for fresh assessment':'Waiting for assessment',idle:'Ready',
  active:'Active','retry scheduled':'Retry scheduled','invalid configuration':'Invalid configuration',deferred:'Deferred',
 };

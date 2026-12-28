@@ -37,14 +37,14 @@ def plan_scan(
 
 def plan_recent_history(
     changes: dict[str, str], observed: dict[str, str], retries: dict[str, str],
-    limit: int, *, cutoff_year: int,
+    limit: int, *, cutoff_year: int, tracked: frozenset[str] = frozenset(),
 ) -> tuple[list[str], dict[str, str], int]:
     """Newest outstanding changes first; rotate previously failed paths behind fresh work."""
     if not 1 <= limit <= 50:
         raise ValueError("Cisco scan limit must be between 1 and 50")
     pending = {
         path: stamp for path, stamp in changes.items()
-        if int(path.partition("/")[0]) >= cutoff_year and observed.get(path) != stamp
+        if (int(path.partition("/")[0]) >= cutoff_year or path in tracked) and observed.get(path) != stamp
     }
     # Keep FIFO order for failed paths. A revised document becomes fresh immediately.
     retries = {path: stamp for path, stamp in retries.items() if pending.get(path) == stamp}

@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision, IngestionRun
 from beacon.source_settings import history_years
+from beacon.vendor_products import policy
 from beacon.windows import (
     API,
     RELEASE_CATALOG_REVISION,
@@ -47,7 +48,8 @@ def fetch(url: str, accept: str, limit: int) -> bytes:
 
 
 def store(conn: Connection, month: str, records: dict[str, dict[str, Any]],
-          releases: dict[str, tuple[str, str]], *, live_publication: bool = False) -> int:
+          releases: dict[str, tuple[str, str]], *, live_publication: bool = False,
+          allow_new: bool = True) -> int:
     conn.execute(text("SELECT pg_advisory_xact_lock(250083)"))
     latest = {name: raw for name, raw in conn.execute(select(
         AdvisoryRevision.vendor_advisory_id, AdvisoryRevision.raw_evidence,
@@ -55,8 +57,12 @@ def store(conn: Connection, month: str, records: dict[str, dict[str, Any]],
             AdvisoryRevision.vendor_advisory_id.in_(records.keys()))
         .distinct(AdvisoryRevision.vendor_advisory_id)
         .order_by(AdvisoryRevision.vendor_advisory_id, AdvisoryRevision.imported_at.desc()))}
+    selection = policy(conn, "microsoft")
     identities, revisions, scopes = [], [], []
     for cve, incoming in records.items():
+        if cve not in latest and (not allow_new or
+                                  not selection.includes("microsoft", incoming.get("products", {}))):
+            continue
         # The document checkpoint is stored in the ingestion run, not the
         # immutable per-CVE evidence. An unrelated CVE update does not re-open work.
         record = {key: value for key, value in incoming.items() if key != "document_updated"}
@@ -97,6 +103,7 @@ def store(conn: Connection, month: str, records: dict[str, dict[str, Any]],
             for cve in created:
                 record_live_publication(conn, "microsoft", cve, records[cve].get("published"), "MSRC_CURRENT")
     log(conn, month, len(records), len(identities), releases, cves=sorted(records),
+        product_generation=selection.generation,
         vendor_updated=normalize_updated(next(iter(records.values())).get(
             "document_updated", next(iter(records.values()))["updated"],
         )))
@@ -106,13 +113,14 @@ def store(conn: Connection, month: str, records: dict[str, dict[str, Any]],
 def log(conn: Connection, month: str, total: int, count: int,
         releases: dict[str, tuple[str, str]] | None = None, error: str | None = None,
         cves: list[str] | None = None, *, vendor_updated: str | None = None,
-        index: dict[str, str] | None = None) -> None:
+        index: dict[str, str] | None = None, product_generation: int = 0) -> None:
     conn.execute(insert(IngestionRun).values(
         id=uuid4(), source="MSRC", status="FAILED" if error else "COMPLETE",
         attempted=1, discovered=total, imported=count, limit_requested=1,
         failure_count=int(bool(error)), error_type=error,
         coverage_details={"month": month, "cves": cves, "releases": releases, "release_source": RELEASES,
                           "vendor_updated": vendor_updated, "index": index,
+                          "product_generation": product_generation,
                           "catalog_revision": RELEASE_CATALOG_REVISION if releases is not None else None},
     ))
 
@@ -136,7 +144,8 @@ def latest_months(conn: Connection) -> dict[str, Any]:
     runs = conn.execute(select(
         IngestionRun.completed_at, IngestionRun.status,
         func.jsonb_build_object("month", data["month"], "vendor_updated", data["vendor_updated"],
-                                "cves", data["cves"]).label("coverage_details"),
+                                "cves", data["cves"],
+                                "product_generation", data["product_generation"]).label("coverage_details"),
     ).where(IngestionRun.source == "MSRC", month != "INDEX")
         .distinct(month).order_by(month, IngestionRun.completed_at.desc(), IngestionRun.id.desc()))
     return {row.coverage_details["month"]: row for row in runs}
@@ -231,7 +240,8 @@ def discover(engine: Engine) -> tuple[dict[str, str], dict[str, tuple[str, str]]
 
 
 def sync_discovered(engine: Engine, month: str, index: dict[str, str],
-                    rows: dict[str, tuple[str, str]], *, live_publication: bool = False) -> int:
+                    rows: dict[str, tuple[str, str]], *, live_publication: bool = False,
+                    allow_new: bool = True) -> int:
     try:
         if not valid_month(month) or month not in index:
             raise ValueError("month absent from MSRC index")
@@ -239,7 +249,7 @@ def sync_discovered(engine: Engine, month: str, index: dict[str, str],
         if any(normalize_updated(v["document_updated"]) != index[month] for v in records.values()):
             raise ValueError("release changed during download")
         with engine.begin() as conn:
-            return store(conn, month, records, rows, live_publication=live_publication)
+            return store(conn, month, records, rows, live_publication=live_publication, allow_new=allow_new)
     except Exception as exc:
         with engine.begin() as conn:
             log(conn, month, 0, 0, error=type(exc).__name__)
@@ -269,10 +279,11 @@ def wanted_months(index: dict[str, str], prior: dict[str, Any], now: datetime,
 
 
 def next_month(index: dict[str, str], prior: dict[str, Any], now: datetime,
-               years: int) -> str | None:
+               years: int, generation: int = 0) -> str | None:
     for month in wanted_months(index, prior, now, years):
         last = prior.get(month)
-        if last and last.status == "COMPLETE" and last.coverage_details.get("vendor_updated") == index[month]:
+        if (last and last.status == "COMPLETE" and last.coverage_details.get("vendor_updated") == index[month]
+                and (last.coverage_details.get("product_generation") or 0) == generation):
             continue
         # A failed newer release must not starve older releases; retry it on cooldown.
         if last and last.status == "FAILED" and last.completed_at > now - timedelta(minutes=30):
@@ -302,14 +313,17 @@ def automatic_cycle(engine: Engine) -> bool:
     with engine.begin() as conn:
         if not conn.scalar(text("SELECT enabled FROM native_vendor_modules WHERE vendor='microsoft'")):
             return False
-        month = next_month(index, latest_months(conn), datetime.now(UTC), history_years(conn))
+        years = history_years(conn)
+        month = next_month(index, latest_months(conn), datetime.now(UTC), years,
+                           policy(conn, "microsoft").generation)
     if not month:
         return False
     try:
         current = datetime.now(UTC)
         previous = current.replace(day=1) - timedelta(days=1)
         sync_discovered(engine, month, index, rows,
-                        live_publication=month_order(month) >= (previous.year, previous.month))
+                        live_publication=month_order(month) >= (previous.year, previous.month),
+                        allow_new=month_order(month)[0] >= current.year - years + 1)
     except ValueError:
         pass  # Attempt recorded; other releases remain eligible.
     return True
@@ -322,7 +336,9 @@ def coverage_status(conn: Connection) -> tuple[int, int]:
     index = current.coverage_details["index"]
     prior = latest_months(conn)
     wanted = wanted_months(index, prior, datetime.now(UTC), history_years(conn))
+    generation = policy(conn, "microsoft").generation
     confirmed = sum(1 for month in wanted if month in prior
                     and prior[month].status == "COMPLETE"
-                    and prior[month].coverage_details.get("vendor_updated") == index[month])
+                    and prior[month].coverage_details.get("vendor_updated") == index[month]
+                    and (prior[month].coverage_details.get("product_generation") or 0) == generation)
     return confirmed, len(wanted)

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import cast
 from uuid import uuid4
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, func, insert, select
 
 from beacon.db import IngestionRun
 
@@ -20,7 +20,8 @@ def record_fortinet_history(engine: Engine, report: dict[str, object], limit: in
     errors = len(cast(list[object], report["failures"])) + int(bool(report["catalog_error"]))
     checked = discovered - (pending or 0) if pending is not None else 0
     outside = outcomes.get("OUTSIDE_HISTORY_WINDOW", 0)
-    gaps = checked - confirmed - outcomes.get("FAILED", 0) - outside
+    excluded = outcomes.get("PRODUCT_EXCLUDED", 0)
+    gaps = checked - confirmed - outcomes.get("FAILED", 0) - outside - excluded
     finished = bool(report["complete"])
     status = ("COMPLETE" if finished and not (gaps or errors) else
               "PARTIAL" if errors or finished else "PENDING")
@@ -34,6 +35,8 @@ def record_fortinet_history(engine: Engine, report: dict[str, object], limit: in
         "checked": checked,
         "confirmed": confirmed,
         "gaps": gaps,
+        **({"product_excluded": excluded, "product_generation": report.get("product_generation", 0)}
+           if "product_generation" in report else {}),
         "failed": errors,
         "finished": finished,
         **({"history_cutoff": report["history_cutoff"], "outside_history_window": outside}
@@ -70,13 +73,22 @@ def fortinet_history_coverage(connection: Connection) -> dict[str, object] | Non
     }
 
 
-def latest_source_run(connection: Connection, source: str) -> dict[str, object] | None:
+def latest_source_run(connection: Connection, source: str, *,
+                      vendor: str | None = None) -> dict[str, object] | None:
+    query_source = "MSRC" if source == "MSRC_INDEX" else source
     statement = select(
         IngestionRun.status, IngestionRun.discovered, IngestionRun.attempted,
         IngestionRun.imported, IngestionRun.failure_count, IngestionRun.limit_requested,
         IngestionRun.pending_count, IngestionRun.completed_at,
         IngestionRun.coverage_details["history_cutoff_year"].as_integer().label("history_cutoff_year"),
-    ).where(IngestionRun.source == source)
+        IngestionRun.coverage_details["product_generation"].as_integer().label("product_generation"),
+        IngestionRun.coverage_details["product_excluded"].as_integer().label("product_excluded"),
+    ).where(IngestionRun.source == query_source)
+    if source in {"MSRC", "MSRC_INDEX"}:
+        statement = statement.where((IngestionRun.coverage_details["month"].as_string() == "INDEX")
+                                    == (source == "MSRC_INDEX"))
+    if vendor is not None:
+        statement = statement.where(IngestionRun.coverage_details["vendor"].as_string() == vendor)
     if source == "CISCO_IOS_XE":
         # The operator-facing feed status reports incremental runs, not backfill.
         statement = statement.where(IngestionRun.coverage_details["coverage"].as_string().is_(None))
@@ -84,7 +96,8 @@ def latest_source_run(connection: Connection, source: str) -> dict[str, object] 
         .limit(1)).mappings().one_or_none()
     if row is None:
         return None
-    return {key: value for key, value in row.items() if key != "history_cutoff_year" or value is not None}
+    optional = {"history_cutoff_year", "product_generation", "product_excluded"}
+    return {key: value for key, value in row.items() if key not in optional or value is not None}
 
 
 def last_complete_fortinet_sync(connection: Connection) -> datetime | None:
@@ -92,7 +105,9 @@ def last_complete_fortinet_sync(connection: Connection) -> datetime | None:
         .where(IngestionRun.source == "FORTINET_CURRENT_RSS",
                IngestionRun.status == "COMPLETE",
                IngestionRun.discovered > 0,
-               IngestionRun.imported == IngestionRun.attempted,
+               IngestionRun.imported + func.coalesce(
+                   IngestionRun.coverage_details["product_excluded"].as_integer(), 0
+               ) == IngestionRun.attempted,
                IngestionRun.attempted == IngestionRun.discovered,
                IngestionRun.failure_count == 0)
         .order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc())

@@ -23,6 +23,7 @@ from beacon.db import Advisory, AdvisoryDescription, AdvisoryProductScope, Advis
 from beacon.fortinet_detail import parse_summary
 from beacon.product_scope import derive_fortinet_scope
 from beacon.source_sync import Fetcher, fetch_official, store_raw, sync_current
+from beacon.vendor_products import declared_fortinet_scope, policy, tracked, with_explicit_mentions
 
 
 def engine_from_env() -> Engine:
@@ -94,6 +95,17 @@ def _import_revision(
         # All Fortinet publication paths share a per-advisory transaction lock.
         # Row locks require UPDATE rights, which this immutable importer lacks.
         connection.execute(select(func.pg_advisory_xact_lock(0x46574657, func.hashtext(advisory_id))))
+        scope = derive_fortinet_scope(advisory_id, source_url, raw)
+        declared = (declared_fortinet_scope(raw) if not fallback and not
+                    (EMPTY_VULNERABILITIES in issues or MISSING_VULNERABILITIES in issues) else None)
+        if declared is not None:
+            declared = with_explicit_mentions("fortinet", declared | set(scope.products), raw)
+        if not (tracked(connection, "fortinet", advisory_id) or policy(connection, "fortinet").includes(
+                "fortinet", declared if declared is not None else scope.products,
+                complete=declared is not None or scope.review_reason is None)):
+            return {"vendor": "fortinet", "advisory_id": advisory_id, "content_sha256": digest,
+                    "new_revision": False, "parse_status": "INCOMPLETE", "issue_count": len(issues),
+                    "product_excluded": True}
         inserted_advisory = connection.execute(
             insert(Advisory).values(vendor="fortinet", vendor_advisory_id=advisory_id)
             .on_conflict_do_nothing(index_elements=["vendor", "vendor_advisory_id"])
@@ -146,7 +158,6 @@ def _import_revision(
         else:
             inserted_digest = None
         if inserted_digest is not None:
-            scope = derive_fortinet_scope(advisory_id, source_url, raw)
             connection.execute(insert(AdvisoryProductScope).values(
                 vendor="fortinet", vendor_advisory_id=advisory_id, revision_sha256=digest,
                 products=scope.products, review_reason=scope.review_reason,
@@ -201,6 +212,7 @@ def sync_current_to_db(
     imported: list[dict[str, object]] = []
     description_failures: list[dict[str, str]] = []
     description_imported = 0
+    product_excluded = 0
     failures = cast(list[dict[str, str]], source["failures"]).copy()
     for item in cast(list[dict[str, object]], source["archived"]):
         advisory_id = cast(str, item["advisory_id"])
@@ -217,6 +229,9 @@ def sync_current_to_db(
             result = import_csaf(engine, raw, metadata["source_url"], live_publication=True)
         except (ValueError, OSError, SQLAlchemyError, KeyError, TypeError) as exc:
             failures.append({"advisory_id": advisory_id, "stage": "IMPORT", "type": type(exc).__name__})
+            continue
+        if result.get("product_excluded"):
+            product_excluded += 1
             continue
         if retained := result.get("retained_reason"):
             failures.append({"advisory_id": advisory_id, "stage": "IMPORT", "type": str(retained)})
@@ -252,6 +267,7 @@ def sync_current_to_db(
             discovered=source["discovered"], attempted=source["attempted"],
             imported=len(imported), failure_count=len(failures),
             limit_requested=limit,
+            coverage_details={"product_excluded": product_excluded} if product_excluded else None,
         ))
     return {
         "status": status,
@@ -262,6 +278,7 @@ def sync_current_to_db(
         "imported": imported,
         "failures": failures,
         "description_imported": description_imported,
+        "product_excluded": product_excluded,
         "description_failures": description_failures,
         "coverage": "CURRENT_RSS_ONLY",
     }

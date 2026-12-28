@@ -41,7 +41,7 @@ from beacon.csv_import import (
     preview_asset_csv,
 )
 from beacon.cvrf import CVRF_URL_PREFIX, normalize_cvrf
-from beacon.db import AdvisoryDescription, AdvisoryRevision, IngestionRun, ManagedLocalRole, Tenant
+from beacon.db import Advisory, AdvisoryDescription, AdvisoryRevision, IngestionRun, ManagedLocalRole, Tenant
 from beacon.descriptions import complete_vendor_ratings, descriptions_for_revisions, ratings_for_revisions
 from beacon.device_model_admin import (
     catalog_for_operator,
@@ -105,6 +105,7 @@ from beacon.production_guard import verify_production_database
 from beacon.remediation import vendor_remediations
 from beacon.sessions import COOKIE_NAME, _digest, session_scope, verify_csrf
 from beacon.sign_in_access import require_identity
+from beacon.source_catalog_status import native_catalogs
 from beacon.source_descriptions import advisory_facts, csaf_note_summary, reference_descriptions
 from beacon.source_health import (
     fortinet_history_coverage,
@@ -134,6 +135,10 @@ from beacon.vendor_modules import (
     projection_worker,
     publish_if_configured,
 )
+from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS, all_policies, canonical
+from beacon.vendor_products import PRODUCTS as VENDOR_PRODUCTS
+from beacon.vendor_products import policy as product_policy
+from beacon.vendor_products import validate as validate_products
 from beacon.workflow import (
     MAX_WORKFLOW_BATCH_SIZE,
     WorkflowChange,
@@ -859,6 +864,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             for row in read_catalog(directory)
         ]}
 
+    def catalog_excluded(vendor: str, product: str) -> bool:
+        with engine.begin() as conn:
+            return not product_policy(conn, vendor).catalog_includes(vendor, NATIVE_CATALOG_PRODUCTS[product])
+
     def module_paused(vendor: str) -> bool:
         with engine.begin() as conn:
             return not native_state(conn).get(vendor, False)
@@ -880,6 +889,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 return {"phase": "unavailable"}
             return {"can_manage": can_manage_source_sync(principal),
                     "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
+                    "product_excluded": catalog_excluded(PRODUCTS[product].vendor.lower(), product),
                     **status(state, time.time())}
         except (OSError, ValueError):
             return {"phase": "unavailable"}
@@ -901,6 +911,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             if "enabled" not in read(directory):
                 raise ValueError("Worker has not initialized")
             return {"can_manage": True, "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
+                    "product_excluded": catalog_excluded(PRODUCTS[product].vendor.lower(), product),
                     **configure(directory, setting == "enabled", time.time())}
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail={"code": "PRODUCT_SYNC_UNAVAILABLE"}) from None
@@ -918,6 +929,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         manage = can_manage_source_sync(principal)
         try:
             return {"can_manage": manage, "module_paused": module_paused("fortinet"),
+                    "product_excluded": catalog_excluded("fortinet", "fortios"),
                     **status(read(directory), time.time())}
         except (OSError, ValueError):
             return {"phase": "unavailable"}
@@ -936,6 +948,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
         if module_paused("fortinet"):
             raise HTTPException(409, detail={"code": "VENDOR_MODULE_PAUSED"})
+        if catalog_excluded("fortinet", "fortios"):
+            raise HTTPException(409, detail={"code": "PRODUCT_EXCLUDED"})
         try:
             state = request_refresh(directory, time.time())
         except (OSError, ValueError):
@@ -960,6 +974,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
         try:
             return {"can_manage": True, "module_paused": module_paused("fortinet"),
+                    "product_excluded": catalog_excluded("fortinet", "fortios"),
                     **configure(directory, setting == "enabled", time.time())}
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"}) from None
@@ -1058,7 +1073,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         }
 
     @app.get("/api/context")
-    def context(request: Request) -> dict[str, object]:
+    def context(request: Request, source_details: bool = False) -> dict[str, object]:
         principal, tenant_id = request_scope(request)
         with engine.begin() as connection:
             scope = authorize(connection, principal, tenant_id)
@@ -1068,6 +1083,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             cve_lab = os.environ.get("BEACON_CVE_LIST_LAB") == "1"
             archive_enabled = archive_catalog_visible()
             native_modules = native_state(connection)
+            policies = all_policies(connection)
             configured_years = history_years(connection)
             cutoff_year = datetime.now(UTC).year - configured_years + 1
             cve_health = latest_source_run(connection, "CVE_LIST_LAB") if archive_enabled else None
@@ -1079,8 +1095,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                          s.archive_baseline_sha256 IS DISTINCT FROM d.baseline_sha256 OR
                          s.archive_delta_sha256 IS DISTINCT FROM d.delta_sha256 OR
                          s.archive_cutoff_year IS DISTINCT FROM :cutoff)) OR
-                        (:hybrid AND s.archive_cutoff_year IS DISTINCT FROM :cutoff))) AS pending
+                        (:hybrid AND (s.archive_cutoff_year IS DISTINCT FROM :cutoff OR
+                            s.archive_product_generation IS DISTINCT FROM p.generation)))) AS pending
                 FROM cve_selection s LEFT JOIN cve_archive_download d ON d.singleton
+                LEFT JOIN vendor_product_settings p USING(vendor)
                 WHERE s.vendor=ANY(:vendors)
             """), {"vendors": sorted(cvelist.VENDORS if cve_lab else ARCHIVE),
                    "automatic": archive_auto_configured(), "cutoff": cutoff_year, "hybrid": not cve_lab}
@@ -1104,11 +1122,59 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             historical_coverage = fortinet_history_coverage(connection)
             fortinet_history_latest = historical_coverage["latest"] if historical_coverage else None
             if (isinstance(fortinet_history_latest, dict)
-                    and fortinet_history_latest.get("history_cutoff") not in (None, f"{cutoff_year}-01-01")):
+                    and (fortinet_history_latest.get("history_cutoff") not in (None, f"{cutoff_year}-01-01")
+                         or (fortinet_history_latest.get("product_generation") or 0)
+                         != policies["fortinet"].generation)):
                 fortinet_history_latest = {"status": "PENDING", "history_cutoff": f"{cutoff_year}-01-01"}
             cisco_history_latest = cisco_health
-            if cisco_health and cisco_health.get("history_cutoff_year") not in (None, cutoff_year):
+            if cisco_health and (cisco_health.get("history_cutoff_year") not in (None, cutoff_year)
+                    or (cisco_health.get("product_generation") or 0) != policies["cisco"].generation):
                 cisco_history_latest = {"status": "PENDING", "history_cutoff_year": cutoff_year}
+            detailed: dict[str, dict[str, object]] = {}
+            if source_details and not cve_lab:
+                from beacon.msrc import coverage_status
+
+                retained_counts = dict(connection.execute(select(Advisory.vendor, func.count()).group_by(
+                    Advisory.vendor)).tuples().all())
+                for vendor in NATIVE:
+                    enabled = native_modules.get(vendor, False)
+                    available = native_available() and (vendor != "microsoft" or microsoft_available())
+                    detailed[vendor] = {
+                        "retained": retained_counts.get(vendor, 0), "module_enabled": enabled,
+                        "deployment_available": available, "catalogs": native_catalogs(
+                            vendor, policies[vendor], enabled=enabled, available=available),
+                    }
+                current_msrc = latest_source_run(connection, "MSRC")
+                checked, total = coverage_status(connection)
+                if current_msrc is not None:
+                    current_msrc["pending_count"] = max(total - checked, 0)
+                msrc_success = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
+                    IngestionRun.source == "MSRC", IngestionRun.status == "COMPLETE",
+                    IngestionRun.coverage_details["month"].as_string() != "INDEX"))
+                index_run = latest_source_run(connection, "MSRC_INDEX")
+                detailed["microsoft"].update({
+                    "latest_run": current_msrc, "last_complete_sync": msrc_success,
+                    "history": {"mode": "msrc", "enabled": native_modules.get("microsoft", False),
+                                "years": configured_years, "confirmed_months": checked, "known_months": total,
+                                "latest": current_msrc},
+                    "index_failed": bool(index_run and index_run["status"] == "FAILED"),
+                })
+                if archive_configured():
+                    for row in archive_module_rows(connection, ARCHIVE):
+                        vendor = str(row["vendor"])
+                        run = latest_source_run(connection, "CVE_LIST_LAB", vendor=vendor)
+                        completed = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
+                            IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
+                            IngestionRun.coverage_details["vendor"].as_string() == vendor))
+                        detailed[vendor] = dict(row, module_enabled=row["enabled"], latest_run=run,
+                            last_complete_sync=completed, download=cve_download, history={
+                                "mode": "archive", "enabled": row["enabled"], "years": configured_years,
+                                "latest": run, "available": row["available"], "ready": row["ready"],
+                                "parse_failures": row["archive_parse_failures"],
+                            })
+                    detailed["cvelist"] = {"shared_download": True, "download": cve_download,
+                        "enabled_modules": cve_modules.enabled if cve_modules else 0,
+                        "pending_modules": 0}
             scope_review = current_scope_review(connection)
             ranked = select(
                 AdvisoryRevision.vendor_advisory_id.label("advisory_id"),
@@ -1163,6 +1229,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             **({"cve_list_lab": True} if cve_lab else {}),
             "vendor_modules": not cve_lab,
             "archive_modules": archive_configured(),
+            **({"source_details_by_vendor": detailed} if detailed else {}),
             "source_health_by_vendor": ({
                 "cvelist": cve_source_health,
             } if cve_lab else {
@@ -1294,10 +1361,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             AND s.archive_baseline_sha256 IS NOT DISTINCT FROM d.baseline_sha256
                             AND s.archive_delta_sha256 IS NOT DISTINCT FROM d.delta_sha256
                             AND s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff
+                            AND s.archive_product_generation IS NOT DISTINCT FROM p.generation
                             ELSE s.ready AND (NOT :hybrid OR
-                                s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff)
+                                (s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff AND
+                                 s.archive_product_generation IS NOT DISTINCT FROM p.generation))
                             END AS ready,
-                        CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
+                        CASE WHEN NOT s.enabled THEN 'paused'
+                             WHEN c.product_generation IS DISTINCT FROM p.generation
+                             THEN 'pending' ELSE c.state END AS catalog_state,
+                        coalesce(s.archive_baseline_failures,0)+coalesce(s.archive_delta_failures,0)
+                           AS archive_parse_failures,
                         c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
                         jsonb_array_length(c.payload->'releases') AS release_count,
@@ -1312,6 +1385,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         FROM advisory_revisions r WHERE r.vendor=s.vendor
                         AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
                     FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor)
+                    LEFT JOIN vendor_product_settings p USING(vendor)
                     LEFT JOIN cve_archive_download d ON d.singleton
                     WHERE s.vendor=ANY(:vendors) ORDER BY s.vendor
                 """), {"vendors": sorted(vendors), "automatic": archive_auto_configured(),
@@ -1354,8 +1428,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         return {"years": value, "can_manage": True, "cutoff_year": datetime.now(UTC).year - value + 1}
 
     @app.get("/api/vendor-modules")
+
     def vendor_modules(request: Request) -> dict[str, object]:
         principal, tenant = request_scope(request)
+        manage = can_manage_source_sync(principal)
         with engine.begin() as conn:
             authorize(conn, principal, tenant)
             rows = conn.execute(text("""
@@ -1372,8 +1448,79 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             if archive_configured():
                 items.extend(archive_module_rows(conn, ARCHIVE))
             download = archive_download_status(conn)
-        return {"items": items, "can_manage": can_manage_source_sync(principal),
+            policies = all_policies(conn)
+            # Installation-wide choice, scoped warning: only existing authorized inventory is counted.
+            # Do not expose customer names, device identities or unrecognized raw labels.
+            counts: list[tuple[str, str, int]] = []
+            if manage:
+                for offset in range(0, 10_001, 100):
+                    page = msp_workspaces(engine, principal, 100, offset, connection=conn)
+                    workspaces = cast(list[dict[str, object]], page["items"])
+                    for workspace in workspaces:
+                        authorize(conn, principal, cast(UUID, workspace["id"]))
+                        counts.extend(tuple(row) for row in conn.execute(text("""
+                            SELECT vendor,product,count(*) FROM assets WHERE retired_at IS NULL
+                            GROUP BY vendor,product
+                        """)))
+                    if not page["has_more"]:
+                        break
+            for item in items:
+                vendor = str(item["vendor"])
+                selection = policies[vendor]
+                if vendor in NATIVE:
+                    item["catalogs"] = native_catalogs(vendor, selection, enabled=bool(item["enabled"]),
+                                                       available=bool(item["deployment_available"]))
+                item["products"] = [
+                    {"id": key, "name": label} for key, label in VENDOR_PRODUCTS[vendor].items()
+                ]
+                item["selected_products"] = None if selection.products is None else sorted(selection.products)
+                item["product_generation"] = selection.generation
+                item["excluded_inventory"] = sum(count for v, product, count in counts
+                    if v.lower() == vendor and selection.products is not None
+                    and canonical(vendor, product) in VENDOR_PRODUCTS[vendor]
+                    and canonical(vendor, product) not in selection.products)
+                item["unrecognized_inventory"] = sum(count for v, product, count in counts
+                    if v.lower() == vendor and canonical(vendor, product) not in VENDOR_PRODUCTS[vendor])
+        return {"items": items, "can_manage": manage,
                 **({"archive_status": download} if download is not None else {})}
+
+    @app.put("/api/vendor-modules/{vendor}/products")
+    def configure_vendor_products(request: Request, vendor: str,
+                                  body: dict[str, list[str] | None]) -> dict[str, object]:
+        principal, tenant = request_scope(request, write=True)
+        from beacon.audit import record_audit
+        from beacon.directory_admin import directory_role
+
+        if vendor not in NATIVE and not (archive_configured() and vendor in ARCHIVE):
+            raise HTTPException(404)
+        if set(body) != {"products"}:
+            raise HTTPException(422, detail={"code": "INVALID_PRODUCTS"})
+        try:
+            wanted = validate_products(vendor, body["products"])
+        except ValueError:
+            raise HTTPException(422, detail={"code": "INVALID_PRODUCTS"}) from None
+        if isinstance(settings, ApiSettings):
+            installation_tenant = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            installation_tenant = settings.oidc.customer_tenant_id
+        else:
+            installation_tenant = settings.oidc.default_workspace_id or tenant
+        with engine.begin() as conn:
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            authorize(conn, principal, installation_tenant, write=True)
+            row = conn.execute(text(
+                "SELECT products,generation FROM vendor_product_settings WHERE vendor=:vendor FOR UPDATE"
+            ), {"vendor": vendor}).one()
+            if row.products != wanted or row.generation == 0:
+                conn.execute(text("UPDATE vendor_product_settings SET products=:products, "
+                                  "generation=generation+1 "
+                                  "WHERE vendor=:vendor"), {"vendor": vendor, "products": wanted})
+                record_audit(conn, installation_tenant, principal.id, "VENDOR_PRODUCTS_CHANGED",
+                             module_audit_id(vendor))
+        if vendor in NATIVE:
+            publish_if_configured(engine)
+        return {"selected_products": wanted}
 
     def configure_archive_module(conn: Connection, vendor: str, enabled: bool) -> None:
         if not conn.execute(text("""

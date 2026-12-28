@@ -96,6 +96,7 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
         with owner.begin() as conn:
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
             conn.execute(text("UPDATE source_history_settings SET years=NULL"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
         source.dispose()
         owner.dispose()
 
@@ -104,7 +105,7 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
     source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
     if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
         pytest.skip("isolated catalog lab not configured")
-    owner, _, tenant, _, operator, _ = tenant_context
+    owner, _, tenant, other_tenant, operator, _ = tenant_context
     source = create_engine(source_url)
     member = uuid4()
     member_name = f"synthetic-view-{member.hex}"
@@ -123,6 +124,17 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
     try:
         with owner.begin() as conn:
             conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+            from datetime import UTC, datetime
+
+            from beacon.db import Asset, Site
+
+            site = uuid4()
+            conn.execute(insert(Site).values(tenant_id=other_tenant, id=site, name="Synthetic product site"))
+            for hostname, product in (("synthetic-excluded.example", "ios_xe"),
+                                      ("synthetic-unrecognized.example", "unknown future product")):
+                conn.execute(insert(Asset).values(tenant_id=other_tenant, id=uuid4(), site_id=site,
+                    hostname=hostname, vendor="cisco", product=product, version="1.0",
+                    last_verified_at=datetime.now(UTC)))
             conn.execute(
                 insert(ManagedLocalAccount).values(
                     principal_id=member,
@@ -168,6 +180,22 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             assert {r["vendor"] for r in rows} == NATIVE | ARCHIVE
             assert all(r["enabled"] and r["retained"] == 1 for r in rows if r["source_kind"] == "native")
             assert not viewer.get(path).json()["can_manage"]
+            product_path = path + "/cisco/products"
+            assert viewer.put(product_path, headers=viewer_csrf,
+                              json={"products": ["asa"]}).status_code == 403
+            assert admin.put(product_path, json={"products": ["asa"]}).status_code == 403
+            assert admin.put(product_path, headers=admin_csrf, json={"products": ["fake"]}).status_code == 422
+            assert admin.put(product_path, headers=admin_csrf, json={"products": ["asa"]}).json() == {
+                "selected_products": ["asa"]}
+            selection = next(row for row in admin.get(path).json()["items"] if row["vendor"] == "cisco")
+            assert selection["selected_products"] == ["asa"] and selection["product_generation"] == 1
+            assert selection["excluded_inventory"] == selection["unrecognized_inventory"] == 1
+            view_row = next(row for row in viewer.get(path).json()["items"] if row["vendor"] == "cisco")
+            assert view_row["excluded_inventory"] == view_row["unrecognized_inventory"] == 0
+            detailed = admin.get("/api/context?source_details=true").json()["source_details_by_vendor"]
+            assert set(detailed) == NATIVE | ARCHIVE | {"cvelist"}
+            assert admin.put(product_path, headers=admin_csrf, json={"products": None}).status_code == 200
+
             history_path = "/api/sources/history"
             assert unsigned.get(history_path).status_code == 403
             assert not viewer.get(history_path).json()["can_manage"]
@@ -262,4 +290,5 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
             conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
             conn.execute(text("UPDATE source_history_settings SET years=NULL"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
         source.dispose()

@@ -20,6 +20,7 @@ from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision, Ingestio
 from beacon.importer import engine_from_env
 from beacon.matching import AssetSoftware
 from beacon.software_identity import inventory_product
+from beacon.vendor_products import policy
 
 RECORD_PATH = re.compile(r"(?:(?:cves/)?[0-9]{4}/[0-9]+xxx/|deltaCves/)(CVE-[0-9]{4}-[0-9]{4,19})\.json")
 MAX_MEMBERS = 600_000
@@ -113,6 +114,8 @@ def import_one(
         for vendor in sorted((set(scope) | set(prior)) & vendors):
             old = prior.get(vendor)
             if record.state != "REJECTED" and record.published.year < cutoff and old is None:
+                continue
+            if old is None and not policy(conn, vendor).includes(vendor, scope.get(vendor, ())):
                 continue
             if old and (
                 old["content_sha256"] == record.digest or parse(old["raw_evidence"]).updated >= record.updated

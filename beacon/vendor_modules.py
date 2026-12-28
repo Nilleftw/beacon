@@ -132,18 +132,22 @@ def wait_enabled(engine: Engine, vendor: str, *, once: bool = False) -> bool:
     return True
 
 
-def wait_interval(engine: Engine, vendor: str, seconds: int, *, years: int | None = None) -> None:
+def wait_interval(engine: Engine, vendor: str, seconds: int, *, years: int | None = None,
+                  generation: int | None = None) -> None:
     deadline = time.monotonic() + seconds
     while (remaining := deadline - time.monotonic()) > 0:
         time.sleep(min(POLL_SECONDS, remaining))
         if not native_enabled(engine, vendor):
             return
-        if years is not None:
+        if years is not None or generation is not None:
             from beacon.source_settings import history_years
+            from beacon.vendor_products import policy
 
             try:
                 with engine.begin() as conn:
-                    if history_years(conn, fallback=years) != years:
+                    if years is not None and history_years(conn, fallback=years) != years:
+                        return
+                    if generation is not None and policy(conn, vendor).generation != generation:
                         return
             except SQLAlchemyError:
                 return
@@ -155,16 +159,22 @@ def projection_directory() -> Path | None:
 
 
 def publish(engine: Engine, directory: Path) -> None:
-    """Only three public on/off flags and a freshness timestamp leave the DB boundary."""
+    """Only public module flags, product IDs and a freshness timestamp leave the DB boundary."""
     with (directory / "state.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         with engine.begin() as connection:
+            from beacon.vendor_products import all_policies
+
             state = native_state(connection)
+            selected = all_policies(connection)
         if set(state) != NATIVE:
             raise ValueError("Incomplete native vendor module state")
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as file:
             try:
-                json.dump({"at": time.time(), "enabled": state}, file)
+                json.dump({"at": time.time(), "enabled": state, "products": {
+                    v: None if selected[v].products is None else sorted(selected[v].products or ())
+                    for v in NATIVE
+                }, "generation": {v: selected[v].generation for v in NATIVE}}, file)
                 file.flush()
                 os.replace(file.name, directory / "state.json")
             finally:
@@ -180,7 +190,7 @@ def projected_state(vendor: str, *, now: float | None = None) -> bool | None:
         return True
     try:
         with (directory / "state.json").open() as file:
-            value = json.loads(file.read(1024))
+            value = json.loads(file.read(4096))
         age = (time.time() if now is None else now) - value["at"]
         enabled = value["enabled"][vendor]
         if 0 <= age < PROJECTION_TTL and isinstance(enabled, bool):
@@ -192,6 +202,44 @@ def projected_state(vendor: str, *, now: float | None = None) -> bool | None:
 
 def projected_enabled(vendor: str, *, now: float | None = None) -> bool:
     return projected_state(vendor, now=now) is True
+
+
+def projected_product_enabled(vendor: str, product: str) -> bool:
+    if not projected_enabled(vendor):
+        return False
+    directory = projection_directory()
+    if directory is None:
+        return True
+    try:
+        with (directory / "state.json").open() as file:
+            value = json.loads(file.read(4096))
+        if not (0 <= time.time() - value["at"] < PROJECTION_TTL and value["enabled"][vendor] is True):
+            return False
+        selected = value["products"][vendor]
+        return selected is None or isinstance(selected, list) and product in selected
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return False
+
+
+def projected_product_generation(vendor: str, product: str) -> int | None:
+    if not projected_product_enabled(vendor, product):
+        return None
+    directory = projection_directory()
+    if directory is None:
+        return 0
+    try:
+        with (directory / "state.json").open() as file:
+            value = json.loads(file.read(4096))
+        if not (0 <= time.time() - value["at"] < PROJECTION_TTL and value["enabled"][vendor] is True):
+            return None
+        selected = value["products"][vendor]
+        generation = value["generation"][vendor]
+        if (selected is None or isinstance(selected, list) and product in selected
+                ) and type(generation) is int and generation >= 0:
+            return generation
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        pass
+    return None
 
 
 def publish_if_configured(engine: Engine) -> None:

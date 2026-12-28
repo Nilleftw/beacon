@@ -688,7 +688,14 @@ const sourceDefinitions=[
  {key:'cisco',name:'Cisco',source:'Cisco PSIRT change index'},
 ];
 const archiveSource={key:'cvelist',name:'CVE List',source:'Official CVE List V5 (retained snapshot)'};
-const selectedSourceDefinitions=context=>context?.cve_list_lab?[archiveSource]:context?.archive_modules?[...sourceDefinitions,archiveSource]:sourceDefinitions;
+const selectedSourceDefinitions=context=>context?.cve_list_lab?[archiveSource]:context?.source_details_by_vendor?[
+ ...sourceDefinitions,{key:'microsoft',name:'Microsoft',source:'Microsoft MSRC'},
+ ...(context.archive_modules?[
+ {key:'juniper',name:'Juniper',source:'Juniper CVE List evidence'},
+ {key:'palo_alto',name:'Palo Alto Networks',source:'Palo Alto Networks CVE List evidence'},
+ {key:'ubiquiti',name:'Ubiquiti',source:'Ubiquiti CVE List evidence'},
+ {...archiveSource,source:'Official CVE List V5 (shared download)'}]:[])
+ ]:context?.archive_modules?[...sourceDefinitions,archiveSource]:sourceDefinitions;
 function MicrosoftStatus(){
  const result=useLoad(signal=>api('/api/sources/msrc',{signal}),[]);
  const state=result.value;
@@ -2210,7 +2217,7 @@ function AuditPage(){
 }
 function SystemPage(){
  const [tab,setTab]=useState(0);
- const initialContext=useLoad(signal=>api('/api/context',{signal}),[]);
+ const initialContext=useLoad(signal=>api('/api/context?source_details=true',{signal}),[]);
  const [moduleContext,setModuleContext]=useState(null);
  const hasModules=Boolean(initialContext.value?.vendor_modules||initialContext.value?.cve_list_lab);
  useEffect(()=>{
@@ -2220,7 +2227,7 @@ function SystemPage(){
   async function check(){
    let delay=30000;
    try{
-    const value=await api('/api/context',{signal:controller.signal});
+    const value=await api('/api/context?source_details=true',{signal:controller.signal});
     if(controller.signal.aborted)return;
     setModuleContext(value);
     const archive=value.source_health_by_vendor?.cvelist;
@@ -2245,10 +2252,16 @@ function SystemPage(){
  const jobs=useLoad(signal=>jobsSelected?api('/api/evaluation-jobs'+(jobsHistory?'?history=true':''),{signal}):Promise.resolve(null),[jobsSelected,jobsHistory,jobsRefresh]);
  const delivery=useLoad(signal=>deliverySelected?readPages('/api/notifications',100,signal):Promise.resolve(null),[deliverySelected]);
  const sources=context.value&&advisorySources(context.value,selectedSourceDefinitions(context.value));
- const revision=context.value?.running_build_revision;
- const description=<>{context.value?.cve_list_lab?<>Experimental CVE List-only snapshot. Vendor PSIRT and external integrations are disabled. Enabled catalogs fetch public model and firmware metadata. Manage vendor modules in <Link href="#/settings/sources">Settings → Sources</Link>.</>:<>Check advisory sync, assessment jobs and notification delivery. For vendor modules, advisory enrichment and firmware catalogs, see <Link href="#/settings/sources">Settings → Sources</Link>.</>}
-  {context.value&&<><br/><span>Running web build: {revision
+ const about=useLoad(signal=>api('/api/about',{signal}),[]);
+ const info=about.value;
+ const version=info?.running_version;
+ const revision=info?.running_build_revision;
+ const versionLabel=about.error?'Version information unavailable':!info?'Loading version information…':version?`Beacon v${version}`:'Beacon version: Not recorded';
+ const description=<>
+  <Link href="#/help/about" aria-label={`About Beacon: ${versionLabel}`}><strong>{versionLabel}</strong></Link>
+  {info&&<><br/><span>Build revision: {revision
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
+  <br/>{context.value?.cve_list_lab?<>Experimental CVE List-only snapshot. Vendor PSIRT and external integrations are disabled. Enabled catalogs fetch public model and firmware metadata. Manage vendor modules in <Link href="#/settings/sources">Settings → Sources</Link>.</>:<>Check advisory sync, assessment jobs and notification delivery. For vendor modules, advisory enrichment and firmware catalogs, see <Link href="#/settings/sources">Settings → Sources</Link>.</>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
@@ -2403,6 +2416,7 @@ function WorkspaceAccount({username,accountLabel,showLabel,logout,onOpen,canEnro
     {canChange&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setChanging(true);}}>Change password</Button></li>}
     {showRecovery&&<li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);setEnrolling(true);}}>Recovery email</Button></li>}
     <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);location.hash=notificationSettingsHref;}}>Notification settings</Button></li>
+    <li><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{setOpen(false);if(location.hash==='#/help/about')document.getElementById('main-content')?.focus({preventScroll:true});else location.hash='#/help/about';}}>About Beacon</Button></li>
     <li className="workspace-account-logout"><Button className="workspace-header-row" size="md" kind="ghost" onClick={()=>{close();logout();}}>Log out</Button></li>
    </ul>
   </HeaderDisclosurePanel>}

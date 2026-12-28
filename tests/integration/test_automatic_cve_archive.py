@@ -371,3 +371,55 @@ def test_live_history_window_reindexes_verified_cache_and_retains_prior_evidence
             conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
             conn.execute(text("UPDATE source_history_settings SET years=NULL"))
         source.dispose()
+
+
+def test_product_selection_widens_verified_archive_replay_without_erasing_evidence(tenant_context, tmp_path):  # noqa:F811
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
+        pytest.skip("isolated archive database not configured")
+    owner, _, _, _, _, _ = tenant_context
+    source = create_engine(source_url)
+    try:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='juniper'"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['junos os'],generation=1 "
+                              "WHERE vendor='juniper'"))
+        recent, evolved, unknown = "CVE-2026-989920", "CVE-2026-989921", "CVE-2026-989922"
+        base = create_zip(tmp_path, {
+            recent: record(recent, "Juniper Networks", "Junos OS"),
+            evolved: record(evolved, "Juniper Networks", "Junos OS Evolved"),
+            unknown: record(unknown, "Juniper Networks", "Future product without verified mapping"),
+        }, baseline=True)
+        snapshot = publish(tmp_path, base, create_zip(tmp_path, {}, baseline=False),
+                           tag="cve_2026-12-28_0000Z")
+        cve_archive_worker.state(source, "success", snapshot)
+        assert sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {recent, unknown}
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=2 "
+                              "WHERE vendor='juniper'"))
+        assert sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {
+                recent, evolved, unknown}
+            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['junos os'],generation=3 "
+                              "WHERE vendor='juniper'"))
+        delta = create_zip(tmp_path, {evolved: record(evolved, "Juniper Networks", "Junos OS Evolved",
+                                                     state="REJECTED", hour="01")}, baseline=False)
+        changed = publish(tmp_path, base, delta, tag="cve_2026-12-28_0100Z")
+        cve_archive_worker.state(source, "success", changed)
+        assert sync_auto_pending(source, tmp_path)
+        assert not sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {
+                recent, evolved, unknown}
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions WHERE vendor_advisory_id=:id"),
+                               {"id": evolved}) == 2
+            assert conn.scalar(text("SELECT archive_product_generation FROM cve_selection "
+                                    "WHERE vendor='juniper'")) == 3
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
+        source.dispose()

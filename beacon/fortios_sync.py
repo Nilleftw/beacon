@@ -23,6 +23,8 @@ class State(TypedDict, total=False):
     finished: float
     result: str
     last_success: float
+    operator_override: bool
+    product_generation: int
 
 
 def configured_directory() -> Path | None:
@@ -96,6 +98,7 @@ def request_refresh(directory: Path, now: float) -> dict[str, object]:
 def configure(directory: Path, enabled: bool, now: float) -> dict[str, object]:
     with edit(directory) as state:
         state["enabled"] = enabled
+        state["operator_override"] = enabled
         if not enabled:
             state["requested"] = False
         return status(state, now)

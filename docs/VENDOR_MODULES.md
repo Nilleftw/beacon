@@ -31,6 +31,43 @@ General CNA CVSS ratings (including the explicit GENERAL scenario) retain their 
 
 The public-only firmware and lifecycle workers, and the optional Cisco Checker, remain outside the database network. The existing web and offline evaluator publish an atomic, bounded projection of the three native on/off flags and a timestamp to a dedicated shared volume. Egress-only readers mount it read-only; it contains no credentials, inventory or customer identifiers. Missing/expired state fails closed. Native PSIRT and MSRC workers read the database directly. No additional worker per manufacturer is introduced.
 
+## Product selection
+Expand a vendor under **Settings → Sources → Vendor modules** to choose its
+supported product families. Existing installations and fresh databases start
+with **All products**, so upgrading does not narrow coverage or turn on
+previously disabled firmware refresh workers. Saving the selection applies
+to new advisory imports and applicable firmware catalogs. An advisory covering
+at least one selected product is retained in its entirety; no source evidence,
+findings or work history are rewritten or removed. Previously retained advisory
+IDs continue to receive revisions, even if a product is no longer selected.
+Unknown or incomplete source scopes are retained conservatively, rather than
+assuming they do not affect a selected family. The Operator receives warnings
+for active inventory in excluded or unrecognized product families.
+
+Product changes trigger bounded historical backfill and cached archive replay,
+not a smaller upstream archive. Cisco and Fortinet may need to retrieve
+vendor documents to establish their product scope. Microsoft uses exact MSRC
+product IDs and rechecks months affected by the new selection. The MSRC
+documents and official shared CVE baseline are not product-specific downloads.
+No additional advisory source is substituted for native PSIRT or MSRC.
+
+Explicitly saving products starts verified selected firmware catalogs;
+individual automatic catalog controls remain in the vendor details. A
+deliberately disabled catalog remains disabled. On upgrade, the old enabled
+flags are kept until products are explicitly saved. Legacy disabled catalogs
+with a previous run are treated conservatively as deliberately stopped; the old
+format cannot distinguish an unused default-off catalog from one disabled
+before its first run. A newly selected family without a verified catalog
+does not gain firmware coverage. Shared vendor catalog feeds may still
+download other families, preserving prior verified records without importing
+new excluded-family catalog entries. Fortinet lifecycle is a shared feed;
+Cisco ASA lifecycle is checked only when ASA is selected.
+
+System status separates the per-vendor advisory/import status, retained
+records and catalog coverage from the shared archive download. A verified
+archive does not imply a complete vendor index. Known parse failures are
+visible as partial status.
+
 ## Automatic archive downloads
 
 The standard source-built and prebuilt Compose configurations include all six modules. No archive is downloaded until at least one of the three archive-backed modules is enabled. The native vendor feeds remain authoritative for Fortinet, Cisco and Microsoft. The CVE importer is database-only and has no egress. The existing public catalog worker downloads the shared archive, so this does not add another service beyond the verified two shared workers.

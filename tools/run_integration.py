@@ -339,6 +339,7 @@ def main() -> int:
                 "SELECT, UPDATE(enabled, ready) ON cve_selection",
                 "SELECT ON cve_archive_download",
                 "SELECT, UPDATE(enabled) ON native_vendor_modules",
+                "SELECT, UPDATE(products, generation) ON vendor_product_settings",
                 "SELECT ON vendor_catalog_snapshots",
                 "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
                 "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
