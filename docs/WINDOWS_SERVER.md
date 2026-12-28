@@ -8,9 +8,10 @@ their credentials.
 
 ## Enable the source
 
-Open **Settings → Sources → Microsoft advisories** and turn on automatic
-Microsoft advisory sync as an Operator. It starts disabled. A manual release
-month can also be requested without enabling automatic sync. Offline Compose
+Open **Settings → Sources → Vendor modules** and enable Microsoft as an
+Operator. This starts automatic Microsoft advisory sync; it is off by default.
+A manual release month can also be requested under Microsoft advisories while
+the module is enabled. Offline Compose
 disables the Microsoft worker and both source controls.
 
 The worker uses the public [MSRC Security Updates CVRF API][msrc] and
@@ -21,8 +22,8 @@ document per minute, starting with the newest. A failed month is retried after
 30 minutes without blocking other months; an unavailable index is retried after
 five minutes. A manual request is serialized with automatic work, uses a
 recoverable lease, and retains the result. The current and previous two
-calendar years are selected by default, using the existing
-`BEACON_ADVISORY_HISTORY_YEARS` (1–3) deployment setting; previously imported
+calendar years are selected by default, using the shared
+**Advisory history** setting (1–3 calendar years); previously imported
 months remain eligible for revision checks. Disabling automatic sync prevents
 new automatic requests but does not erase source evidence or interrupt an
 already running fetch.

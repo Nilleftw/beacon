@@ -27,23 +27,33 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
          dict(version="3.1", baseSeverity="HIGH", baseScore=7.2,
               vectorString="CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"),
          "CVSS-B", 7.2),
+        ("juniper", "Juniper Networks", "Junos OS", "CVE-2099-111113", "cvssV4_0",
+         dict(version="4.0", baseSeverity="HIGH", baseScore=8.2,
+              vectorString="CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:L"),
+         "CVSS-B", 8.2),
     ]
     bulletin = "https://community.ui.com/releases/Security-Advisory-Bulletin-074/01234567-1234-1234-1234-0123456789ab"
     digests = {}
     with owner.begin() as conn:
         for vendor, name, product, cve, key, metric, _, _ in cases:
+            metrics = [{key: metric, "scenarios": [{"lang": "en", "value": "GENERAL"}]}]
+            if vendor == "juniper":
+                metrics.append({"cvssV3_1": {
+                    "version": "3.1", "baseSeverity": "MEDIUM", "baseScore": 5.9,
+                    "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                }, "scenarios": [{"lang": "en", "value": "GENERAL"}]})
             raw = json.dumps({
                 "dataType": "CVE_RECORD", "dataVersion": "5.2",
                 "cveMetadata": {"cveId": cve, "state": "PUBLISHED",
                                 "datePublished": "2026-12-01T10:00:00Z",
                                 "dateUpdated": "2026-12-01T10:00:00Z"},
-                "containers": {"cna": {"title": "Synthetic rating" if vendor == "palo_alto" else "",
+                "containers": {"cna": {"title": "Synthetic rating" if vendor != "ubiquiti" else "",
                     "problemTypes": [{"descriptions": [{"lang": "en", "cweId": "CWE-78",
                         "description": "CWE-78 OS command injection"}]}],
                     "references": [{"url": bulletin}], "affected": [
                     {"vendor": name, "product": product, "versions": [
                         {"version": "0", "lessThan": "1.0", "status": "affected"}]}],
-                    "metrics": [{key: metric, "scenarios": [{"lang": "en", "value": "GENERAL"}]}]}},
+                    "metrics": metrics}},
             }).encode()
             digest = hashlib.sha256(raw).hexdigest()
             digests[cve] = digest
@@ -66,9 +76,9 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
                 assert record["advisory_severity"] == metric["baseSeverity"]
                 assert record["advisory_cvss_base_score"] == base
                 assert record["advisory_cvss_rating"] == rating
-                assert record["title"] == ("Synthetic rating" if vendor == "palo_alto"
+                assert record["title"] == ("Synthetic rating" if vendor != "ubiquiti"
                                            else "UniFi Network Application: OS command injection")
-                assert record["advisory_title_source"] == ("cna_title" if vendor == "palo_alto"
+                assert record["advisory_title_source"] == ("cna_title" if vendor != "ubiquiti"
                                                            else "cna_problem_type")
             if vendor == "ubiquiti":
                 assert detail.json()["cvelist_vendor_references"] == [

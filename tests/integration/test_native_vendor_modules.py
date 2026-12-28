@@ -78,19 +78,24 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
             if enabled:
                 with owner.begin() as conn:
                     conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+                    conn.execute(text("UPDATE source_history_settings SET years=1"))
             for worker, opts in (
                 (run_fortinet_source_worker, []),
                 (run_fortinet_history_worker, []),
-                (run_cisco_source_worker, ["--supported-families"]),
+                (run_cisco_source_worker, ["--supported-families", "--include-history"]),
             ):
                 monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), "--once", *opts])
                 assert worker.main() == 0
             assert run_msrc_source_worker.step(source) is enabled
             for call in (current, history, cisco, lifecycle, msrc):
                 assert call.call_count == int(enabled)
+        from datetime import UTC, datetime
+        assert history.call_args.kwargs["cutoff"].year == datetime.now(UTC).year
+        assert cisco.call_args.kwargs["history_years"] == 1
     finally:
         with owner.begin() as conn:
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+            conn.execute(text("UPDATE source_history_settings SET years=NULL"))
         source.dispose()
         owner.dispose()
 
@@ -163,6 +168,22 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             assert {r["vendor"] for r in rows} == NATIVE | ARCHIVE
             assert all(r["enabled"] and r["retained"] == 1 for r in rows if r["source_kind"] == "native")
             assert not viewer.get(path).json()["can_manage"]
+            history_path = "/api/sources/history"
+            assert unsigned.get(history_path).status_code == 403
+            assert not viewer.get(history_path).json()["can_manage"]
+            assert viewer.put(history_path + "/1", headers=viewer_csrf).status_code == 403
+            assert admin.put(history_path + "/1").status_code == 403
+            assert admin.put(history_path + "/0", headers=admin_csrf).status_code == 422
+            assert admin.put(history_path + "/1", headers=admin_csrf).json()["years"] == 1
+            assert viewer.get(history_path).json()["years"] == 1
+            assert admin.get("/api/context").json()["fortinet_history_years"] == 1
+            with source.begin() as conn:
+                assert conn.scalar(text("SELECT years FROM source_history_settings")) == 1
+                assert not conn.scalar(text(
+                    "SELECT has_column_privilege(current_user,'source_history_settings','years','UPDATE')"
+                ))
+            assert admin.get("/api/sources/msrc").json()["automatic_enabled"]
+
             for vendor in sorted(NATIVE | ARCHIVE):
                 assert viewer.put(f"{path}/{vendor}/disabled", headers=viewer_csrf).status_code == 403
                 assert admin.put(f"{path}/{vendor}/disabled").status_code == 403
@@ -174,6 +195,7 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             assert not health["fortinet"]["module_enabled"] and not health["cisco"]["module_enabled"]
             assert health["cvelist"]["enabled_modules"] == 0
             assert admin.get("/api/sources/msrc").json()["module_paused"]
+            assert not admin.get("/api/sources/msrc").json()["automatic_enabled"]
             assert admin.post("/api/sources/msrc?month=2026-01", headers=admin_csrf).status_code == 409
             assert all(not native_enabled(source, vendor) for vendor in NATIVE)
             publish(owner, tmp_path)
@@ -232,8 +254,12 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
                 )).scalars().all()
                 assert actions.count("VENDOR_MODULE_ENABLED") == 2
                 assert actions.count("VENDOR_MODULE_DISABLED") == 3
+                assert conn.scalar(text(
+                    "SELECT count(*) FROM audit_events WHERE action='ADVISORY_HISTORY_CHANGED'"
+                )) == 1
     finally:
         with owner.begin() as conn:
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
             conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            conn.execute(text("UPDATE source_history_settings SET years=NULL"))
         source.dispose()

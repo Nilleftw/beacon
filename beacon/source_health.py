@@ -75,13 +75,16 @@ def latest_source_run(connection: Connection, source: str) -> dict[str, object] 
         IngestionRun.status, IngestionRun.discovered, IngestionRun.attempted,
         IngestionRun.imported, IngestionRun.failure_count, IngestionRun.limit_requested,
         IngestionRun.pending_count, IngestionRun.completed_at,
+        IngestionRun.coverage_details["history_cutoff_year"].as_integer().label("history_cutoff_year"),
     ).where(IngestionRun.source == source)
     if source == "CISCO_IOS_XE":
         # The operator-facing feed status reports incremental runs, not backfill.
         statement = statement.where(IngestionRun.coverage_details["coverage"].as_string().is_(None))
     row = connection.execute(statement.order_by(IngestionRun.completed_at.desc(), IngestionRun.id.desc())
         .limit(1)).mappings().one_or_none()
-    return dict(row) if row is not None else None
+    if row is None:
+        return None
+    return {key: value for key, value in row.items() if key != "history_cutoff_year" or value is not None}
 
 
 def last_complete_fortinet_sync(connection: Connection) -> datetime | None:

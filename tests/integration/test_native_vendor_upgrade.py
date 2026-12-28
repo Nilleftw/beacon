@@ -30,7 +30,8 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_upgrade_v013_preserves_inventory_findings_history_and_native_feeds(monkeypatch):
+@pytest.mark.parametrize("old_automatic", [False, True])
+def test_upgrade_v013_preserves_inventory_findings_history_and_native_feeds(monkeypatch, old_automatic):
     raw_url = os.environ.get("BEACON_DATABASE_URL")
     if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not raw_url:
         pytest.skip("isolated catalog lab not configured")
@@ -60,6 +61,7 @@ def test_upgrade_v013_preserves_inventory_findings_history_and_native_feeds(monk
             "audit_events",
         )
         with engine.begin() as conn:
+            conn.execute(text("UPDATE msrc_settings SET automatic_enabled=:value"), {"value": old_automatic})
             conn.execute(insert(Tenant).values(id=tenant, name="Synthetic customer"))
             conn.execute(insert(PrincipalGrant).values(tenant_id=tenant, principal_id=actor, role="admin"))
             conn.execute(insert(Site).values(tenant_id=tenant, id=site, name="Synthetic site"))
@@ -141,7 +143,7 @@ def test_upgrade_v013_preserves_inventory_findings_history_and_native_feeds(monk
         command.upgrade(config, "head")
         with engine.begin() as conn:
             assert conn.scalar(text("SELECT version_num FROM alembic_version")) == EXPECTED_MIGRATION
-            assert native_state(conn) == dict.fromkeys(NATIVE, True)
+            assert native_state(conn) == {"fortinet": True, "cisco": True, "microsoft": old_automatic}
             assert not conn.scalar(text("SELECT count(*) FROM cve_selection WHERE enabled"))
             after = {
                 table: set(conn.execute(text(f"SELECT row_to_json(t)::text FROM {table} t")).scalars())

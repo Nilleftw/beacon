@@ -150,15 +150,14 @@ await button('Light mode').click();
 await shot('light');
 await button('Dark mode').click();
 await routeTo('settings/sources');
-await button('Details for Microsoft Security Response Center').click();
-const toggle=page.getByLabel('Automatic Microsoft advisory sync');
+const toggle=page.getByRole('button',{name:'Enable Microsoft'});
 await toggle.press('Space');
 await expect.poll(async()=>{
  const result=await page.request.get(new URL('/api/sources/msrc',origin).href);
  return (await result.json()).automatic_enabled;
 }).toBe(true);
 await shot('automatic');
-await page.locator('[aria-label="Microsoft Security Response Center"]').getByText('On',{exact:true}).click();
+await page.getByRole('button',{name:'Pause Microsoft'}).click();
 await expect.poll(async()=>{
  const result=await page.request.get(new URL('/api/sources/msrc',origin).href);
  return (await result.json()).automatic_enabled;

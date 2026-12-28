@@ -49,7 +49,7 @@ export function advisorySources(context,definitions,now=Date.now()){
    mode:'separate',enabled:context.fortinet_history_enabled,years:context.fortinet_history_years,
    latest:context.fortinet_history?.latest,
   }:null);
-  const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?health:
+  const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?history?.latest?.status==='PENDING'?state.pending:health:
    history?.latest?runState(history.latest):history?state.unknown:null;
   return {id:key,name,source,run,lastRun,lastSuccess,download:info?.download,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
 
@@ -75,7 +75,7 @@ export function sourceHistoryLabel(source){
  if(!history)return 'Not recorded';
  if(history.enabled===false)return 'Disabled';
  const pending=history.mode==='combined'?history.latest?.pending_count:history.latest?.pending;
- if(history.mode==='combined')return pending==null?'Combined with source sync':pending===0?'Combined queue clear':pending.toLocaleString('en')+' pending (combined)';
+ if(history.mode==='combined')return pending==null?history?.latest?.status==='PENDING'?'History pending':'Combined with source sync':pending===0?'Combined queue clear':pending.toLocaleString('en')+' pending (combined)';
  return [source.historyHealth?.label??'Not verified',...(pending!=null&&pending>0?[pending.toLocaleString('en')+' pending']:[])].join(' · ');
 }
 export function sourceRunDescription(source){
@@ -228,7 +228,7 @@ export function SyncHistory({sources}){
   return entries.map(({key,recorded,runLabel,outcome,run})=>{
    const time=displayTime(recorded);
    const detail=['attempted','imported','failure_count','pending_count'].flatMap((key,i)=>Number.isInteger(run?.[key])?
-    [run[key]+' '+['attempted','imported','failed','pending'][i]]:[]).join(', ')||'—';
+    [run[key].toLocaleString('en')+' '+[id==='cvelist'?'scanned':'attempted','imported',id==='cvelist'?'parse failures':'failed','pending'][i]]:[]).join(', ')||'—';
    const status=indicator(outcome);
    return {id:id+'-'+key,
     source:compact?<CompactRecord name={source} fields={[
@@ -269,7 +269,7 @@ const auditActions={
  LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
  LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
  LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
- VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',
+ VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',
  SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
  WORKFLOW_CHANGED:'Device finding status updated',
 };

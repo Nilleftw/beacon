@@ -30,7 +30,7 @@ Follow [backup and restore](#upgrades-and-backups) for the full installation.
 
 ## Vendor modules
 
-Select the vendors relevant to the installation in Settings → Sources → Vendor modules. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Palo Alto Networks, Ubiquiti and Juniper are off by default. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for daily baseline transfer, cache storage, coverage limits and pause behavior.
+Select the vendors relevant to the installation in Settings → Sources → Vendor modules. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Microsoft, Palo Alto Networks, Ubiquiti and Juniper are off by default. Upgrades keep Microsoft off if its former automatic-sync preference was off. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for daily baseline transfer, cache storage, coverage limits and pause behavior.
 
 ## Local session policy
 
@@ -222,9 +222,7 @@ database initialization. It does not interpret Entra app roles or groups.
 Each online stack starts `fortinet-history` independently of the
 current Fortinet RSS worker. Set `BEACON_FORTINET_HISTORY_ENABLED=0` in the
 installation environment to disable only the historical job. The offline
-override also disables it. Set `BEACON_ADVISORY_HISTORY_YEARS` to `1`,
-`2`, or `3` (default) to select the current calendar year and up to two
-previous years. Existing advisory evidence is not removed.
+override also disables it. Choose the window under **Settings → Sources → Advisory history**: one, two or three (default) calendar years, including the current year. Set `BEACON_ADVISORY_HISTORY_YEARS` before first setup to choose the initial default. Subsequent changes are applied live. Existing advisory evidence is not removed.
 
 Fortinet's catalog discovery does not supply a verified date per entry. The
 worker fetches vendor documents before filtering, never guesses age from
@@ -311,8 +309,7 @@ provides assessment evidence, not proof of a supported upgrade path.
 
 Cisco CSAF checks up to 20 documents every 30 minutes, newest Cisco change
 timestamp first. Its default history window is the current UTC calendar year
-and two previous years. Set `BEACON_ADVISORY_HISTORY_YEARS` to 1, 2 or 3
-to choose the window. Failed documents retry behind unattempted ones. Changing
+and two previous years. Choose one, two or three calendar years in **Settings → Sources → Advisory history**. Failed documents retry behind unattempted ones. Changing
 the window does not delete imported advisories or reset progress. Both stacks
 also run [Fortinet historical advisories](#fortinet-historical-advisories).
 

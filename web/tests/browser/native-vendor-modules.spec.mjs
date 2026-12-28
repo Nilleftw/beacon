@@ -10,7 +10,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   await page.clock.setFixedTime(new Date('2026-12-28T15:10:00Z'));
   let rows=[...native.map((vendor,i)=>({vendor,source_kind:'native',enabled:true,ready:true,available:null,retained:[600,1013,5254][i],deployment_available:true})),
    ...archive.map((vendor,i)=>({vendor,source_kind:'cvelist',enabled:false,ready:false,available:i===0?227:null,retained:i===0?227:0,catalog_state:'paused',deployment_available:true}))];
-  const calls=[];
+  const calls=[];let history=3;
   await page.route(/\/(?:api|auth)\//,route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.pathname==='/auth/session')return route.fulfill({json:{auth_mode:'local',authenticated:true,can_manage_accounts:operator,username:operator?'synthetic.operator':'synthetic.viewer'}});
@@ -19,8 +19,10 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
     cisco:{module_enabled:rows[1].enabled,latest_run:{status:'PENDING',completed_at:timestamp,pending_count:484},last_complete_sync:timestamp},
     cvelist:{enabled_modules:rows.filter(r=>r.source_kind==='cvelist'&&r.enabled).length,pending_modules:rows.filter(r=>r.source_kind==='cvelist'&&r.enabled&&!r.ready).length}
    }}});
+   if(url.pathname==='/api/sources/history')return route.fulfill({json:{years:history,cutoff_year:2027-history,can_manage:operator}});
+   if(url.pathname.startsWith('/api/sources/history/')&&request.method()==='PUT'){history=Number(url.pathname.split('/').pop());return route.fulfill({json:{years:history,cutoff_year:2027-history,can_manage:operator}});}
    if(url.pathname==='/api/vendor-modules')return route.fulfill({json:{items:rows,can_manage:operator,archive_status:{state:'paused'}}});
-   if(url.pathname==='/api/sources/msrc')return route.fulfill({json:{available:true,module_paused:!rows[2].enabled,automatic_enabled:false}});
+   if(url.pathname==='/api/sources/msrc')return route.fulfill({json:{available:true,module_paused:!rows[2].enabled,automatic_enabled:rows[2].enabled}});
    if(url.pathname==='/api/fortios-releases/sync')return route.fulfill({json:{phase:'ready',module_paused:!rows[0].enabled,enabled:true,can_manage:operator}});
    if(url.pathname.startsWith('/api/vendor-modules/')&&request.method()==='PUT'){
     const [,vendor,state]=url.pathname.match(/vendor-modules\/([^/]+)\/([^/]+)$/);
@@ -39,7 +41,28 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   for(const name of ['Fortinet','Cisco','Microsoft','Palo Alto Networks','Ubiquiti','Juniper'])await expect(table.getByText(name,{exact:true})).toBeVisible();
   await expect(table.getByText(/No firmware catalog/)).toBeVisible();
   await expect(table.getByText('Syncing',{exact:true})).toBeVisible();
-  await expect(table.getByText('Automatic sync off',{exact:true})).toBeVisible();
+  await expect(table.getByText('Waiting for first sync',{exact:true})).toBeVisible();
+  await expect(page.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toHaveCount(0);
+  const historyWindow=page.getByLabel('History window');
+  if(operator)await expect(historyWindow).toHaveValue('3');
+  else await expect(page.getByLabel('Advisory history settings').getByText('3 calendar years',{exact:true})).toBeVisible();
+  await page.evaluate(()=>scrollTo(0,0));
+  await page.screenshot({path:testInfo.outputPath('history-settings.png'),animations:'disabled'});
+  await page.getByLabel('Advisory history settings').screenshot({path:testInfo.outputPath('history-form.png'),animations:'disabled'});
+  if(operator){
+   await historyWindow.selectOption('1');
+   await page.getByRole('button',{name:'Save history window'}).press('Enter');
+   await expect(page.getByText('History window saved.',{exact:false})).toBeVisible();
+   await expect(page.getByText('Saved history starts January 1, 2026 (UTC).')).toBeVisible();
+   await page.getByLabel('Advisory history settings').screenshot({path:testInfo.outputPath('history-saved.png'),animations:'disabled'});
+   await table.getByRole('button',{name:'Pause Microsoft'}).click();
+   await expect(table.getByRole('button',{name:'Enable Microsoft'})).toBeVisible();
+   await table.getByRole('button',{name:'Enable Microsoft'}).press('Enter');
+   await expect(table.getByRole('button',{name:'Pause Microsoft'})).toBeVisible();
+  }else{
+   await expect(historyWindow).toHaveCount(0);
+   await expect(page.getByRole('button',{name:'Save history window'})).toHaveCount(0);
+  }
   const search=page.getByRole('searchbox',{name:'Search vendor modules'});
   await page.screenshot({path:testInfo.outputPath('six-vendors.png'),animations:'disabled'});
   await table.screenshot({path:testInfo.outputPath('module-table.png'),animations:'disabled'});
@@ -59,6 +82,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await expect(page.getByRole('table',{name:'Vendor modules'})).toHaveCount(0);
    await page.getByRole('link',{name:'Settings → Sources'}).click();
    await expect(table).toBeVisible();
+   await expect(page.getByLabel('History window')).toHaveValue('1');
    await search.fill('Fortinet');
    await page.screenshot({path:testInfo.outputPath('fortinet-paused.png'),animations:'disabled'});
    await table.getByRole('button',{name:'Enable Fortinet'}).press('Enter');
@@ -66,7 +90,8 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeEnabled();
    await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');
-   expect(calls).toEqual([['fortinet','disabled'],['fortinet','enabled']]);
+   expect(calls).toEqual([['microsoft','disabled'],['microsoft','enabled'],['fortinet','disabled'],['fortinet','enabled']]);
+
   }else{
    await expect(table.getByRole('button',{name:'Pause Fortinet'})).toHaveCount(0);
   }
@@ -96,7 +121,7 @@ for(const width of [1512,390])test('paused native catalog controls at '+width,as
  await expect(fortios.getByRole('button',{name:'Sync now'})).toHaveAttribute('aria-disabled','true');
  const microsoft=page.locator('[aria-label="Microsoft Security Response Center"]');
  await expect(microsoft.getByText('Vendor module paused',{exact:true})).toBeVisible();
- await expect(microsoft.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toBeDisabled();
+ await expect(microsoft.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toHaveCount(0);
  await microsoft.getByRole('button',{name:'Details for Microsoft Security Response Center'}).click();
  await expect(microsoft.getByRole('button',{name:'Sync month'})).toBeDisabled();
  const cisco=page.locator('[aria-label="Cisco Software Checker"]');

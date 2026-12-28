@@ -344,6 +344,34 @@ def test_general_cna_v31_rating(vendor, product):
     assert data["advisory_cvss_rating"]["source_pointer"] == "/containers/cna/metrics/0/cvssV3_1"
 
 
+def test_juniper_independent_cvss_versions_prefer_general_v4():
+    record = parse(raw("Junos OS", "Juniper Networks"))
+    general = [{"lang": "en", "value": "GENERAL"}]
+    record.cna["metrics"][0]["scenarios"] = general
+    v4 = dict(version="4.0", baseScore=8.2, baseSeverity="HIGH",
+              vectorString="CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:L")
+    record.cna["metrics"].append(dict(cvssV4_0=v4, scenarios=general))
+    data = metadata(record, "juniper")
+    assert data["advisory_cvss_base_score"] == 8.2
+    assert data["advisory_severity"] == "HIGH"
+    assert data["advisory_cvss_rating"] == {
+        "cvss_version": "4.0", "kind": "CVSS-B", "severity": "HIGH", "score": 8.2,
+        "vector": v4["vectorString"], "source_pointer": "/containers/cna/metrics/1/cvssV4_0",
+    }
+    # Reordering the versions must not change the selected score.
+    record.cna["metrics"].reverse()
+    assert metadata(record, "juniper")["advisory_cvss_rating"]["score"] == 8.2
+    # An additional conflicting general v4 score is ambiguous, not a reason to
+    # silently fall back to 3.1.
+    record.cna["metrics"].append(dict(cvssV4_0={**v4, "baseScore": 6.9, "baseSeverity": "MEDIUM"},
+                                     scenarios=general))
+    assert metadata(record, "juniper")["advisory_cvss_rating"] is None
+    # A scenario-specific v4 score does not override the sole general 3.1.
+    record.cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "Specific deployment"}]
+    record.cna["metrics"][-1]["scenarios"] = [{"lang": "en", "value": "Other deployment"}]
+    assert metadata(record, "juniper")["advisory_cvss_rating"]["cvss_version"] == "3.1"
+
+
 def test_general_threat_rating_not_a_base_score():
     record = parse(raw("PAN-OS", "Palo Alto Networks"))
     metric = dict(version="4.0", baseScore=5.2, baseSeverity="MEDIUM",

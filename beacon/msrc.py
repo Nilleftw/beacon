@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -13,6 +12,7 @@ from sqlalchemy import Connection, Engine, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision, IngestionRun
+from beacon.source_settings import history_years
 from beacon.windows import (
     API,
     RELEASE_CATALOG_REVISION,
@@ -258,13 +258,6 @@ def sync(engine: Engine, month: str) -> int:
     return sync_discovered(engine, month, index, rows)
 
 
-def history_years() -> int:
-    value = os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
-    if value not in {"1", "2", "3"}:
-        raise ValueError("BEACON_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
-    return int(value)
-
-
 def wanted_months(index: dict[str, str], prior: dict[str, Any], now: datetime,
                   years: int) -> list[str]:
     cutoff = now.year - years + 1
@@ -292,7 +285,7 @@ def automatic_cycle(engine: Engine) -> bool:
     """One bounded month per invocation. Both discovery and imported revision checkpoints survive restart."""
     now = datetime.now(UTC)
     with engine.begin() as conn:
-        if not conn.scalar(text("SELECT automatic_enabled FROM msrc_settings")):
+        if not conn.scalar(text("SELECT enabled FROM native_vendor_modules WHERE vendor='microsoft'")):
             return False
         last_index = latest_run(conn, index=True)
         age = timedelta(minutes=5) if last_index and last_index.status == "FAILED" else timedelta(hours=6)
@@ -307,9 +300,9 @@ def automatic_cycle(engine: Engine) -> bool:
         index, rows = last_index.coverage_details["index"], last_index.coverage_details["releases"]
     # Re-read after the network request: turning automatic sync off prevents new acquisitions.
     with engine.begin() as conn:
-        if not conn.scalar(text("SELECT automatic_enabled FROM msrc_settings")):
+        if not conn.scalar(text("SELECT enabled FROM native_vendor_modules WHERE vendor='microsoft'")):
             return False
-        month = next_month(index, latest_months(conn), datetime.now(UTC), history_years())
+        month = next_month(index, latest_months(conn), datetime.now(UTC), history_years(conn))
     if not month:
         return False
     try:
@@ -328,7 +321,7 @@ def coverage_status(conn: Connection) -> tuple[int, int]:
         return 0, 0
     index = current.coverage_details["index"]
     prior = latest_months(conn)
-    wanted = wanted_months(index, prior, datetime.now(UTC), history_years())
+    wanted = wanted_months(index, prior, datetime.now(UTC), history_years(conn))
     confirmed = sum(1 for month in wanted if month in prior
                     and prior[month].status == "COMPLETE"
                     and prior[month].coverage_details.get("vendor_updated") == index[month])

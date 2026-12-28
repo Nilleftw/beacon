@@ -189,13 +189,13 @@ def test_msrc_automatic_checkpoint_restart_failure_isolation_and_fresh_history(t
     monkeypatch.setattr(msrc, "sync_discovered", sync)
     with owner.begin() as conn:
         conn.execute(text("DELETE FROM ingestion_runs WHERE source='MSRC'"))
-        conn.execute(text("UPDATE msrc_settings SET automatic_enabled=false"))
+        conn.execute(text("UPDATE native_vendor_modules SET enabled=false WHERE vendor='microsoft'"))
     try:
         # Newly installed: disabled, not even an index request.
         assert not msrc.automatic_cycle(owner)
         assert calls == []
         with owner.begin() as conn:
-            conn.execute(text("UPDATE msrc_settings SET automatic_enabled=true"))
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=true WHERE vendor='microsoft'"))
         assert msrc.automatic_cycle(owner)  # Current month failed.
         assert msrc.automatic_cycle(owner)  # Restart reads persisted index; moves to previous month.
         assert seen == [month, previous]
@@ -240,7 +240,7 @@ def test_msrc_automatic_checkpoint_restart_failure_isolation_and_fresh_history(t
         assert calls == ["index", "index"]
     finally:
         with owner.begin() as conn:
-            conn.execute(text("UPDATE msrc_settings SET automatic_enabled=false"))
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=false WHERE vendor='microsoft'"))
 
 
 def test_msrc_manual_queue_lease_and_crash_recovery(tenant_context, monkeypatch):
@@ -249,6 +249,7 @@ def test_msrc_manual_queue_lease_and_crash_recovery(tenant_context, monkeypatch)
     owner, app, _, _, _, _ = tenant_context
     with owner.begin() as conn:
         conn.execute(text("DELETE FROM msrc_requests"))
+        conn.execute(text("UPDATE native_vendor_modules SET enabled=true WHERE vendor='microsoft'"))
         conn.execute(text(
             "INSERT INTO msrc_requests(month, lease_id, lease_until) "
             "VALUES ('2025-Mar', gen_random_uuid(), now() - interval '1 minute')"

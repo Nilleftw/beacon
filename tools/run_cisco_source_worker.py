@@ -30,6 +30,7 @@ from beacon.cisco_source import (
 )
 from beacon.db import AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
+from beacon.source_settings import history_years as configured_history_years
 from beacon.vendor_modules import native_enabled, wait_enabled, wait_interval
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
@@ -139,7 +140,10 @@ def sync_cycle(
                 id=uuid4(), source="CISCO_IOS_XE", status=summary["status"],
                 discovered=summary["indexed_count"], attempted=summary["attempted"],
                 imported=summary["imported"], failure_count=summary["failure_count"],
-                limit_requested=limit, pending_count=summary["pending"], coverage_details=coverage_details,
+                limit_requested=limit, pending_count=summary["pending"],
+                coverage_details=coverage_details or (
+                    {"history_cutoff_year": summary["history_cutoff_year"]}
+                    if history_years is not None else None),
             ))
     return summary
 
@@ -277,11 +281,15 @@ def main() -> int:
         while True:
             if not wait_enabled(engine, "cisco", once=args.once):
                 return 0
+            selected_years = None
             try:
+                if args.include_history:
+                    with engine.begin() as conn:
+                        selected_years = configured_history_years(conn, fallback=args.history_years)
                 summary = sync_cycle(
                     engine, args.archive, args.limit, backfill=args.backfill,
                     supported_families=args.supported_families, include_history=args.include_history,
-                    history_years=args.history_years if args.include_history else None,
+                    history_years=selected_years if args.include_history else None,
                 )
                 failed = summary["failure_count"] != 0
             except SOURCE_ERRORS as exc:
@@ -298,7 +306,7 @@ def main() -> int:
                                       "error_type": type(exc).__name__}), flush=True)
             if args.once:
                 return int(failed)
-            wait_interval(engine, "cisco", args.interval_seconds)
+            wait_interval(engine, "cisco", args.interval_seconds, years=selected_years)
     finally:
         engine.dispose()
 

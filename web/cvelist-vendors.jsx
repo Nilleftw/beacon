@@ -36,12 +36,11 @@ function microsoftSync(state){
  if(state.running)return {kind:'in-progress',label:'Syncing'};
  if(state.queued)return {kind:'not-started',label:'Queued'};
  if(state.index_status==='FAILED'||state.status==='FAILED')return {kind:'failed',label:'Failed'};
- if(!state.automatic_enabled)return {kind:'not-started',label:'Automatic sync off'};
  if(state.status==='INCOMPLETE')return {kind:'caution-minor',label:'Partial'};
  if(state.success&&Date.now()-Date.parse(state.success)>7*86400000)return {kind:'caution-minor',label:'Overdue'};
  if(state.known_months>0&&state.confirmed_months<state.known_months)return {kind:'not-started',label:'History pending'};
  if(state.success)return {kind:'succeeded',label:'Synced'};
- return notVerified;
+ return {kind:'not-started',label:'Waiting for first sync'};
 }
 function advisorySync(row,download,nativeHealth,msrc){
  if(!row.enabled)return paused;
@@ -67,7 +66,7 @@ const catalogStates={
  Pending:{kind:'not-started',label:'Pending'},
 };
 
-export function CveVendors({vendorName,onSelectionChange,lab=false}){
+export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevision=0}){
  const [data,setData]=useState(null);
  const compact=useCompactLayout();
  const [nativeHealth,setNativeHealth]=useState([]),[msrc,setMsrc]=useState(null);
@@ -93,7 +92,7 @@ export function CveVendors({vendorName,onSelectionChange,lab=false}){
   }
   load();
   return ()=>{controller.abort();clearTimeout(timer);};
- },[busy,onSelectionChange,path]);
+ },[busy,onSelectionChange,path,historyRevision]);
  const nativeEnabled=data?.items.some(row=>row.source_kind==='native'&&row.enabled&&row.deployment_available!==false);
  useEffect(()=>{
   if(lab||busy||!nativeEnabled)return;

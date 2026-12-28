@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from dataclasses import asdict
+from datetime import UTC, datetime
 from unittest.mock import Mock
 from zipfile import ZipFile
 
@@ -25,15 +26,15 @@ FORTI = "CVE-2026-989913"
 INVALID = "CVE-2026-989914"
 
 
-def record(cve, vendor, product, *, state="PUBLISHED", hour="00"):
+def record(cve, vendor, product, *, state="PUBLISHED", hour="00", year=2026):
     value = {
         "dataType": "CVE_RECORD",
         "dataVersion": "5.2",
         "cveMetadata": {
             "cveId": cve,
             "state": state,
-            "datePublished": "2026-12-01T10:00:00Z",
-            "dateUpdated": f"2026-12-28T{hour}:00:00Z",
+            "datePublished": f"{year}-12-01T10:00:00Z",
+            "dateUpdated": f"{year}-12-28T{hour}:00:00Z",
         },
         "containers": {
             "cna": {
@@ -55,7 +56,7 @@ def create_zip(directory, entries, *, baseline):
     target = directory / "temp.zip"
     with ZipFile(target, "w") as archive:
         for cve, data in entries.items():
-            name = f"cves/2026/989xxx/{cve}.json" if baseline else f"deltaCves/{cve}.json"
+            name = f"cves/{cve[4:8]}/989xxx/{cve}.json" if baseline else f"deltaCves/{cve}.json"
             archive.writestr(name, data)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     filename = directory / f"{'baseline' if baseline else 'delta'}-{digest}.zip"
@@ -322,3 +323,51 @@ def test_archive_download_and_cursor_status_is_real_authenticated_api(tenant_con
         assert admin.get(path).json()["archive_status"]["state"] == "stale"
     with owner.begin() as conn:
         conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+
+
+def test_live_history_window_reindexes_verified_cache_and_retains_prior_evidence(tenant_context, tmp_path):  # noqa: F811
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
+        pytest.skip("isolated archive database not configured")
+    owner, _, _, _, _, _ = tenant_context
+    source = create_engine(source_url)
+    year = datetime.now(UTC).year
+    recent, older = f"CVE-{year}-989990", f"CVE-{year - 1}-989991"
+    try:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='palo_alto'"))
+            conn.execute(text("UPDATE source_history_settings SET years=1"))
+        base = create_zip(tmp_path, {
+            recent: record(recent, "Palo Alto Networks", "PAN-OS", year=year),
+            older: record(older, "Palo Alto Networks", "PAN-OS", year=year - 1),
+        }, baseline=True)
+        snapshot = publish(tmp_path, base, create_zip(tmp_path, {}, baseline=False),
+                           tag="cve_2026-12-28_0000Z")
+        cve_archive_worker.state(source, "success", snapshot)
+        cache = tmp_path / snapshot.baseline_name
+        before = cache.stat()
+        assert sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {recent}
+            assert conn.scalar(text("SELECT available FROM cve_selection WHERE vendor='palo_alto'")) == 1
+            conn.execute(text("UPDATE source_history_settings SET years=2"))
+        assert sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {recent, older}
+            assert conn.scalar(text("SELECT available FROM cve_selection WHERE vendor='palo_alto'")) == 2
+            conn.execute(text("UPDATE source_history_settings SET years=1"))
+        assert sync_auto_pending(source, tmp_path)
+        assert not sync_auto_pending(source, tmp_path)
+        with owner.begin() as conn:
+            assert set(conn.scalars(text("SELECT vendor_advisory_id FROM advisories"))) == {recent, older}
+            assert conn.scalar(text("SELECT available FROM cve_selection WHERE vendor='palo_alto'")) == 1
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions")) == 2
+        after = cache.stat()
+        assert (after.st_ino, after.st_mtime_ns, after.st_size) == (
+            before.st_ino, before.st_mtime_ns, before.st_size)
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            conn.execute(text("UPDATE source_history_settings SET years=NULL"))
+        source.dispose()

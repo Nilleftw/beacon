@@ -132,12 +132,21 @@ def wait_enabled(engine: Engine, vendor: str, *, once: bool = False) -> bool:
     return True
 
 
-def wait_interval(engine: Engine, vendor: str, seconds: int) -> None:
+def wait_interval(engine: Engine, vendor: str, seconds: int, *, years: int | None = None) -> None:
     deadline = time.monotonic() + seconds
     while (remaining := deadline - time.monotonic()) > 0:
         time.sleep(min(POLL_SECONDS, remaining))
         if not native_enabled(engine, vendor):
             return
+        if years is not None:
+            from beacon.source_settings import history_years
+
+            try:
+                with engine.begin() as conn:
+                    if history_years(conn, fallback=years) != years:
+                        return
+            except SQLAlchemyError:
+                return
 
 
 def projection_directory() -> Path | None:

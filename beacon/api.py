@@ -7,7 +7,7 @@ import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Annotated, Literal, cast
 from uuid import UUID
@@ -112,6 +112,7 @@ from beacon.source_health import (
     last_complete_fortinet_sync,
     latest_source_run,
 )
+from beacon.source_settings import history_audit_id, history_cutoff_year, history_years
 from beacon.team_registry import (
     create_registered_team,
     delete_registered_team,
@@ -1067,6 +1068,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             cve_lab = os.environ.get("BEACON_CVE_LIST_LAB") == "1"
             archive_enabled = archive_catalog_visible()
             native_modules = native_state(connection)
+            configured_years = history_years(connection)
+            cutoff_year = datetime.now(UTC).year - configured_years + 1
             cve_health = latest_source_run(connection, "CVE_LIST_LAB") if archive_enabled else None
             cve_download = archive_download_status(connection)
             cve_modules = connection.execute(text("""
@@ -1074,11 +1077,14 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     count(*) FILTER (WHERE s.enabled AND (NOT s.ready OR
                         (:automatic AND (d.baseline_sha256 IS NULL OR
                          s.archive_baseline_sha256 IS DISTINCT FROM d.baseline_sha256 OR
-                         s.archive_delta_sha256 IS DISTINCT FROM d.delta_sha256)))) AS pending
+                         s.archive_delta_sha256 IS DISTINCT FROM d.delta_sha256 OR
+                         s.archive_cutoff_year IS DISTINCT FROM :cutoff)) OR
+                        (:hybrid AND s.archive_cutoff_year IS DISTINCT FROM :cutoff))) AS pending
                 FROM cve_selection s LEFT JOIN cve_archive_download d ON d.singleton
                 WHERE s.vendor=ANY(:vendors)
             """), {"vendors": sorted(cvelist.VENDORS if cve_lab else ARCHIVE),
-                   "automatic": archive_auto_configured()}).one() if archive_enabled else None
+                   "automatic": archive_auto_configured(), "cutoff": cutoff_year, "hybrid": not cve_lab}
+            ).one() if archive_enabled else None
             cve_complete = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
                 IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
             )) if archive_enabled else None
@@ -1096,6 +1102,13 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             cisco_health = latest_source_run(connection, "CISCO_IOS_XE")
             last_complete_cisco = last_complete_cisco_sync(connection)
             historical_coverage = fortinet_history_coverage(connection)
+            fortinet_history_latest = historical_coverage["latest"] if historical_coverage else None
+            if (isinstance(fortinet_history_latest, dict)
+                    and fortinet_history_latest.get("history_cutoff") not in (None, f"{cutoff_year}-01-01")):
+                fortinet_history_latest = {"status": "PENDING", "history_cutoff": f"{cutoff_year}-01-01"}
+            cisco_history_latest = cisco_health
+            if cisco_health and cisco_health.get("history_cutoff_year") not in (None, cutoff_year):
+                cisco_history_latest = {"status": "PENDING", "history_cutoff_year": cutoff_year}
             scope_review = current_scope_review(connection)
             ranked = select(
                 AdvisoryRevision.vendor_advisory_id.label("advisory_id"),
@@ -1145,9 +1158,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             "fortinet_history_enabled": {"1": True, "0": False}.get(
                 os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "")
             ),
-            "fortinet_history_years": {"1": 1, "2": 2, "3": 3}.get(
-                os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
-            ),
+            "fortinet_history_years": configured_years,
             "fortinet_scope_review": scope_review,
             **({"cve_list_lab": True} if cve_lab else {}),
             "vendor_modules": not cve_lab,
@@ -1167,10 +1178,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         "enabled": {"1": True, "0": False}.get(
                             os.environ.get("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "")
                         ),
-                        "years": {"1": 1, "2": 2, "3": 3}.get(
-                            os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
-                        ),
-                        "latest": historical_coverage["latest"] if historical_coverage else None,
+                        "years": configured_years,
+                        "latest": fortinet_history_latest,
                     },
                 },
                 "cisco": {
@@ -1182,10 +1191,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     "history": {
                         "mode": "combined",
                         "enabled": True,
-                        "years": {"1": 1, "2": 2, "3": 3}.get(
-                            os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
-                        ),
-                        "latest": cisco_health,
+                        "years": configured_years,
+                        "latest": cisco_history_latest,
                     },
                 },
             }),
@@ -1286,7 +1293,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         CASE WHEN :automatic THEN s.ready AND d.baseline_sha256 IS NOT NULL
                             AND s.archive_baseline_sha256 IS NOT DISTINCT FROM d.baseline_sha256
                             AND s.archive_delta_sha256 IS NOT DISTINCT FROM d.delta_sha256
-                            ELSE s.ready END AS ready,
+                            AND s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff
+                            ELSE s.ready AND (NOT :hybrid OR
+                                s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff)
+                            END AS ready,
                         CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
                         c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
@@ -1304,8 +1314,44 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor)
                     LEFT JOIN cve_archive_download d ON d.singleton
                     WHERE s.vendor=ANY(:vendors) ORDER BY s.vendor
-                """), {"vendors": sorted(vendors), "automatic": archive_auto_configured()}).mappings().all()
+                """), {"vendors": sorted(vendors), "automatic": archive_auto_configured(),
+                       "cutoff": history_cutoff_year(conn), "hybrid": archive_configured()}).mappings().all()
         return [dict(row, source_kind="cvelist", deployment_available=archive_available()) for row in rows]
+
+    @app.get("/api/sources/history")
+    def source_history_settings(request: Request) -> dict[str, object]:
+        principal, tenant = request_scope(request)
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            years = history_years(conn)
+        return {"years": years, "can_manage": can_manage_source_sync(principal),
+                "cutoff_year": datetime.now(UTC).year - years + 1}
+
+    @app.put("/api/sources/history/{years}")
+    def configure_source_history(request: Request, years: Literal["1", "2", "3"]) -> dict[str, object]:
+        principal, tenant = request_scope(request, write=True)
+        from beacon.audit import record_audit
+        from beacon.directory_admin import directory_role
+
+        if isinstance(settings, ApiSettings):
+            installation_tenant = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            installation_tenant = settings.oidc.customer_tenant_id
+        else:
+            installation_tenant = settings.oidc.default_workspace_id or tenant
+        value = int(years)
+        with engine.begin() as conn:
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            authorize(conn, principal, installation_tenant, write=True)
+            conn.execute(text("SELECT years FROM source_history_settings WHERE singleton FOR UPDATE"))
+            before = history_years(conn)
+            conn.execute(text("UPDATE source_history_settings SET years=:years WHERE singleton"),
+                         {"years": value})
+            if before != value:
+                record_audit(conn, installation_tenant, principal.id, "ADVISORY_HISTORY_CHANGED",
+                             history_audit_id(value))
+        return {"years": value, "can_manage": True, "cutoff_year": datetime.now(UTC).year - value + 1}
 
     @app.get("/api/vendor-modules")
     def vendor_modules(request: Request) -> dict[str, object]:
@@ -1415,11 +1461,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             pending = conn.execute(text(
                 "SELECT month, lease_until > now() AS running FROM msrc_requests"
             )).first()
-            enabled = conn.scalar(text("SELECT automatic_enabled FROM msrc_settings"))
             module_enabled = native_state(conn).get("microsoft", False)
             checked, total = coverage_status(conn)
         return {"can_manage": can_manage_source_sync(principal),
-                "available": microsoft_available(), "automatic_enabled": enabled,
+                "available": microsoft_available(), "automatic_enabled": module_enabled,
                 "module_paused": not module_enabled,
                 "queued": pending.month if pending else None,
                 "running": bool(pending and pending.running),
@@ -1433,17 +1478,12 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     @app.put("/api/sources/msrc/automatic/{state}")
     def msrc_automatic(request: Request, state: Literal["enabled", "disabled"]) -> dict[str, bool]:
-        from sqlalchemy import text
-
+        # Compatibility endpoint: it now changes the same audited vendor selection.
         require_source_sync_operator(request)
         if not microsoft_available():
             raise HTTPException(409, detail={"code": "MSRC_OFFLINE"})
-        enabled = state == "enabled"
-        with engine.begin() as conn:
-            conn.execute(text(
-                "UPDATE msrc_settings SET automatic_enabled=:enabled"
-            ), {"enabled": enabled})
-        return {"automatic_enabled": enabled}
+        result = configure_vendor_module(request, "microsoft", state)
+        return {"automatic_enabled": result["enabled"]}
 
     @app.post("/api/sources/msrc")
     def msrc_run(request: Request, month: str) -> dict[str, int]:

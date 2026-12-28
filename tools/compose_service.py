@@ -172,7 +172,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "EXECUTE ON FUNCTION public.request_notification_test(uuid,text)",
     "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
     "SELECT, INSERT ON msrc_requests",
-    "SELECT, UPDATE(automatic_enabled) ON msrc_settings",
+    "SELECT, UPDATE(years) ON source_history_settings",
     "SELECT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
     " fortinet_rating_evidence, ingestion_runs, kev_snapshots, kev_entries, epss_snapshots, epss_scores",
     "SELECT ON findings, evaluation_history, audit_events, asset_observations",
@@ -206,7 +206,7 @@ SOURCE_GRANTS = (
     " fortinet_rating_evidence, kev_snapshots, kev_entries",
     "SELECT, INSERT, UPDATE ON ingestion_runs",
     "SELECT, DELETE, UPDATE(lease_id,lease_until) ON msrc_requests",
-    "SELECT ON msrc_settings",
+    "SELECT ON source_history_settings",
 )
 SOURCE_COMMANDS = {
     "fortinet": ("tools.run_fortinet_source_worker", "BEACON_ENABLE_SOURCE_WORKER"),
@@ -477,6 +477,12 @@ def setup() -> None:
                 " EXISTS(SELECT 1 FROM msp_grants WHERE principal_id = %s AND role = 'analyst')",
                 (operator, evaluator),
             ).fetchone()
+            from beacon.source_settings import deployment_years
+
+            conn.execute(
+                "UPDATE source_history_settings SET years=%s WHERE singleton AND years IS NULL",
+                (deployment_years(),),
+            )
             if installed == (False, False, False):
                 from beacon.vendor_modules import ARCHIVE, NATIVE, archive_configured, initial_selection
 

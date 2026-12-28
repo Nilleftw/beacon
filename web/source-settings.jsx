@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Button,InlineNotification,Stack,TextInput,Toggle} from '@carbon/react';
+import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Select,SelectItem,Stack,TextInput,Tile,Toggle} from '@carbon/react';
 import {CveVendors} from './cvelist-vendors.jsx';
 import {SourceControlRow,SourceState,SourceRunTimes} from './source-control-row.jsx';
 import {api} from './live-api.mjs';
@@ -79,7 +79,7 @@ const releaseFamilies=[
 
 export function SourceSettings({Page,useLoad,vendorName}){
  const context=useLoad(signal=>api('/api/context',{signal}),[]);
- const [selection,setSelection]=useState({});
+ const [selection,setSelection]=useState({}),[historyRevision,setHistoryRevision]=useState(0);
  const onSelectionChange=useCallback(items=>{
   const next=Object.fromEntries(items.map(row=>[row.vendor,row.enabled]));
   setSelection(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
@@ -97,7 +97,8 @@ export function SourceSettings({Page,useLoad,vendorName}){
  return <Page className="settings-subpage" title="Sources" description="Manage vendor modules, advisory enrichment and firmware catalogs. Check vendor advisory sync in System status."
   returnLink={['#/settings','Settings']}>
   <Stack gap={6}>
-   {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onSelectionChange={onSelectionChange}/>}
+   {context.value?.vendor_modules&&<AdvisoryHistory onSaved={()=>setHistoryRevision(value=>value+1)}/>}
+   {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onSelectionChange={onSelectionChange} historyRevision={historyRevision}/>}
    <section aria-labelledby="advisory-source-controls"><Stack gap={3}>
     <h2 id="advisory-source-controls">Advisory enrichment</h2>
     <ul className="settings-source-list"><KevControl/><CiscoCheckerControl key={String(selection.cisco)} compact/></ul>
@@ -119,6 +120,46 @@ export function SourceSettings({Page,useLoad,vendorName}){
  </Page>;
 }
 
+function AdvisoryHistory({onSaved}){
+ const path='/api/sources/history';
+ const [state,setState]=useState(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ useEffect(()=>{
+  let active=true;
+  api(path).then(result=>{
+   if(active&&[1,2,3].includes(result.years)){setState(result);setDraft(String(result.years));}
+   else if(active)setNotice('load-error');
+  }).catch(()=>{if(active)setNotice('load-error');});
+  return()=>{active=false;};
+ },[]);
+ async function save(event){
+  event.preventDefault();
+  if(busy||!state?.can_manage||draft===String(state.years))return;
+  setBusy(true);setNotice('');
+  try{
+   const next=await api(path+'/'+draft,{method:'PUT'});
+   setState(next);setDraft(String(next.years));setNotice('saved');onSaved();
+  }catch{setNotice('save-error');}
+  finally{setBusy(false);}
+ }
+ return <section aria-labelledby="advisory-history-heading"><Stack gap={3}>
+  <h2 id="advisory-history-heading">Advisory history</h2>
+  <Tile aria-label="Advisory history settings"><Grid fullWidth><Column sm={4} md={6} lg={8}><Form onSubmit={save}><Stack gap={3}>
+   <p className="settings-section-description">Choose how far back enabled vendors import advisories. Existing evidence and work history are retained. The shared archive download size is unchanged.</p>
+   {state?state.can_manage?<><Select id="advisory-history-years" labelText="History window" value={draft} disabled={busy}
+    helperText={'Saved history starts January 1, '+state.cutoff_year+' (UTC).'} onChange={event=>{setDraft(event.target.value);setNotice('');}}>
+    <SelectItem value="1" text="Current calendar year"/>
+    <SelectItem value="2" text="2 calendar years"/>
+    <SelectItem value="3" text="3 calendar years"/>
+   </Select>
+   <div className="field-actions"><Button type="submit" size="md" disabled={busy||draft===String(state.years)}>Save history window</Button></div>
+   </>:<dl className="record-facts"><div><dt>History window</dt><dd>{state.years===1?'Current calendar year':state.years+' calendar years'}</dd></div>
+    <div><dt>Starts (UTC)</dt><dd>{state.cutoff_year}-01-01</dd></div></dl>:notice!=='load-error'&&<InlineLoading description="Loading history settings…"/>}
+   {notice&&<InlineNotification lowContrast hideCloseButton kind={notice==='saved'?'success':'error'}
+    title={notice==='saved'?'History window saved. Enabled sources apply it on their next sync.':notice==='save-error'?'Could not save the history window.':'Could not load history settings.'}/>}
+  </Stack></Form></Column></Grid></Tile>
+ </Stack></section>;
+}
+
 export const microsoftMonthLabel=value=>{
  const m=String(value??'').match(/^(\d{4})-([A-Za-z]{3})$/);
  const n=m&&['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[2])+1;
@@ -132,7 +173,7 @@ function MicrosoftSource(){
   async function check(){
    try{
     const result=await api('/api/sources/msrc');
-    if(active){setState(result);if(result.queued||result.automatic_enabled)timer=setTimeout(check,5000);}
+    if(active){setState(result);if(result.queued||!result.module_paused&&result.available)timer=setTimeout(check,5000);}
    }catch{if(active)setError(true);}
   }
   if(!busy)check();
@@ -144,26 +185,16 @@ function MicrosoftSource(){
   catch{setError(true);}
   finally{setBusy(false);}
  }
- async function toggle(enabled){
-  if(busy||!state?.available)return;
-  setBusy(true);setError(false);
-  try{
-   const next=await api('/api/sources/msrc/automatic/'+(enabled?'enabled':'disabled'),{method:'PUT'});
-   setState(current=>({...current,...next}));
-  }catch{setError(true);}
-  finally{setBusy(false);}
- }
  const status=state?.module_paused?'Vendor module paused':state?.available===false?'Unavailable in offline mode':
   state?.queued?(state.running?'Syncing · ':'Queued · ')+microsoftMonthLabel(state.queued):
   state?.index_status==='FAILED'?'Microsoft index unavailable':
-  state?.status?microsoftMonthLabel(state.month)+' · '+({COMPLETE:'Synced',FAILED:'Sync failed',INCOMPLETE:'Incomplete'}[state.status]??'Status unavailable'):state?.automatic_enabled?'Automatic sync on':'No release synced';
+  state?.status?microsoftMonthLabel(state.month)+' · '+({COMPLETE:'Synced',FAILED:'Sync failed',INCOMPLETE:'Incomplete'}[state.status]??'Status unavailable'):state?.available?'Waiting for first sync':'Checking…';
  return <SourceControlRow compact title="Microsoft Security Response Center"
   status={<p role="status">{status}</p>}
   times={<SourceRunTimes finished={state?.finished} success={state?.success} result={state?.status==='COMPLETE'?'success':'failed'}/>}
   feedback={error&&<InlineNotification lowContrast kind="error" title="Microsoft sync unavailable" hideCloseButton/>}
-  toggle={state?.can_manage&&state.available!==false&&<Toggle id="msrc-periodic-sync" size="sm" labelA="Off" labelB="On"
-   aria-label="Automatic Microsoft advisory sync" toggled={state.automatic_enabled===true} disabled={state.module_paused===true} aria-disabled={busy||undefined} onToggle={toggle}/>}>
-  <p className="settings-section-description">Automatically discover Windows Server advisory revisions and import newer or missing months first. Unchanged months are not downloaded again.</p>
+  >
+  <p className="settings-section-description">Enable Microsoft in Vendor modules to automatically discover Windows Server advisory revisions and import newer or missing months first. Unchanged months are not downloaded again.</p>
   {state?.index_checked&&<p>Last index check: {formatRegionalDateTime(state.index_checked)}.</p>}
   {state?.known_months>0&&<p>Verified releases: {state.confirmed_months} of {state.known_months}. Missing or changed releases leave coverage incomplete.</p>}
   {state?.can_manage&&state.available!==false&&<Stack gap={3}>

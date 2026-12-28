@@ -426,10 +426,14 @@ def _general_rating(cna: dict[str, Any], v4: list[dict[str, Any]]) -> dict[str, 
                 "vector": _text(cvss.get("vectorString"), 512),
                 "source_pointer": f"/containers/cna/metrics/{index}/cvssV3_1",
             })
-    # Copies of the same rating are harmless; distinct versions, kinds, values or
-    # vectors remain ambiguous even when the numeric score happens to agree.
-    keys = {(r["cvss_version"], r["kind"], r["severity"], r["score"], r["vector"]) for r in ratings}
-    return ratings[0] if len(keys) == 1 else None
+    # A CNA may deliberately publish both CVSS 3.1 and 4.0 for the same
+    # vulnerability. They are different scoring systems, not conflicting
+    # evidence. Prefer an unambiguous general rating in the newer version.
+    # Conflicting ratings within the preferred version remain ambiguous;
+    # never fall back to an older version to hide that conflict.
+    preferred = [r for r in ratings if r["cvss_version"] == "4.0"] or ratings
+    keys = {(r["kind"], r["severity"], r["score"], r["vector"]) for r in preferred}
+    return preferred[0] if len(keys) == 1 else None
 
 
 # Common CWE names as documented by MITRE. Keep the CNA's original problem

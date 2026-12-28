@@ -425,7 +425,7 @@ def main() -> int:
                 "GRANT SELECT, INSERT ON msrc_requests TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
-                "GRANT SELECT, UPDATE(automatic_enabled) ON msrc_settings TO {}"
+                "GRANT SELECT, UPDATE(years) ON source_history_settings TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT ON ingestion_runs TO {}"

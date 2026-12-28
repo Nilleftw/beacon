@@ -4,7 +4,6 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 from zipfile import BadZipFile
@@ -16,6 +15,7 @@ from beacon.cve_archive import snapshot_reader
 from beacon.cvelist import SOURCE_PREFIX, VENDORS, parse, products
 from beacon.db import IngestionRun
 from beacon.importer import engine_from_env
+from beacon.source_settings import history_cutoff_year
 from beacon.vendor_modules import ARCHIVE, archive_auto_configured, archive_configured
 from tools.cvelist_lab import MAX_MEMBERS, SourcePaused, check_db, import_one, iter_records
 
@@ -50,13 +50,13 @@ def index_paths(paths, existing, vendors, *, cutoff=2024, keep_going=None):
     return history, count, failures
 
 
-def index(archive, existing, vendors=None, *, keep_going=None):
+def index(archive, existing, vendors=None, *, cutoff=2024, keep_going=None):
     """Retained manual baseline and ordered deltas for the isolated lab."""
     vendors = set(VENDORS) if vendors is None else set(vendors)
     if not vendors:
         return {}, 0, 0
     paths = [(archive, False), *((p, True) for p in sorted((archive.parent / "deltas").glob("*.zip")))]
-    history, count, failures = index_paths(paths, existing, vendors, keep_going=keep_going)
+    history, count, failures = index_paths(paths, existing, vendors, cutoff=cutoff, keep_going=keep_going)
     return history, count, sum(failures.values())
 
 
@@ -78,12 +78,15 @@ def backfill(engine, history, vendor, *, cutoff=2024):
 
 def sync_pending(engine, archive, *, allowed=None):
     """No archive access or indexing unless a vendor actually needs a backfill."""
+    hybrid = allowed is not None
     allowed = set(VENDORS) if allowed is None else set(allowed)
     with engine.begin() as conn:
+        cutoff = history_cutoff_year(conn) if hybrid else 2024
         pending = set(
             conn.scalars(
-                text("SELECT vendor FROM cve_selection WHERE enabled AND NOT ready AND vendor=ANY(:allowed)"),
-                {"allowed": sorted(allowed)},
+                text("SELECT vendor FROM cve_selection WHERE enabled AND vendor=ANY(:allowed) "
+                     "AND (NOT ready OR (:hybrid AND archive_cutoff_year IS DISTINCT FROM :cutoff))"),
+                {"allowed": sorted(allowed), "hybrid": hybrid, "cutoff": cutoff},
             )
         )
     if not pending:
@@ -109,14 +112,14 @@ def sync_pending(engine, archive, *, allowed=None):
     if not keep_going():
         return False
     try:
-        history, count, failures = index(archive, existing, pending, keep_going=keep_going)
+        history, count, failures = index(archive, existing, pending, cutoff=cutoff, keep_going=keep_going)
     except SourcePaused:
         print("CVE List indexing paused; retained evidence preserved", flush=True)
         return False
     available = dict.fromkeys(pending, 0)
     for revisions in history.values():
         record = max(revisions, key=lambda pair: pair[0].updated)[0]
-        if record.state == "PUBLISHED" and record.published.year >= 2024:
+        if record.state == "PUBLISHED" and record.published.year >= cutoff:
             for vendor in pending.intersection(products(record)):
                 available[vendor] += 1
     print("CVE List indexed", count, "parse failures", failures, flush=True)
@@ -130,16 +133,17 @@ def sync_pending(engine, archive, *, allowed=None):
         if not enabled:
             continue
         try:
-            saved = backfill(engine, history, vendor)
+            saved = backfill(engine, history, vendor, cutoff=cutoff)
         except SourcePaused:
             print(vendor, "paused; retained evidence preserved", flush=True)
             continue
         with engine.begin() as conn:
             if not conn.execute(
                 text(
-                    "UPDATE cve_selection SET ready=true, available=:total WHERE vendor=:vendor AND enabled"
+                    "UPDATE cve_selection SET ready=true, available=:total, archive_cutoff_year=:cutoff "
+                    "WHERE vendor=:vendor AND enabled"
                 ),
-                dict(vendor=vendor, total=available[vendor]),
+                dict(vendor=vendor, total=available[vendor], cutoff=cutoff),
             ).rowcount:
                 continue
             conn.execute(
@@ -163,13 +167,6 @@ def sync_pending(engine, archive, *, allowed=None):
     # The index is scoped to this batch and falls out of scope before the
     # worker goes idle. A later selection rebuilds it from retained evidence.
     return True
-
-
-def cutoff_year() -> int:
-    years = os.environ.get("BEACON_ADVISORY_HISTORY_YEARS", "3")
-    if years not in {"1", "2", "3"}:
-        raise ValueError("BEACON_ADVISORY_HISTORY_YEARS must be 1, 2 or 3")
-    return datetime.now(UTC).year - int(years) + 1
 
 
 def enabled_archive_rows(engine):
@@ -292,7 +289,9 @@ def sync_auto_pending(engine, directory, *, cutoff=None):
     rows = enabled_archive_rows(engine)
     if not rows:
         return False
-    cutoff = cutoff_year() if cutoff is None else cutoff
+    if cutoff is None:
+        with engine.begin() as conn:
+            cutoff = history_cutoff_year(conn)
     with snapshot_reader(directory) as snapshot:
         if snapshot is None:
             return False
