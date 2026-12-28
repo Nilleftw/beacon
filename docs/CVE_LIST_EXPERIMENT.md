@@ -38,13 +38,13 @@ docker compose --env-file .env.cvelist-lab up -d --no-build db setup web evaluat
 docker compose --env-file .env.cvelist-lab logs -f cvelist
 ```
 
-Open https://127.0.0.1:19459 on the server. Under Settings → System status → CVE List vendors, search by vendor and enable each desired source. Fresh databases start with every vendor off. Existing imported CVE List vendors are retained on migration. Only an Operator may change the selections. The worker indexes the retained baseline at startup and polls database selections every three seconds. Pausing keeps history and permits an in-progress import to finish. Re-enabling replays retained revisions in update order, skipping previously stored or older evidence.
+Open https://127.0.0.1:19459 on the server. Under Settings → System status → Vendor modules, search by vendor and enable each desired source. Fresh databases start with every vendor off. Existing imported CVE List vendors are retained on migration. Only an Operator may change the selections. The worker polls selections every three seconds and opens the retained archive only when an enabled module needs a backfill. It keeps records for the pending vendors only and releases the temporary index after the batch. Pausing keeps history; each CVE database transaction checks the module selection under a row lock before writing. An already-open transaction can finish before the pause returns. Re-enabling replays retained revisions in update order, skipping previously stored or older evidence.
 
 To include deltas, put the applicable official delta ZIP files for this baseline in a dedicated directory in chronological filename order. Export BEACON_CVE_LIST_DELTAS as its absolute path and append `:$PWD/compose.cvelist-deltas.yaml` to COMPOSE_FILE. Recreate the cvelist service after changing the archive set. Only these read-only mounts supply history. The operator must verify provenance and continuity. Missing days require a fresh baseline. There is no live downloader. Use the selector worker for database imports. The standalone command above is for offline measurement.
 
 For Palo Alto, enabling the vendor also starts independent automatic public model, release and lifecycle synchronization; see [Public vendor catalog](PUBLIC_VENDOR_CATALOG.md). The optional catalog worker requires public HTTPS egress. Other vendor catalog adapters remain unimplemented; their CVEs are not a model catalog.
 
-Available counts are scoped published CVEs in the retained snapshot. Retained counts include historical records. The default Advisories view is Work remaining and requires an open or unresolved assessment. Choose All to browse the catalog. In the reference fixture Clavister (2), Extreme Networks (10), and HPE (724) have no candidate vendor/product pairs. The selector covers ten recognized vendor identities. It cannot discover arbitrary new names.
+Available counts are scoped published CVEs in each module’s last indexed snapshot. Off modules are never indexed proactively; their counts remain unset or are labeled as last indexed. Retained counts include historical records. The default Advisories view is Work remaining and requires an open or unresolved assessment. Choose All to browse the catalog. In the reference fixture Clavister (2), Extreme Networks (10), and HPE (724) have no candidate vendor/product pairs. The selector covers ten recognized vendor identities. It cannot discover arbitrary new names.
 
 ## Findings from the initial actual baseline
 
@@ -58,3 +58,20 @@ Available counts are scoped published CVEs in the retained snapshot. Retained co
 The revised matcher on the same baseline and 11 synthetic observations gives 230 affected, 116 not affected, 866 unknown, and 35 explicit fixes across 1,212 pairs. Only PAN-OS changed, from 108 unknown to 46 affected, 2 not affected and 60 unknown. The additional 16 declared fixes are maintenance-specific. See [validation and limitations](PANOS_VALIDATION.md). Scenario-specific scores stay in CNA evidence. Only a single unqualified base score can populate the base field. No second PSIRT feed was added.
 
 The multivendor catalog candidate extends the same isolated worker to UniFi and Junos. See [Public vendor catalog](PUBLIC_VENDOR_CATALOG.md) for precise scope, source provenance and remaining matching limitations. It does not change the retained archive acquisition or production PSIRT flow.
+
+
+## Module footprint measurements
+
+The pinned, SHA-256-verified baseline above contains 454,611 records. The inner archive is approximately 752 MiB. The selector worker is intentionally isolated from egress. This laboratory format still requires the full shared archive on the host for any selected CVE module; selecting fewer vendors does not reduce the upstream archive size.
+
+A local process-only scan on the same baseline (not a container or database benchmark) measured:
+
+| Pending vendor modules | Records read | Relevant records retained in the temporary index | Index time | Peak process RSS | RSS after index release |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| None | 0 | 0 | 0.00 s | 48 MiB | 48 MiB |
+| Palo Alto | 454,611 | 227 | 44.71 s | 427 MiB | 87 MiB |
+| Palo Alto, Ubiquiti, Juniper | 454,611 | 837 | 45.83 s | 445 MiB | 109 MiB |
+
+Avoiding a second ZIP central-directory parse reduced the one-module peak from 738 MiB to 427 MiB in this environment. Python allocator retention and filesystem caching can make RSS different from the temporary index allocation. The worker holds no parsed archive between batches. The same image and two isolated worker services serve every vendor module; no additional Compose services are introduced by this change.
+
+Before release, run the same all-off/one-on/all-three comparison with full Compose on a fresh isolated beacon-dev database: measure service count, peak and idle container RSS, startup time, catalog request count and DB growth. Confirm that pausing retains history and is displayed as intentional, not as a failed refresh. Do not conflate the CVE-only lab with the existing PSIRT-backed production installation. Production archive acquisition must be designed separately; avoid downloading the shared archive when no archive-backed module is selected.

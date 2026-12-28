@@ -1,6 +1,6 @@
 # Public vendor catalog: PAN-OS, UniFi and Junos
 
-This is an experimental, disposable installation layered on the CVE List lab, not a release. The selector now drives a real shared catalog worker rather than a hard-coded five-model/two-version set. The selector's existing retained CVE archive and delta backfill remain unchanged; the catalog worker does not ingest another PSIRT feed.
+This is an experimental, disposable installation layered on the CVE List lab, not a release. The selector now drives a real shared catalog worker rather than a hard-coded five-model/two-version set. The selector retains the CVE archive and delta backfill independently of the catalog worker; the catalog worker does not ingest another PSIRT feed.
 
 ## Install
 
@@ -12,7 +12,7 @@ docker compose --env-file .env.cvelist-lab up -d --no-build db setup web evaluat
 
 The catalog worker needs HTTPS egress to fixed public Palo Alto, Ubiquiti and Juniper documentation/download-list hosts. The CVE List worker remains on the internal database network. The new worker uses the existing restricted ingestion role and does not have direct access to assets, tenants, accounts or model identities; a narrowly scoped security-definer routine inserts public model names only, without modifying existing identities, aliases or observations. No device connection, paid subscription, support credentials or firmware binary downloads are involved.
 
-Under Settings → System status → CVE List vendors, enable Palo Alto Networks, Ubiquiti or Juniper. The catalog worker checks the selection, fetches the applicable source documents and refreshes daily (UniFi weekly because its product-specific download listings require more requests); a failed refresh retains the last valid snapshot and retries after 15 minutes. A paused vendor is not fetched, and catalog data is retained. The API exposes separate source readiness, model/release counts, compatibility and lifecycle coverage. The model picker and firmware catalog use synchronized data; free-text installed-version entry remains available.
+Under Settings → System status → Vendor modules, enable Palo Alto Networks, Ubiquiti or Juniper. The catalog worker checks the selection, fetches the applicable source documents and refreshes daily (UniFi weekly because its product-specific download listings require more requests); a failed refresh retains the last valid snapshot and retries after 15 minutes. A paused vendor is not fetched, and catalog data is retained. If the operator pauses while a catalog request is in flight, its result is not published and the state is paused rather than failed. The API exposes separate source readiness, model/release counts, compatibility and lifecycle coverage. The model picker and firmware catalog use synchronized data; free-text installed-version entry remains available.
 
 ## Public source coverage
 

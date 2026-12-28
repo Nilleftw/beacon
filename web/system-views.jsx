@@ -14,6 +14,7 @@ const state={
  failed:{kind:'failed',label:'Failed'},
  pending:{kind:'in-progress',label:'Syncing'},
  unknown:{kind:'unknown',label:'Not verified'},
+ paused:{kind:'not-started',label:'Paused'},
  overdue:{kind:'caution-minor',label:'Overdue'},
  limited:{kind:'caution-minor',label:'Limited'},
 };
@@ -36,7 +37,10 @@ export function advisorySources(context,definitions,now=Date.now()){
   const recorded=runState(run);
   const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||run?.imported<run?.attempted);
   const age=lastSuccess?now-Date.parse(lastSuccess):null;
-  const health=recorded===state.pending&&lastRun&&now-Date.parse(lastRun)>syncFreshnessMs?state.overdue:recorded!==state.ok?recorded:
+  const health=key==='cvelist'&&info?.enabled_modules===0?state.paused:
+   key==='cvelist'&&info?.pending_modules>0?state.pending:
+   key==='cvelist'&&recorded===state.ok?state.ok:
+   recorded===state.pending&&lastRun&&now-Date.parse(lastRun)>syncFreshnessMs?state.overdue:recorded!==state.ok?recorded:
    !lastRun||Date.parse(lastRun)>now||age===null||age<0?state.unknown:age>syncFreshnessMs?state.overdue:incomplete?state.limited:state.ok;
   const history=info?.history??(key==='fortinet'&&(context.fortinet_history_enabled!=null||context.fortinet_history?.latest)?{
    mode:'separate',enabled:context.fortinet_history_enabled,years:context.fortinet_history_years,
@@ -54,7 +58,8 @@ const indicator=status=><IconIndicator kind={status.kind} label={status.label}/>
 const issueHealth=new Set([state.failed,state.partial,state.overdue,state.limited]);
 const relevantHealth=sources=>sources.flatMap(source=>[source.health,...(source.history?.mode==='separate'&&source.historyHealth?[source.historyHealth]:[])]);
 export function advisorySyncSummary(sources){
- const all=relevantHealth(sources);
+ const all=relevantHealth(sources).filter(status=>status!==state.paused);
+ if(sources.length&&!all.length)return state.paused;
  if(all.length&&all.every(status=>status===state.ok))return state.ok;
  if(all.length&&all.every(status=>status===state.failed))return state.failed;
  if(all.some(status=>issueHealth.has(status)))return {kind:'caution-minor',label:'Degraded'};
@@ -71,6 +76,7 @@ export function sourceHistoryLabel(source){
 }
 export function sourceRunDescription(source){
  const time=source.lastRun?' at '+displayTime(source.lastRun):'';
+ if(source.health===state.paused)return 'All vendor modules are paused; historical evidence is retained.';
  if(source.health===state.failed)return 'The latest sync failed'+time+'.';
  if(source.health===state.partial)return 'Some advisories couldn’t be updated'+time+'.';
  if(source.health===state.overdue)return 'The latest sync is overdue.';
@@ -149,7 +155,7 @@ export function SyncOverview({sources}){
  const summary=advisorySyncSummary(sources);
  return <dl className="source-overview record-facts" aria-label="Advisory sync summary">
   <div><dt>Advisory sync</dt><dd>{indicator(summary)}</dd></div>
-  <div><dt>Sources without a successful sync</dt><dd>{sources.filter(source=>!source.lastSuccess).length}</dd></div>
+  <div><dt>Sources without a successful sync</dt><dd>{sources.filter(source=>source.health!==state.paused&&!source.lastSuccess).length}</dd></div>
  </dl>;
 }
 

@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 from beacon import juniper_catalog, ubiquiti
 from beacon.importer import engine_from_env
 from beacon.vendor_catalog import MAX_BYTES, PAN_URLS, build_panos
+from tools.cvelist_lab import SourcePaused
 
 INTERVAL = 24 * 3600
 RETRY = 15 * 60
@@ -47,17 +48,23 @@ def fetch(client: httpx.Client, url: str) -> bytes:
     raise ValueError("Catalog redirect limit exceeded")
 
 
-def retrieve(vendor: str = "palo_alto") -> dict[str, Any]:
+def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None = None) -> dict[str, Any]:
     with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False) as client:
+
+        def selected_fetch(url: str) -> bytes:
+            if keep_going is not None and not keep_going():
+                raise SourcePaused
+            return fetch(client, url)
+
         if vendor == "palo_alto":
-            return build_panos(*(fetch(client, url) for url in PAN_URLS))
+            return build_panos(*(selected_fetch(url) for url in PAN_URLS))
         if vendor == "juniper":
-            return juniper_catalog.build_catalog(fetch(client, juniper_catalog.URL))
+            return juniper_catalog.build_catalog(selected_fetch(juniper_catalog.URL))
         if vendor == "ubiquiti":
 
             def product(url: str) -> bytes | None:
                 try:
-                    return fetch(client, url)
+                    return selected_fetch(url)
                 except httpx.HTTPStatusError as exc:
                     # An explicitly listed product may have no public product
                     # page; record the model but no firmware compatibility.
@@ -65,7 +72,7 @@ def retrieve(vendor: str = "palo_alto") -> dict[str, Any]:
                         return None
                     raise
 
-            return ubiquiti.build_catalog(fetch(client, ubiquiti.INDEX), product)
+            return ubiquiti.build_catalog(selected_fetch(ubiquiti.INDEX), product)
     raise ValueError("Unsupported catalog vendor")
 
 
@@ -83,7 +90,7 @@ def synchronize(
         due = conn.scalar(
             text("""
             SELECT NOT EXISTS (SELECT FROM vendor_catalog_snapshots WHERE vendor=:vendor
-              AND attempted_at > now() - make_interval(
+              AND state <> 'paused' AND attempted_at > now() - make_interval(
                   secs=>CASE WHEN state='failed' THEN :retry ELSE :interval END))
             """),
             {"retry": RETRY, "interval": INTERVAL * (7 if vendor == "ubiquiti" else 1), **params},
@@ -94,17 +101,23 @@ def synchronize(
             text("""
             INSERT INTO vendor_catalog_snapshots(vendor,state) VALUES (:vendor,'syncing')
             ON CONFLICT(vendor) DO UPDATE SET state='syncing', attempted_at=now()
-        """), params
+        """),
+            params,
         )
+
+    def enabled_now() -> bool:
+        with engine.begin() as conn:
+            return bool(conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params))
+
     try:
-        catalog = retrieve_catalog() if retrieve_catalog else retrieve(vendor)
+        catalog = retrieve_catalog() if retrieve_catalog else retrieve(vendor, keep_going=enabled_now)
         with engine.begin() as conn:
             # Operator may pause while a request is in flight; no new publication.
             if not conn.scalar(
                 text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR SHARE"), params
             ):
                 conn.execute(
-                    text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor=:vendor"), params
+                    text("UPDATE vendor_catalog_snapshots SET state='paused' WHERE vendor=:vendor"), params
                 )
                 return False
             if vendor == "palo_alto":
@@ -143,10 +156,18 @@ def synchronize(
     except Exception as exc:
         # Keep last-known-good payload; never expose raw HTTP/DB exception text.
         with engine.begin() as conn:
-            conn.execute(
-                text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor=:vendor"), params
+            enabled = conn.scalar(
+                text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR SHARE"), params
             )
-        print("Catalog refresh failed:", type(exc).__name__, flush=True)
+            paused = not enabled or isinstance(exc, SourcePaused)
+            conn.execute(
+                text("UPDATE vendor_catalog_snapshots SET state=:state WHERE vendor=:vendor"),
+                {**params, "state": "paused" if paused else "failed"},
+            )
+        if not paused:
+            print("Catalog refresh failed:", type(exc).__name__, flush=True)
+        else:
+            print(vendor, "catalog paused; retained catalog preserved", flush=True)
         return False
 
 
@@ -163,8 +184,10 @@ def main() -> None:
             with engine.begin() as conn:
                 conn.execute(
                     text(
-                        "UPDATE vendor_catalog_snapshots SET state='failed', "
-                        "attempted_at=now()-interval '16 minutes' WHERE state='syncing'"
+                        "UPDATE vendor_catalog_snapshots c SET state=CASE WHEN s.enabled "
+                        "THEN 'failed' ELSE 'paused' END, "
+                        "attempted_at=now()-interval '16 minutes' FROM cve_selection s "
+                        "WHERE c.vendor=s.vendor AND c.state='syncing'"
                     )
                 )
             while True:

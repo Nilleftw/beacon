@@ -171,3 +171,96 @@ def test_multivendor_catalog_opt_in_isolated_scope_and_role():
     finally:
         owner.dispose()
         source.dispose()
+
+
+def test_module_pause_and_resume_retains_evidence(tmp_path):
+    import json
+    from zipfile import ZipFile
+
+    from tools.cvelist_selection import sync_pending
+
+    owner_url = os.environ.get("BEACON_DATABASE_URL")
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not owner_url or not source_url:
+        pytest.skip("isolated catalog owner/source PostgreSQL URLs not configured")
+    owner, source = create_engine(owner_url), create_engine(source_url)
+    archive = tmp_path / "cves.zip"
+    ids = ("CVE-2026-989991", "CVE-2026-989992")
+    with ZipFile(archive, "w") as archive_file:
+        for cve, vendor, product in zip(
+            ids, ("Palo Alto Networks", "Juniper Networks"), ("PAN-OS", "Junos OS")
+        ):
+            record = {
+                "dataType": "CVE_RECORD",
+                "dataVersion": "5.2",
+                "cveMetadata": {
+                    "cveId": cve,
+                    "state": "PUBLISHED",
+                    "datePublished": "2026-12-01T10:00:00Z",
+                    "dateUpdated": "2026-12-01T10:00:00Z",
+                },
+                "containers": {
+                    "cna": {
+                        "title": "Synthetic module test",
+                        "affected": [
+                            {
+                                "vendor": vendor,
+                                "product": product,
+                                "versions": [{"version": "0", "lessThan": "1.0", "status": "affected"}],
+                            }
+                        ],
+                    }
+                },
+            }
+            archive_file.writestr(f"cves/2026/989xxx/{cve}.json", json.dumps(record))
+    try:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+        assert sync_pending(source, tmp_path / "missing.zip") is False
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='palo_alto'"))
+        assert sync_pending(source, archive)
+        with owner.begin() as conn:
+            assert conn.execute(text("SELECT vendor,vendor_advisory_id FROM advisories")).all() == [
+                ("palo_alto", ids[0])
+            ]
+            assert conn.scalar(text("SELECT ready FROM cve_selection WHERE vendor='palo_alto'"))
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false WHERE vendor='palo_alto'"))
+        assert sync_pending(source, tmp_path / "missing.zip") is False
+        with owner.begin() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions")) == 1
+            conn.execute(
+                text("UPDATE cve_selection SET enabled=true WHERE vendor IN ('palo_alto','juniper')")
+            )
+        assert sync_pending(source, archive)
+        with owner.begin() as conn:
+            assert set(conn.execute(text("SELECT vendor,vendor_advisory_id FROM advisories")).all()) == {
+                ("palo_alto", ids[0]),
+                ("juniper", ids[1]),
+            }
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions")) == 2
+            conn.execute(text("UPDATE vendor_catalog_snapshots SET attempted_at=now()-interval '25 hours'"))
+            previous = conn.scalar(
+                text("SELECT payload FROM vendor_catalog_snapshots WHERE vendor='palo_alto'")
+            )
+
+        def pause_in_retrieval():
+            with owner.begin() as conn:
+                conn.execute(
+                    text("UPDATE cve_selection SET enabled=false,ready=false WHERE vendor='palo_alto'")
+                )
+            return {"models": [{"name": "PA-9998"}], "releases": []}
+
+        assert not synchronize(source, pause_in_retrieval)
+        with owner.begin() as conn:
+            state, payload = conn.execute(
+                text("SELECT state,payload FROM vendor_catalog_snapshots WHERE vendor='palo_alto'")
+            ).one()
+            assert state == "paused"
+            assert payload == previous
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions")) == 2
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='palo_alto'"))
+        assert synchronize(source, lambda: {"models": [{"name": "PA-9998"}], "releases": []})
+    finally:
+        owner.dispose()
+        source.dispose()

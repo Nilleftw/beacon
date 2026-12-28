@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from beacon.advisory_revisions import advisory_revision_order
@@ -25,11 +25,15 @@ RECORD_PATH = re.compile(r"(?:(?:cves/)?[0-9]{4}/[0-9]+xxx/|deltaCves/)(CVE-[0-9
 MAX_MEMBERS = 600_000
 
 
-def iter_records(path: Path):
+def iter_records(path: Path, *, expect_delta: bool | None = None):
     # The official baseline currently has a nested cves.zip. Unpack ONLY that
     # member manually on the host. This reader never extracts archive paths.
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
+        if expect_delta is not None and any(
+            member.filename.startswith("deltaCves/") for member in members
+        ) != expect_delta:
+            raise ValueError("Expected one baseline followed by ordered delta ZIPs")
         if len(members) > MAX_MEMBERS:
             raise ValueError("archive member limit exceeded")
         seen: set[str] = set()
@@ -45,10 +49,33 @@ def iter_records(path: Path):
             yield raw, match[1]
 
 
-def import_one(engine: Engine, record: Record, raw: bytes, vendors: set[str], cutoff: int) -> int:
+class SourcePaused(Exception):
+    """A selected source was paused before this record could be committed."""
+
+
+def import_one(
+    engine: Engine,
+    record: Record,
+    raw: bytes,
+    vendors: set[str],
+    cutoff: int,
+    *,
+    require_enabled: bool = False,
+) -> int:
     scope = products(record)
     saved = 0
     with engine.begin() as conn:
+        if require_enabled:
+            # The row lock serializes each import transaction with a pause.
+            # No additional records can be committed after Pause returns.
+            enabled = set(
+                conn.scalars(
+                    text("SELECT vendor FROM cve_selection WHERE vendor=ANY(:vendors) AND enabled FOR SHARE"),
+                    {"vendors": sorted(vendors)},
+                )
+            )
+            if enabled != vendors:
+                raise SourcePaused
         # The lab must not combine the new evidence with existing PSIRT data.
         conn.execute(select(func.pg_advisory_xact_lock(0x4356454C, func.hashtext(record.cve))))
         previous = (
@@ -123,7 +150,7 @@ def import_one(engine: Engine, record: Record, raw: bytes, vendors: set[str], cu
     return saved
 
 
-def check_db(engine: Engine) -> set[str]:
+def check_db(engine: Engine, *, collect_existing: bool = True) -> set[str]:
     with engine.begin() as conn:
         if (
             conn.scalar(
@@ -134,7 +161,11 @@ def check_db(engine: Engine) -> set[str]:
             is not None
         ):
             raise ValueError("refusing a database containing non-CVE List advisory revisions")
-        return set(conn.scalars(select(AdvisoryRevision.vendor_advisory_id).distinct()))
+        return (
+            set(conn.scalars(select(AdvisoryRevision.vendor_advisory_id).distinct()))
+            if collect_existing
+            else set()
+        )
 
 
 def main() -> int:

@@ -1039,6 +1039,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 raise HTTPException(status_code=404, detail={"code": "TENANT_NOT_FOUND"})
             cve_lab = os.environ.get("BEACON_CVE_LIST_LAB") == "1"
             cve_health = latest_source_run(connection, "CVE_LIST_LAB") if cve_lab else None
+            cve_modules = connection.execute(text("""
+                SELECT count(*) FILTER (WHERE enabled) AS enabled,
+                    count(*) FILTER (WHERE enabled AND NOT ready) AS pending
+                FROM cve_selection
+            """)).one() if cve_lab else None
             cve_complete = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
                 IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
             )) if cve_lab else None
@@ -1105,7 +1110,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             **({"cve_list_lab": True} if cve_lab else {}),
             "source_health_by_vendor": ({
                 "cvelist": {"coverage": "CVE_LIST_LAB", "latest_run": cve_health,
-                            "last_complete_sync": cve_complete}
+                            "last_complete_sync": cve_complete,
+                            "enabled_modules": cve_modules.enabled if cve_modules else 0,
+                            "pending_modules": cve_modules.pending if cve_modules else 0}
             } if cve_lab else {
                 "fortinet": {
                     "coverage": "CURRENT_RSS_ONLY",
@@ -1236,7 +1243,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             with engine.begin() as conn:
                 authorize(conn, principal, tenant)
                 rows = conn.execute(text("""
-                    SELECT s.*, c.state AS catalog_state, c.success_at AS catalog_success_at,
+                    SELECT s.*, CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
+                        c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
                         jsonb_array_length(c.payload->'releases') AS release_count,
                         (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m

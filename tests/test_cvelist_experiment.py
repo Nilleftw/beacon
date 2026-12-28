@@ -262,3 +262,72 @@ def test_v4_base_and_scenario_provenance():
     assert data["cvelist_cvss_v4"][0]["source"] == "/containers/cna/metrics/0/cvssV4_0"
     record.cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "Synthetic scenario"}]
     assert metadata(record, "fortinet")["advisory_cvss_base_score"] is None
+
+
+def test_selector_does_not_open_archive_when_all_modules_are_off(tmp_path):
+    from unittest.mock import MagicMock
+
+    from tools.cvelist_selection import index, sync_pending
+
+    missing_archive = tmp_path / "does-not-exist.zip"
+    engine = MagicMock()
+    connection = engine.begin.return_value.__enter__.return_value
+    connection.scalars.return_value = []
+    assert index(missing_archive, set(), set()) == ({}, 0, 0)
+    assert sync_pending(engine, missing_archive) is False
+    assert connection.scalars.call_count == 1
+    assert not connection.execute.called
+
+
+def test_selector_only_retains_enabled_vendor_and_retractions(tmp_path):
+    from zipfile import ZipFile
+
+    from tools.cvelist_selection import index
+
+    other_id = "CVE-2026-999992"
+    archive = tmp_path / "cves.zip"
+    with ZipFile(archive, "w") as source:
+        source.writestr(f"cves/2026/999xxx/{ID}.json", raw())
+        source.writestr(
+            f"cves/2026/999xxx/{other_id}.json",
+            raw("PAN-OS", "Palo Alto Networks").replace(ID.encode(), other_id.encode()),
+        )
+    directory = tmp_path / "deltas"
+    directory.mkdir()
+    with ZipFile(directory / "01.zip", "w") as source:
+        source.writestr(f"deltaCves/{ID}.json", raw("FortiOS", "Fortinet", state="REJECTED"))
+    selected, count, failures = index(archive, set(), {"fortinet"})
+    assert (count, failures) == (3, 0)
+    assert set(selected) == {ID}
+    assert [r.state for r, _ in selected[ID]] == ["PUBLISHED", "REJECTED"]
+    selected, count, failures = index(archive, set(), {"palo_alto"})
+    assert (count, failures) == (3, 0)
+    assert set(selected) == {other_id}
+    selected, count, failures = index(archive, set(), {"fortinet", "palo_alto"})
+    assert set(selected) == {ID, other_id}
+
+
+def test_paused_source_import_stops_before_writing():
+    from unittest.mock import MagicMock
+
+    from tools.cvelist_lab import SourcePaused, import_one
+
+    engine = MagicMock()
+    connection = engine.begin.return_value.__enter__.return_value
+    connection.scalars.return_value = []
+    with pytest.raises(SourcePaused):
+        import_one(engine, parse(raw()), raw(), {"fortinet"}, 2024, require_enabled=True)
+    assert not connection.execute.called
+
+
+def test_selector_can_cancel_in_progress_index(tmp_path):
+    from zipfile import ZipFile
+
+    from tools.cvelist_lab import SourcePaused
+    from tools.cvelist_selection import index
+
+    archive = tmp_path / "cves.zip"
+    with ZipFile(archive, "w") as archive_file:
+        archive_file.writestr(f"cves/2026/999xxx/{ID}.json", raw())
+    with pytest.raises(SourcePaused):
+        index(archive, set(), {"fortinet"}, keep_going=lambda: False)

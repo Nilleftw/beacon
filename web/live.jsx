@@ -2196,7 +2196,18 @@ function AuditPage(){
 }
 function SystemPage(){
  const [tab,setTab]=useState(0);
- const context=useLoad(signal=>api('/api/context',{signal}),[]);
+ const initialContext=useLoad(signal=>api('/api/context',{signal}),[]);
+ const [moduleContext,setModuleContext]=useState(null),moduleRequest=useRef(null);
+ const refreshModuleContext=useCallback(()=>{
+  moduleRequest.current?.abort();
+  const controller=new AbortController();
+  moduleRequest.current=controller;
+  api('/api/context',{signal:controller.signal}).then(value=>{
+   if(!controller.signal.aborted)setModuleContext(value);
+  }).catch(()=>{});
+ },[]);
+ useEffect(()=>()=>moduleRequest.current?.abort(),[]);
+ const context=moduleContext?{...initialContext,value:moduleContext}:initialContext;
  const failedDeliveries=useLoad(signal=>api('/api/notifications?status=FAILED&limit=1',{signal}),[]);
  const statusTabs=useRef(null);
  const openHistory=index=>{
@@ -2216,7 +2227,7 @@ function SystemPage(){
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
-  {context.value?.cve_list_lab&&<CveVendors vendorName={vendorName}/>}
+  {context.value?.cve_list_lab&&<CveVendors vendorName={vendorName} onStatusChange={refreshModuleContext}/>}
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
    onSyncHistory={()=>openHistory(1)} onDeliveryHistory={()=>openHistory(2)}/>
   {sources&&<SyncOverview sources={sources}/>}
