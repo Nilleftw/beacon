@@ -5,13 +5,13 @@ import {Breadcrumb,BreadcrumbItem,Button,Link,Modal,Stack,Tag} from '@carbon/rea
 import './inventory-catalog.scss';
 import {ExternalLink} from './external-link.jsx';
 import {OpenRecordLink,TableView,tableOrder,useCompactLayout} from './data-table.jsx';
-import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel} from './firmware-releases.mjs';
+import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel,canonicalPublicProduct} from './firmware-releases.mjs';
 import {firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {CiscoLifecycle} from './cisco-lifecycle.jsx';
 
-export const displayVendor=v=>({palo_alto:'Palo Alto Networks',fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
+export const displayVendor=v=>({palo_alto:'Palo Alto Networks',ubiquiti:'Ubiquiti',juniper:'Juniper',fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
 const productLabels=new Map(Object.entries({
- panos:'PAN-OS','11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
+ panos:'PAN-OS',unifios:'UniFi OS',unifiaccesspoints:'UniFi Access Points',unifiswitches:'UniFi Switches',unifigateways:'UniFi Gateways',unifinetworkapplication:'UniFi Network Application',unifiosserver:'UniFi OS Server',junosos:'Junos OS',junososevolved:'Junos OS Evolved','11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
  '11923':'Windows Server 2022','11924':'Windows Server 2022 Core',
  '12436':'Windows Server 2025','12437':'Windows Server 2025 Core',
  fortios:'FortiOS',fortimanager:'FortiManager',fortianalyzer:'FortiAnalyzer',forticlientems:'FortiClient EMS',
@@ -54,7 +54,7 @@ export function installedFirmwareReleaseKey(asset){
 function installedObservation(asset){
  if(asset.retired_at)return null;
  const vendor=displayVendor(asset.vendor),name=releaseProduct(asset.product);
- const product=isFortios(vendor,name)?'FortiOS':name;
+ const product=isFortios(vendor,name)?'FortiOS':canonicalPublicProduct(vendor,name)??name;
  const identity=recordedFirmwareIdentity(vendor,product,asset.version);
  return identity?{...identity,vendor,product}:null;
 }
@@ -82,17 +82,21 @@ function ModelCompatibility({releases}){
  const sets=new Map();
  for(const release of releases){
   const models=[...new Set(release.models??[])].sort(tableOrder.compare);
-  const compatibility=release.compatibility_source??null;
+  const compatibility=release.model_sources?null:release.compatibility_source??null;
   const key=JSON.stringify([models,compatibility]);
   if(!sets.has(key))sets.set(key,{models,compatibility,releases:[]});
   sets.get(key).releases.push(release);
  }
  return <Stack gap={5}>
-  <p>Model lists apply only to the releases shown with each list. PAN-OS lists are based on documented train compatibility, not a verified upgrade path.</p>
+  <p>Model lists reflect vendor-documented release compatibility. PAN-OS lists reflect train compatibility. Neither verifies an upgrade path.</p>
   {[...sets].map(([key,{models,compatibility,releases:versions}])=><Stack key={key} gap={3}>
    <p><strong>{versions.map(releaseLabel).join('; ')}</strong></p>
-   <p>{models.length?models.join(', '):'Model compatibility not verified'}</p>
+   <p>{models.length?models.join(', '):versions.every(v=>v.software_only)?'Not applicable (software only)':'Model compatibility not verified'}</p>
    {compatibility&&<ExternalLink href={compatibility} label="Vendor compatibility data">Vendor compatibility data</ExternalLink>}
+   {versions.some(v=>v.model_sources)&&<Stack gap={2}>{models.map(model=>{
+    const url=versions.find(v=>v.model_sources?.[model])?.model_sources?.[model];
+    return url?<div key={model}><ExternalLink href={url} label={model+' vendor downloads'}>{model} vendor downloads</ExternalLink></div>:null;
+   })}</Stack>}
   </Stack>)}
  </Stack>;
 }
@@ -190,7 +194,7 @@ export function FirmwareCatalog({assets,path=[]}){
   const installed=!r.inventoryOnly&&!trackedRelease(r)?'Not tracked':
    count?<Link href={'#/assets/by-firmware/'+encodeURIComponent(id)}
    aria-label={count+(count===1?' installed device':' installed devices')+' using '+firmwareReleaseLabel(r)}>{count}</Link>:0;
-  const source=r.inventoryOnly?null:<ExternalLink href={r.source} label={'Release notes for '+firmwareReleaseLabel(r)}>Release notes</ExternalLink>;
+  const source=r.inventoryOnly?null:<ExternalLink href={r.source} label={'Vendor evidence for '+firmwareReleaseLabel(r)}>{r.kind==='feature-explorer'?'Feature Explorer':r.kind==='vendor-download-list'?'Vendor release data':'Release notes'}</ExternalLink>;
   const availability=r.inventoryOnly?null:r.kind==='family'?'Model compatibility not verified':
    referenceOnly(r)?'Reference only · 7.6 Firepower 1000':r.kind==='special'?'Special branch':r.kind==='release-notes'?'Release notes; train compatibility only':null;
   const version=releaseLabel(r);

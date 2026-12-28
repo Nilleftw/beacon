@@ -14,7 +14,7 @@ import {DeviceLifecycle} from './directory-actions.jsx';
 import {DeviceFirmwarePicker,FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker,ModelNameDialog} from './device-model-picker.jsx';
 import {deviceCmdbIdLabel,deviceCmdbIdOptionalLabel,deviceCmdbIdHelp,duplicateDeviceCmdbId} from './device-fields.mjs';
-import {firmwareLabel,versionsForProduct} from './firmware-releases.mjs';
+import {catalogProducts,firmwareLabel,versionsForProduct} from './firmware-releases.mjs';
 import {api} from './live-api.mjs';
 import {displayVendor,releaseProduct} from './parity.jsx';
 
@@ -219,8 +219,10 @@ const productKeys={'PAN-OS':'pan-os','Cisco ISE':'ise','Cisco IOS':'ios','Cisco 
 export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
  const [site,setSite]=useState(siteId??''),[hostname,setHostname]=useState(''),[id,setId]=useState(''),[model,setModel]=useState('');
  const [product,setProduct]=useState(''),[version,setVersion]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const products=Object.keys(productKeys);
- const vendor=product==='PAN-OS'?'palo_alto':product.startsWith('Cisco ')?'cisco':'fortinet';
+ const publicProducts=Object.fromEntries(catalogProducts.map(item=>[item.product,item]));
+ const products=[...Object.keys(productKeys),...Object.keys(publicProducts)];
+ const vendor=publicProducts[product]?.key??(product==='PAN-OS'?'palo_alto':product.startsWith('Cisco ')?'cisco':'fortinet');
+ const productKey=publicProducts[product]?product.toLowerCase():productKeys[product];
  const valid=Boolean(site&&hostname.trim()&&product&&version?.trim());
  async function submit(event){
   event.preventDefault();
@@ -228,7 +230,7 @@ export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
   setBusy(true);setError('');
   try{
    const created=await api('/api/assets'+workspaceQuery(customer),{method:'POST',json:{
-    site_id:site,hostname:hostname.trim(),external_id:id.trim()||null,model:model.trim()||null,vendor,product:productKeys[product],version:version.trim(),
+    site_id:site,hostname:hostname.trim(),external_id:id.trim()||null,model:model.trim()||null,vendor,product:productKey,version:version.trim(),
    }});
    onSaved(created.id,site);
   }catch(e){setError(e.code==='DUPLICATE_EXTERNAL_ID'?duplicateDeviceCmdbId:'The device could not be created. Check the hostname, site and permissions.');}
@@ -244,8 +246,8 @@ export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
   <Column sm={4} md={4} lg={6}><Select id="new-device-product" labelText="Software family" value={product} required onChange={e=>{setProduct(e.target.value);setModel('');setVersion('');}}>
    <SelectItem value="" text="Select a product" disabled/>{products.map(name=><SelectItem key={name} value={name} text={name}/>)}
   </Select></Column>
-  <Column sm={4} md={4} lg={6}><DeviceModelPicker key={product} id="new-device-model"
-   workspace={customer.id} vendor={vendor} family={productKeys[product]} value={model} onChange={setModel} disabled={busy}/></Column>
+  {!['UniFi Network Application','UniFi OS Server'].includes(product)&&<Column sm={4} md={4} lg={6}><DeviceModelPicker key={product} id="new-device-model"
+   workspace={customer.id} vendor={vendor} family={productKey} value={model} onChange={setModel} disabled={busy}/></Column>}
   <Column sm={4} md={4} lg={6}><DeviceFirmwarePicker id="new-device-firmware"
    vendor={displayVendor(vendor)} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
   <Column sm={4} md={8} lg={16}><Stack gap={4}>

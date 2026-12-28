@@ -20,7 +20,16 @@ observationScopes.asr1001x={vendor:'Cisco',product:'Cisco IOS XE',platform:'ASR1
 // Only synchronized releases may appear in inventory or selection controls.
 export let firmwareReleases=[];
 let fortiosRows=[],productRows=[],vendorRows=[];
-export let panModels={},panTrains={},panReleases=[];
+export let panModels={},panTrains={},panReleases=[],catalogProducts=[];
+const newVendorNames={ubiquiti:'Ubiquiti',juniper:'Juniper'};
+let networkAliases={},networkModelAliases={};
+export const canonicalPublicProduct=(vendor,product)=>{
+ const label=String(product??'').trim().toLowerCase();
+ const candidate=networkAliases[normal(vendor)]?.[label]??product;
+ return catalogProducts.find(item=>normal(item.vendor)===normal(vendor)&&normal(item.product)===normal(candidate))?.product;
+};
+export const isPublicNetworkProduct=(vendor,product)=>Boolean(canonicalPublicProduct(vendor,product));
+const safeBranch=value=>/^([0-9]+\.[0-9]+)/.exec(value)?.[1]??value;
 const publicProducts=new Map([
  ['fortiswitchos',{name:'FortiSwitchOS',prefix:'FS'}],
  ['fortiswitch',{name:'FortiSwitchOS',prefix:'FS'}],
@@ -51,6 +60,23 @@ export function loadVendorCatalogs(items){
  panTrains=Object.fromEntries(Object.entries(panModels).map(([name,model])=>[name,Object.keys(model.trains??{})]));
  panReleases=(pan?.releases??[]).map(row=>row.version);
  vendorRows=(pan?.releases??[]).map(row=>({...row,vendor:'Palo Alto Networks',product:'PAN-OS',branch:releaseBranch(row.version),scope:'PAN-OS-release-notes'}));
+ const scopes=new Map();
+ networkAliases={};networkModelAliases={};
+ for(const item of items){
+  const vendor=newVendorNames[item.vendor];
+  if(!vendor||!item.payload)continue;
+  networkAliases[normal(vendor)]=item.payload.product_aliases??{};
+  networkModelAliases[normal(vendor)]=item.payload.model_aliases??{};
+  for(const entry of [...(item.payload.models??[]),...(item.payload.releases??[])]){
+   if(typeof entry.product!=='string')continue;
+   scopes.set(vendor+'|'+entry.product,{vendor,product:entry.product,key:item.vendor});
+  }
+  for(const row of item.payload.releases??[]){
+   if(typeof row.version!=='string'||typeof row.product!=='string'||!Array.isArray(row.models))continue;
+   vendorRows.push({...row,vendor,branch:safeBranch(row.version),scope:row.product+'-'+row.kind});
+  }
+ }
+ catalogProducts=[...scopes.values()];
  publish();
 }
 export const isPanOS=(vendor,product)=>['paloalto','paloaltonetworks'].includes(normal(vendor))&&normal(product)==='panos';
@@ -100,6 +126,10 @@ export function recordedFirmwareIdentity(vendor,product,rawVersion){
  const value=String(rawVersion??'').trim();
  const unknown={version:'Unknown',branch:'Unknown'};
  if(isPanOS(vendor,product))return panKey(value)?{version:value,branch:releaseBranch(value)}:unknown;
+ if(['ubiquiti','juniper'].includes(normal(vendor))&&value){
+  const valid=normal(vendor)==='juniper'?/^\d{1,2}\.\d(?:R\d+(?:-S\d+(?:\.\d+)?)?(?:\.\d+)?|[FX]\d+(?:(?:-[SD]|R)\d+(?:\.\d+)?)?)?(?:-EVO)?$/.test(value):/^\d+\.\d+\.\d+$/.test(value);
+  return valid?{version:value,branch:safeBranch(value)}:unknown;
+ }
  if(normal(vendor)==='cisco'&&oneOf(product,['asa','ciscoasa','ftd','ciscoftd'])){
   const release=isAsa(vendor,product)?canonicalAsa(value):value;
   return /^\d+(?:\.\d+){2,3}$/.test(release)?
@@ -135,7 +165,14 @@ export const releaseLabel=row=>withBuild(row.version,row.build);
 
 const order=new Intl.Collator('en',{numeric:true});
 export function releasesForProduct(vendor,product,model){
- if(isPanOS(vendor,product))return vendorRows.filter(row=>row.models.includes(String(model??'').trim().toUpperCase()));
+ if(isPanOS(vendor,product))return vendorRows.filter(row=>row.vendor==='Palo Alto Networks'&&row.models.includes(String(model??'').trim().toUpperCase()));
+ const publicProduct=canonicalPublicProduct(vendor,product);
+ if(publicProduct){
+  const exact=networkModelAliases[normal(vendor)]?.[String(product??'').trim().toLowerCase()];
+  if(exact&&model&&exact.toLowerCase()!==String(model).trim().toLowerCase())return [];
+  return vendorRows.filter(row=>normal(row.vendor)===normal(vendor)&&row.product===publicProduct&&
+   (row.software_only||row.models.some(name=>String(name).toLowerCase()===String(model||exact||'').trim().toLowerCase())));
+ }
 
  if(isFortios(vendor,product)){
   const embedded=oneOf(product,['fortios','fortigate'])?'':gateSku(product);
@@ -162,7 +199,7 @@ export function fortiosVersionsWithoutModel(){
 export const deviceFirmwareVersions=versionsForProduct;
 
 export function catalogRelease(vendor,product,rawVersion,model){
- if(isPanOS(vendor,product))return releasesForProduct(vendor,product,model).find(row=>row.version===String(rawVersion??'').trim())??null;
+ if(isPanOS(vendor,product)||isPublicNetworkProduct(vendor,product))return releasesForProduct(vendor,product,model).find(row=>row.version===String(rawVersion??'').trim())??null;
 
  if(isAsa(vendor,product)){
   const version=canonicalAsa(rawVersion);
@@ -252,7 +289,7 @@ export function firmwareLabel(vendor,product,rawVersion,model){
  // they are part of the version, not additional build text.
  if(/^v?\d+(?:\.\d+)+(?:\(\d+[a-z]?\)[a-z0-9]*|[a-z][a-z0-9]*)?$/i.test(raw))
   return raw.replace(/^v(?=\d)/i,'');
- if(isPanOS(vendor,product))return raw;
+ if(isPanOS(vendor,product)||['ubiquiti','juniper'].includes(normal(vendor)))return raw;
  return 'Unrecognized';
 }
 

@@ -87,7 +87,7 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
     onRemove={()=>setConfirmationFor(row)}/>;
    const devices=row.devices?<Link href={'#/assets/by-model/'+encodeURIComponent(row.id)}
     aria-label={quantity(row.devices)+' using '+row.name}>{row.devices}</Link>:0;
-   const vendor=row.vendor==='palo_alto'?'Palo Alto Networks':row.vendor==='fortinet'?'Fortinet':row.vendor==='cisco'?'Cisco':row.vendor;
+   const vendor=row.vendor==='palo_alto'?'Palo Alto Networks':row.vendor==='fortinet'?'Fortinet':row.vendor==='cisco'?'Cisco':row.vendor==='ubiquiti'?'Ubiquiti':row.vendor==='juniper'?'Juniper':row.vendor;
    const lifecycle=<ModelLifecycleSummary details={row.lifecycle}/>;
    const firmware=<ModelCompatibilitySummary details={row.lifecycle}/>;
    return {...row,lifecycle,firmware,name:compact?<Stack gap={2}><strong>{row.name}</strong>

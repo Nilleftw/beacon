@@ -50,6 +50,7 @@ class Lifecycle(TypedDict, total=False):
     panTrains: list[str]
     panMinimums: dict[str, str | None]
     catalog_state: str
+    documented_release_count: int
 
 
 # Hardware dates are explicitly Last Date of Support, not End of Sale,

@@ -12,10 +12,13 @@ from beacon.fortios_lifecycle import fortios_lifecycle
 from beacon.inventory import AssetConflict, TrustedPrincipal, authorize, global_role
 from beacon.msp_overview import msp_workspaces
 from beacon.software_identity import inventory_product, inventory_vendor
-from beacon.vendor_catalog import public_panos_model_evidence
+from beacon.vendor_catalog import public_network_model_evidence, public_panos_model_evidence
 
 _FAMILIES = {
     "palo_alto": {"pan-os": "PAN-OS"},
+    "ubiquiti": {"unifi os": "UniFi OS", "unifi access points": "UniFi Access Points",
+                 "unifi switches": "UniFi Switches", "unifi gateways": "UniFi Gateways"},
+    "juniper": {"junos os": "Junos OS", "junos os evolved": "Junos OS Evolved"},
     "fortinet": {
         **{key: label for label, (key, platform) in PRODUCTS.items() if platform is None},
         "fortios": "FortiGate", "fortigate": "FortiGate",
@@ -95,6 +98,8 @@ def add_model_labels(
         return
     pan_evidence = (public_panos_model_evidence(connection)
                     if any(k[0] == "palo_alto" for k in grouped) else {})
+    network_evidence = (public_network_model_evidence(connection)
+                        if any(k[0] in {"ubiquiti", "juniper"} for k in grouped) else {})
     alias = DeviceModelName
     query = select(
         alias.vendor, alias.family, alias.key, DeviceModel.name, DeviceModel.lifecycle_lookup_after,
@@ -113,6 +118,7 @@ def add_model_labels(
             version = row.get("version")
             if isinstance(raw_model, str) and (details := (
                 (pan_evidence.get(raw_model.casefold()) if vendor == "palo_alto" else None)
+                or network_evidence.get((vendor, family, raw_model.casefold()))
                 or lifecycle_for_model(vendor, family, raw_model, lookup_after)
                 or fortios_lifecycle(vendor, family, raw_model, lookup_after,
                                      installed=version if isinstance(version, str) else None)

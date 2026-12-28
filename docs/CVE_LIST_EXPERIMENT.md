@@ -56,3 +56,5 @@ Available counts are scoped published CVEs in the retained snapshot. Retained co
 ## PAN-OS replay
 
 The revised matcher on the same baseline and 11 synthetic observations gives 230 affected, 116 not affected, 866 unknown, and 35 explicit fixes across 1,212 pairs. Only PAN-OS changed, from 108 unknown to 46 affected, 2 not affected and 60 unknown. The additional 16 declared fixes are maintenance-specific. See [validation and limitations](PANOS_VALIDATION.md). Scenario-specific scores stay in CNA evidence. Only a single unqualified base score can populate the base field. No second PSIRT feed was added.
+
+The multivendor catalog candidate extends the same isolated worker to UniFi and Junos. See [Public vendor catalog](PUBLIC_VENDOR_CATALOG.md) for precise scope, source provenance and remaining matching limitations. It does not change the retained archive acquisition or production PSIRT flow.

@@ -196,3 +196,31 @@ test('PAN-OS picker requires a known model and documented release',()=>{
  for(const model of [null,'','PA-220Z','unknown'])assert.deepEqual(choices(model),[]);
  loadVendorCatalogs([]);
 });
+
+test('public network release choices have exact vendor, product and model scope',()=>{
+ loadVendorCatalogs([
+  {vendor:'ubiquiti',payload:{product_aliases:{'udm-pro':'unifi os'},model_aliases:{'udm-pro':'UDM-Pro'},models:[{name:'UDM-Pro',product:'UniFi OS'},{name:'U6-Pro',product:'UniFi Access Points'}],releases:[
+   {product:'UniFi OS',version:'6.0.19',kind:'vendor-download-list',models:['UDM-Pro']},
+   {product:'UniFi Access Points',version:'8.8.16',kind:'vendor-download-list',models:['U6-Pro']},
+   {product:'UniFi Network Application',version:'10.6.111',kind:'vendor-download-list',models:[],software_only:true}
+  ]}},
+  {vendor:'juniper',payload:{models:[{name:'SRX300',product:'Junos OS'},{name:'SRX220',product:'Junos OS'}],releases:[
+   {product:'Junos OS',version:'26.2R1',kind:'feature-explorer',models:['SRX300']},
+   {product:'Junos OS',version:'12.3R1',kind:'feature-explorer',models:['SRX220']},
+   {product:'Junos OS Evolved',version:'26.2R1-EVO',kind:'feature-explorer',models:['ACX7020']}
+  ]}}
+ ]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','unifi os','udm-pro'),['6.0.19']);
+ assert.deepEqual(versionsForProduct('Ubiquiti','UDM-Pro',null),['6.0.19']);
+ assert.deepEqual(versionsForProduct('Ubiquiti','UDM-Pro','UDM-SE'),[]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','unifi os','U6-Pro'),[]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','unifi network application',null),['10.6.111']);
+ assert.deepEqual(versionsForProduct('Juniper','junos os','SRX220'),['12.3R1']);
+ assert.deepEqual(versionsForProduct('Juniper','junos os','ACX7020'),[]);
+ assert.deepEqual(versionsForProduct('Juniper','junos os evolved','ACX7020'),['26.2R1-EVO']);
+ assert.equal(firmwareLabel('juniper','junos os','23.4R2-S8.13','SRX300'),'23.4R2-S8.13');
+ assert.equal(catalogRelease('Juniper','junos os','26.2R1','SRX220'),null);
+ assert.equal(catalogRelease('Juniper','junos os','26.2R1','SRX300').version,'26.2R1');
+ assert.equal(recordedFirmwareBranch('Juniper','junos os','23.4R2-S8.13'),'23.4');
+ loadVendorCatalogs([]);
+});

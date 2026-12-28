@@ -103,7 +103,8 @@ def test_new_vendor_matches_exact_identity():
     )
     assert evaluate(record, "ubiquiti", AssetSoftware("Dream Machines", "8.6.9")).state == "UNKNOWN"
     assert (
-        evaluate(record, "ubiquiti", AssetSoftware("UniFi Network Application", "8.7.0")).state == "UNKNOWN"
+        evaluate(record, "ubiquiti", AssetSoftware("UniFi Network Application", "8.7.0")).state
+        == "NOT_AFFECTED"
     )
 
 

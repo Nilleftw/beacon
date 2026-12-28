@@ -18,7 +18,7 @@ export function ModelCompatibilitySummary({details}){
  if(!fact)return details?.state==='not_applicable'?'Not applicable':'Not verified';
  return <span className="model-compatibility-summary">
   <span className="cds--assistive-text">{fact.label}: {fact.value}</span>
-  <span aria-hidden="true">{fact.value} · {fact.shortLabel}</span>
+  <span aria-hidden="true">{details?.documented_release_count?fact.value+' documented releases':fact.value+' · '+fact.shortLabel}</span>
  </span>;
 }
 function EvidenceFacts({items}){
@@ -29,7 +29,7 @@ function EvidenceFacts({items}){
 export function ModelEvidence({model,launcher,onClose}){
  const details=model.lifecycle;
  const {status,date}=modelLifecycleStatus(details);
- const vendor=model.vendor==='palo_alto'?'Palo Alto Networks':model.vendor==='fortinet'?'Fortinet':model.vendor==='cisco'?'Cisco':model.vendor;
+ const vendor=model.vendor==='palo_alto'?'Palo Alto Networks':model.vendor==='fortinet'?'Fortinet':model.vendor==='cisco'?'Cisco':model.vendor==='ubiquiti'?'Ubiquiti':model.vendor==='juniper'?'Juniper':model.vendor;
  const compatibility=modelFirmwareFacts(details);
  const versions=compatibility.filter(item=>item.kind!=='branch-lifecycle');
  const branchDates=compatibility.filter(item=>item.kind==='branch-lifecycle');

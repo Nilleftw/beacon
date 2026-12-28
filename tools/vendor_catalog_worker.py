@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -11,20 +12,27 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from sqlalchemy import Engine, text
 
+from beacon import juniper_catalog, ubiquiti
 from beacon.importer import engine_from_env
 from beacon.vendor_catalog import MAX_BYTES, PAN_URLS, build_panos
 
 INTERVAL = 24 * 3600
 RETRY = 15 * 60
+VENDORS = ("palo_alto", "ubiquiti", "juniper")
 
 
 def fetch(client: httpx.Client, url: str) -> bytes:
     allowed = {urlsplit(value).netloc for value in PAN_URLS}
+    allowed.update({"www.ui.com", "ui.com", urlsplit(juniper_catalog.URL).netloc})
     current = url
     for _ in range(4):
         parsed = urlsplit(current)
         if parsed.scheme != "https" or parsed.netloc not in allowed or parsed.username or parsed.password:
             raise ValueError("Unapproved catalog URL")
+        if parsed.netloc in {"www.ui.com", "ui.com"} and not (
+            parsed.path.startswith("/download/") or parsed.path.startswith("/us/en/download/")
+        ):
+            raise ValueError("Unexpected UniFi catalog path")
         with client.stream("GET", current, headers={"Accept-Encoding": "identity"}) as response:
             if response.is_redirect:
                 current = urljoin(current, response.headers.get("location", ""))
@@ -39,55 +47,92 @@ def fetch(client: httpx.Client, url: str) -> bytes:
     raise ValueError("Catalog redirect limit exceeded")
 
 
-def retrieve() -> dict[str, Any]:
+def retrieve(vendor: str = "palo_alto") -> dict[str, Any]:
     with httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False) as client:
-        return build_panos(*(fetch(client, url) for url in PAN_URLS))
+        if vendor == "palo_alto":
+            return build_panos(*(fetch(client, url) for url in PAN_URLS))
+        if vendor == "juniper":
+            return juniper_catalog.build_catalog(fetch(client, juniper_catalog.URL))
+        if vendor == "ubiquiti":
+
+            def product(url: str) -> bytes | None:
+                try:
+                    return fetch(client, url)
+                except httpx.HTTPStatusError as exc:
+                    # An explicitly listed product may have no public product
+                    # page; record the model but no firmware compatibility.
+                    if exc.response.status_code == 404:
+                        return None
+                    raise
+
+            return ubiquiti.build_catalog(fetch(client, ubiquiti.INDEX), product)
+    raise ValueError("Unsupported catalog vendor")
 
 
-def synchronize(engine: Engine, retrieve_catalog: Callable[[], dict[str, Any]] = retrieve) -> bool:
+def synchronize(
+    engine: Engine, retrieve_catalog: Callable[[], dict[str, Any]] | None = None, *, vendor: str = "palo_alto"
+) -> bool:
+    if vendor not in VENDORS:
+        raise ValueError("Unsupported catalog vendor")
+    params = {"vendor": vendor}
     # Each refresh is atomic, and deliberately leaves previous verified data and
     # manually recorded model identities intact on failure.
     with engine.begin() as conn:
-        if not conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor='palo_alto'")):
+        if not conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params):
             return False
         due = conn.scalar(
             text("""
-            SELECT NOT EXISTS (SELECT FROM vendor_catalog_snapshots WHERE vendor='palo_alto'
+            SELECT NOT EXISTS (SELECT FROM vendor_catalog_snapshots WHERE vendor=:vendor
               AND attempted_at > now() - make_interval(
                   secs=>CASE WHEN state='failed' THEN :retry ELSE :interval END))
             """),
-            {"retry": RETRY, "interval": INTERVAL},
+            {"retry": RETRY, "interval": INTERVAL * (7 if vendor == "ubiquiti" else 1), **params},
         )
         if not due:
             return False
         conn.execute(
             text("""
-            INSERT INTO vendor_catalog_snapshots(vendor,state) VALUES ('palo_alto','syncing')
+            INSERT INTO vendor_catalog_snapshots(vendor,state) VALUES (:vendor,'syncing')
             ON CONFLICT(vendor) DO UPDATE SET state='syncing', attempted_at=now()
-        """)
+        """), params
         )
     try:
-        catalog = retrieve_catalog()
+        catalog = retrieve_catalog() if retrieve_catalog else retrieve(vendor)
         with engine.begin() as conn:
             # Operator may pause while a request is in flight; no new publication.
-            if not conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor='palo_alto' FOR SHARE")):
+            if not conn.scalar(
+                text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR SHARE"), params
+            ):
                 conn.execute(
-                    text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor='palo_alto'")
+                    text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor=:vendor"), params
                 )
                 return False
-            conn.execute(
-                text("SELECT public.seed_public_panos_models(CAST(:models AS jsonb))"),
-                {"models": json.dumps([model["name"] for model in catalog["models"]])},
-            )
+            if vendor == "palo_alto":
+                conn.execute(
+                    text("SELECT public.seed_public_panos_models(CAST(:models AS jsonb))"),
+                    {"models": json.dumps([model["name"] for model in catalog["models"]])},
+                )
+            else:
+                families: dict[str, list[str]] = defaultdict(list)
+                for model in catalog["models"]:
+                    families[model["product"]].append(model["name"])
+                for family, names in families.items():
+                    conn.execute(
+                        text(
+                            "SELECT public.seed_public_network_models(:vendor,:family,CAST(:models AS jsonb))"
+                        ),
+                        {**params, "family": family, "models": json.dumps(names)},
+                    )
             conn.execute(
                 text("""
                 UPDATE vendor_catalog_snapshots SET state='success', success_at=now(),
-                payload=CAST(:data AS jsonb) WHERE vendor='palo_alto'
+                payload=CAST(:data AS jsonb) WHERE vendor=:vendor
             """),
-                {"data": json.dumps(catalog)},
+                {"data": json.dumps(catalog), **params},
             )
         print(
-            "PAN-OS catalog refreshed:",
+            vendor,
+            "catalog refreshed:",
             len(catalog["models"]),
             "models,",
             len(catalog["releases"]),
@@ -98,7 +143,9 @@ def synchronize(engine: Engine, retrieve_catalog: Callable[[], dict[str, Any]] =
     except Exception as exc:
         # Keep last-known-good payload; never expose raw HTTP/DB exception text.
         with engine.begin() as conn:
-            conn.execute(text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor='palo_alto'"))
+            conn.execute(
+                text("UPDATE vendor_catalog_snapshots SET state='failed' WHERE vendor=:vendor"), params
+            )
         print("Catalog refresh failed:", type(exc).__name__, flush=True)
         return False
 
@@ -121,7 +168,8 @@ def main() -> None:
                     )
                 )
             while True:
-                synchronize(engine)
+                for vendor in VENDORS:
+                    synchronize(engine, vendor=vendor)
                 time.sleep(10)
     finally:
         engine.dispose()

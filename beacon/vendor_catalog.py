@@ -316,3 +316,24 @@ def public_panos_model_evidence(conn: Connection) -> dict[str, Lifecycle]:
                     facts["support_source"] = model[key]
         evidence[model["name"].casefold()] = facts
     return evidence
+
+def public_network_model_evidence(conn: Connection) -> dict[tuple[str, str, str], Lifecycle]:
+    """Public exact product/model pairs, independent of private inventory aliases."""
+    if os.environ.get("BEACON_CVE_LIST_LAB") != "1":
+        return {}
+    result: dict[tuple[str, str, str], Lifecycle] = {}
+    rows = conn.execute(text("""
+        SELECT vendor,state,payload FROM vendor_catalog_snapshots
+        WHERE vendor IN ('ubiquiti','juniper') AND payload IS NOT NULL
+    """))
+    for vendor, state, payload in rows:
+        for model in payload.get("models", []):
+            details: Lifecycle = {"state": "unverified", "catalog_state": state}
+            if model.get("compatibility_known"):
+                details["documented_release_count"] = model["release_count"]
+                details["compatibility_source"] = model["compatibility_source"]
+            if model.get("vendor_eol"):
+                details["state"] = "vendor_eol"
+                details["support_source"] = model["support_source"]
+            result[vendor, model["product"], model["name"].casefold()] = details
+    return result

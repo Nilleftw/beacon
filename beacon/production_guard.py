@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, text
 
-EXPECTED_MIGRATION = "0111_public_vendor_catalog"
+EXPECTED_MIGRATION = "0112_multivendor_catalog"
 TENANT_TABLES = (
     "tenants", "principal_grants", "sites", "assets", "findings", "evaluation_history",
     "workflow_events", "notification_outbox", "evaluation_jobs", "audit_events",

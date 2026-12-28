@@ -1,5 +1,5 @@
 import {firstFixed as ciscoFirstFixed} from './cisco-vendor-guidance.mjs';
-import {panCompatibility} from './firmware-releases.mjs';
+import {catalogRelease,panCompatibility} from './firmware-releases.mjs';
 
 export function firstFixed(advisory,f){
  const notConfirmed={reason:'Fix version not confirmed'};
@@ -17,7 +17,8 @@ export function firstFixed(advisory,f){
    e.source!=='CVE List CNA'||e.product!==f.product||e.installed!==f.version||
    (e.model??null)!==(f.model??null)||(e.platform??null)!==(f.platform??null)||
    (e.edition??null)!==(f.edition??null)||!e.version)return notConfirmed;
-  return {version:e.version,source:'CVE List CNA (model compatibility not verified)'};
+  const exact=['ubiquiti','juniper'].includes(f.vendor)&&catalogRelease(f.vendor,f.product,e.version,f.model);
+  return {version:e.version,source:exact?'CVE List CNA (documented release; upgrade path not verified)':'CVE List CNA (model compatibility not verified)'};
  }
  if(f.match_state==='NOT_AFFECTED'){
   // The matcher itself verified this firmware floor against the exact assessment.

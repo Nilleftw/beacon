@@ -5,6 +5,7 @@ from sqlalchemy import ColumnElement, SQLColumnExpression, String, case, func
 from beacon.cisco_discovery import IOS_XE_FAMILY, MERAKI_MR_FAMILY, MERAKI_MX_FAMILY
 from beacon.cisco_firewall import FIREWALL_PRODUCTS
 from beacon.fortinet import INSTALLED_PRODUCT_ALIASES, PRODUCTS
+from beacon.ubiquiti import PRODUCT_ALIASES
 
 _UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _LOWER = "abcdefghijklmnopqrstuvwxyz"
@@ -36,7 +37,7 @@ _CISCO_LABELS = {
     "meraki mr": "meraki_mr",
     "meraki ms": "meraki_ms",
 }
-_LABELS = {"fortinet": _FORTINET_LABELS, "cisco": _CISCO_LABELS}
+_LABELS = {"fortinet": _FORTINET_LABELS, "cisco": _CISCO_LABELS, "ubiquiti": PRODUCT_ALIASES}
 
 
 def inventory_vendor(raw: str) -> str:

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from beacon import panos
+from beacon import junos_version, panos, ubiquiti
 from beacon.fortinet import PRODUCTS, no_duplicate_keys
 from beacon.matching import Applicability, AssetSoftware
 from beacon.software_identity import inventory_product
@@ -51,7 +51,7 @@ NUMERIC = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
 EXACT_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.()_+/-]{0,95}")
 QUALIFIERS = ("platforms", "modules", "programFiles", "programRoutines")
 STATUSES = {"affected", "unaffected", "unknown"}
-CVE_MATCHER_REVISION = "cvelist-experiment-v3"
+CVE_MATCHER_REVISION = "cvelist-experiment-v4"
 
 
 def is_cvelist(url: object) -> bool:
@@ -130,7 +130,8 @@ def _identity(item: dict[str, Any]) -> tuple[str, str, str | None] | None:
         product, platform = FORTINET_PRODUCTS.get(label, (inventory_product(vendor, label), None))
     else:
         product, platform = (
-            (CISCO_PRODUCTS.get(label, inventory_product(vendor, label)) if vendor == "cisco" else label),
+            (CISCO_PRODUCTS.get(label, inventory_product(vendor, label)) if vendor == "cisco"
+             else inventory_product(vendor, label)),
             None,
         )
     return vendor, product, platform
@@ -261,12 +262,24 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
     if record.state != "PUBLISHED":
         return verdict("UNKNOWN", "CVE record rejected; historical evaluation withdrawn")
     product = inventory_product(vendor, software.product)
-    compare = panos.match if (vendor, product) == ("palo_alto", "pan-os") else _range
+    junos = vendor == "juniper" and product in {"junos os", "junos os evolved"}
+    compare = (junos_version.match if junos else panos.match
+               if (vendor, product) == ("palo_alto", "pan-os") else _range)
+    if junos and (junos_version.hardware_qualified(record.cna)
+                  or (product == "junos os" and software.version.endswith("-EVO"))):
+        return verdict("UNKNOWN", "Junos platform or software qualifier requires review")
     statuses: list[tuple[str, str, str | None]] = []
     unresolved = False
     for index, row, identity, platform in scoped_rows(record, vendor):
         if identity != product:
             continue
+        if vendor == "ubiquiti":
+            applies = ubiquiti.cna_scope(str(row["product"]), software.product, software.model)
+            if applies is False:
+                continue
+            if applies is None:
+                unresolved = True
+                continue
         pointer = f"/containers/cna/affected/{index}"
         if (
             platform
@@ -285,11 +298,28 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
             if not isinstance(rule, dict):
                 unresolved = True
                 continue
+            status_pointer = f"{pointer}/versions/{n}"
             result = compare(rule, software.version)
+            if vendor == "ubiquiti" and len(versions) == 1 and row.get("defaultStatus") == "unaffected":
+                # CNA explicit simple semver interval and default. Do not infer
+                # a fix from a malformed, qualified or multi-range record.
+                upper = numeric(rule.get("lessThan"))
+                actual = numeric(software.version)
+                if (rule.get("versionType") == "semver" and rule.get("version") == "0"
+                        and rule.get("status") == "affected" and upper is not None
+                        and upper > (0, 0, 0) and actual is not None
+                        and not rule.get("changes") and "lessThanOrEqual" not in rule):
+                    if actual < upper:
+                        result = ("affected", rule["lessThan"])
+                    else:
+                        result = ("unaffected", None)
+                        status_pointer = pointer + "/defaultStatus"
             if result is None:
                 continue
             matched = True
             state, fixed = result
+            if junos and junos_version.future_fix(record.cna):
+                fixed = None
             if state == "unknown":
                 unresolved = True
                 continue
@@ -302,7 +332,10 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
                 fixed = None
             else:
                 fixed = fixed or source_fixed
-            statuses.append((state, f"{pointer}/versions/{n}", fixed))
+            statuses.append((state, status_pointer, fixed))
+        if not matched and junos and junos_version.explicit_default(row, software.version):
+            statuses.append(("unaffected", pointer + "/defaultStatus", None))
+            matched = True
         if not matched and vendor == "fortinet" and row.get("defaultStatus") == "unaffected":
             # Accept a published branch-specific patch floor only when the
             # actual numeric version is at or above that exact floor.
@@ -338,6 +371,9 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
     if fixed:
         for _, row, identity, platform in scoped_rows(record, vendor):
             if identity != product:
+                continue
+            if (vendor == "ubiquiti" and
+                    ubiquiti.cna_scope(str(row["product"]), software.product, software.model) is False):
                 continue
             for rule in row.get("versions", []):
                 if not isinstance(rule, dict):

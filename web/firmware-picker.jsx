@@ -1,4 +1,4 @@
-import {isPanOS} from './firmware-releases.mjs';
+import {isPanOS,isPublicNetworkProduct} from './firmware-releases.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {ComboBox} from '@carbon/react';
 import {isFortios,deviceFirmwareVersions,fortiosVersionsWithoutModel,firmwareLabel,recordedFirmwareOptions} from './firmware-releases.mjs';
@@ -65,7 +65,7 @@ export function DeviceFirmwarePicker({id,vendor,product,model,recorded,value,onC
   return label==='Unrecognized'?version:label;
  };
  const entryHelp=onUnlistedEnter?'No match? Press Enter to save the typed version.':'Type an unlisted version and press Enter.';
- const helperText=isPanOS(vendor,product)?(scoped.length?'Documented releases in compatible trains. Upgrade path unverified. ':'Model compatibility unknown. ')+entryHelp:!product?undefined:(unverified?'Model compatibility is unverified. ':'')+entryHelp;
+ const helperText=isPanOS(vendor,product)?(scoped.length?'Documented releases in compatible trains. Upgrade path unverified. ':'Model compatibility unknown. ')+entryHelp:isPublicNetworkProduct(vendor,product)?(scoped.length?'Documented vendor releases. Upgrade path unverified. ':'No documented releases for this selection. ')+entryHelp:!product?undefined:(unverified?'Model compatibility is unverified. ':'')+entryHelp;
  return <FirmwarePicker id={id} items={recordedFirmwareOptions(value||recorded,releases,formatVersion)} value={value||null}
   onChange={onChange} disabled={disabled} formatVersion={formatVersion}
   allowCustom onUnlistedEnter={onUnlistedEnter} placeholder="Search or enter a version" helperText={helperText}/>;

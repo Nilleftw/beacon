@@ -192,6 +192,7 @@ SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready) ON cve_selection",
     "SELECT, INSERT, UPDATE ON vendor_catalog_snapshots",
     "EXECUTE ON FUNCTION public.seed_public_panos_models(jsonb)",
+    "EXECUTE ON FUNCTION public.seed_public_network_models(text,text,jsonb)",
     "SELECT, INSERT ON advisory_live_publications",
     "USAGE ON SCHEMA public",
     "SELECT, INSERT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"

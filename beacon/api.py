@@ -1243,6 +1243,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                          WHERE m->>'compatibility_known'='true') AS compatibility_count,
                         (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
                          WHERE m ? 'end_of_support') AS lifecycle_count,
+                        (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
+                         WHERE m->>'vendor_eol'='true') AS vendor_eol_count,
                         jsonb_array_length(c.payload->'unresolved_model_groups') AS unresolved_groups,
                         (SELECT count(DISTINCT r.vendor_advisory_id)
                         FROM advisory_revisions r WHERE r.vendor=s.vendor

@@ -6,6 +6,7 @@ export function modelLifecycleStatus(details){
  const date=details?.end_of_support;
  if(details?.state==='not_applicable')return {status:'Not applicable',date:null,tone:'gray'};
  if(details?.state==='pending')return {status:'Lifecycle check pending',date:null,tone:null};
+ if(details?.state==='vendor_eol')return {status:'Vendor marks EOL',date:null,tone:'warm-gray'};
  if(!date)return {status:details?.state==='sku_needed'?'Exact SKU needed':'Not verified',date:null,tone:null};
  const days=(Date.parse(date+'T00:00:00Z')-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000;
  const [status,tone]=details.state==='end_of_support'?[details.extended_support?'Standard support ended':'Support ended','red']:
@@ -34,13 +35,14 @@ export function CiscoLifecycle({details,showFirmware=true}){
 }
 
 export function hasModelFirmwareCompatibility(details){
- return Boolean(details&&(details.panTrains?.length||details.last_train||details.vendor_final_release||details.verified_release||
+ return Boolean(details&&(details.panTrains?.length||details.documented_release_count||details.last_train||details.vendor_final_release||details.verified_release||
   (details.firmware_branch&&details.firmware_end_of_support)));
 }
 
 export function modelFirmwareFacts(details,stacked=false){
  if(details?.panTrains?.length)return [{label:"Compatible PAN-OS trains",shortLabel:"Compatible trains",value:details.panTrains.map(train=>details.panMinimums?.[train]?train+" ("+details.panMinimums[train]+" or later)":train).join(", "),source:"https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls",linkLabel:"PAN-OS compatibility matrix"}];
  const items=[];
+ if(details?.documented_release_count)items.push({label:'Documented model releases',shortLabel:'Documented releases',value:String(details.documented_release_count),source:details.compatibility_source,linkLabel:'Vendor model releases: '});
  if(details?.last_train)items.push({
   label:details.last_release?'Last compatible release':'Last compatible branch',
   shortLabel:details.last_release?'Last compatible release':'Last compatible branch',
