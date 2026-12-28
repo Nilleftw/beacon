@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {firmwareReleases as examples} from './lab-firmware.mjs';
 import assert from 'node:assert/strict';
-import {firmwareReleases,installedFirmware,versionsForProduct,catalogRelease,deviceFirmwareVersions,firmwareLabel,advisoryFirmwareLabel,loadFortios,recordedFirmwareBranch,recordedFirmwareIdentity,recordedFirmwareOptions} from './firmware-releases.mjs';
+import {firmwareReleases,installedFirmware,versionsForProduct,catalogRelease,deviceFirmwareVersions,firmwareLabel,advisoryFirmwareLabel,loadFortios,recordedFirmwareBranch,recordedFirmwareIdentity,recordedFirmwareOptions,loadVendorCatalogs,panCompatibility} from './firmware-releases.mjs';
 
 test('model, product, build and raw observations remain distinct across refreshes',()=>{
  assert.deepEqual(firmwareReleases,[]);
@@ -181,6 +181,18 @@ test('advisory labels omit only catalog-verified ordinary Fortinet builds',()=>{
 test('PAN-OS preserves recorded hotfix',()=>assert.equal(firmwareLabel('palo_alto','pan-os','10.2.7-h40',null),'10.2.7-h40'));
 test('PAN-OS picker requires a known model and documented release',()=>{
  const choices=model=>versionsForProduct('Palo Alto Networks','PAN-OS',model);
+ assert.deepEqual(choices('PA-220'),[]);
+ loadVendorCatalogs([{vendor:'palo_alto',payload:{models:[
+  {name:'PA-220',trains:{'10.1':null,'10.2':null}},
+  {name:'PA-501',trains:{'12.1':'12.1.4-h2'}}
+ ],releases:[{version:'10.2.7',models:['PA-220']},{version:'10.2.7-h42',models:['PA-220']},
+ {version:'12.1.4-h1',models:[]},{version:'12.1.4-h2',models:['PA-501']}]}}]);
  assert.deepEqual(choices('PA-220'),['10.2.7-h42','10.2.7']);
+ assert.deepEqual(choices('PA-501'),['12.1.4-h2']);
+ assert.equal(panCompatibility('PA-220','11.1.4'),false);
+ assert.equal(panCompatibility('PA-501','12.1.4-h1'),false);
+ assert.equal(panCompatibility('PA-501','12.1.4-h2'),true);
+ assert.equal(catalogRelease('Palo Alto Networks','PAN-OS','10.2.7-h42','PA-220')?.version,'10.2.7-h42');
  for(const model of [null,'','PA-220Z','unknown'])assert.deepEqual(choices(model),[]);
+ loadVendorCatalogs([]);
 });

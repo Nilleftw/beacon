@@ -1,12 +1,12 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Accordion,AccordionItem,Button,InlineNotification,Search,Stack,Tag} from '@carbon/react';
 import {api} from './live-api.mjs';
 
 function coverage(vendor){
  switch(vendor){
- case 'palo_alto':return 'PAN-OS maintenance and hotfix rules · 5 models · 2 documented releases';
- case 'fortinet':case 'cisco':return 'Selected version rules · Separate model and firmware catalogs';
- default:return 'Generic version evidence only · No dedicated matcher or firmware catalog';
+ case 'palo_alto':return 'PAN-OS maintenance and hotfix rules; automatic model and release catalog';
+ case 'fortinet':case 'cisco':return 'Selected version rules; Separate model and firmware catalogs';
+ default:return 'Generic version evidence only; No dedicated matcher or firmware catalog';
  }
 }
 
@@ -14,6 +14,7 @@ export function CveVendors({vendorName}){
  const [query,setQuery]=useState(''),[data,setData]=useState(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const path='/api/sources/cvelist';
+ const lastCatalogSuccess=useRef(null);
  useEffect(()=>{
   if(busy)return;
   const controller=new AbortController();
@@ -23,7 +24,9 @@ export function CveVendors({vendorName}){
     const next=await api(path,{signal:controller.signal});
     if(controller.signal.aborted)return;
     setData(next);
-    if(next.items.some(row=>row.available==null||row.enabled&&!row.ready))timer=setTimeout(load,4000);
+    const checked=next.items.find(row=>row.vendor==='palo_alto')?.catalog_success_at;
+    if(checked&&checked!==lastCatalogSuccess.current){lastCatalogSuccess.current=checked;window.dispatchEvent(new Event('vendor-catalog-changed'));}
+    if(next.items.some(row=>row.available==null||row.enabled&&(!row.ready||row.vendor==='palo_alto'&&(!row.catalog_state||row.catalog_state==='syncing'))))timer=setTimeout(load,4000);
    }catch{if(!controller.signal.aborted)setError('Could not load CVE List vendors.');}
   }
   load();
@@ -48,8 +51,9 @@ export function CveVendors({vendorName}){
     const name=vendorName(row.vendor),action=row.enabled?'Pause':'Enable';
     return <Stack key={row.vendor} gap={2}>
      <div><strong>{name}</strong> <Tag size="sm" type={row.enabled?'blue':'gray'}>{!row.enabled?'Off':row.ready?'Enabled':'Backfill pending'}</Tag></div>
-     <p>{row.available==null?'Index pending':row.available+' available'} · {row.retained} retained</p>
+     <p>{row.available==null?'Index pending':row.available+' available'}; {row.retained} retained</p>
      <p>{coverage(row.vendor)}</p>
+     {row.vendor==='palo_alto'&&<p>{row.catalog_state==='syncing'?'Catalog synchronizing':row.catalog_state==='failed'?'Catalog refresh failed; retained data if available':row.catalog_state==='success'?'Catalog synchronized':row.enabled?'Catalog pending':'Catalog not enabled'}{row.model_count!=null&&'; '+row.model_count+' models, '+row.release_count+' documented releases'}{Boolean(row.model_count)&&'; '+row.compatibility_count+' with train compatibility, '+row.lifecycle_count+' with lifecycle dates, '+row.unresolved_groups+' unresolved model groups'}</p>}
      {data.can_manage&&<div><Button size="sm" kind="tertiary" disabled={busy} aria-label={action+' '+name} onClick={()=>toggle(row)}>{action}</Button></div>}
     </Stack>;
    })}

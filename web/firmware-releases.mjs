@@ -19,7 +19,8 @@ observationScopes.asr1001x={vendor:'Cisco',product:'Cisco IOS XE',platform:'ASR1
  family:p=>oneOf(p,['iosxe','ciscoiosxe']),model:m=>normal(m)==='asr1001x'};
 // Only synchronized releases may appear in inventory or selection controls.
 export let firmwareReleases=[];
-let fortiosRows=[],productRows=[];
+let fortiosRows=[],productRows=[],vendorRows=[];
+export let panModels={},panTrains={},panReleases=[];
 const publicProducts=new Map([
  ['fortiswitchos',{name:'FortiSwitchOS',prefix:'FS'}],
  ['fortiswitch',{name:'FortiSwitchOS',prefix:'FS'}],
@@ -33,7 +34,7 @@ const publicProducts=new Map([
  ['ciscoftd',{name:'Cisco FTD',vendor:'Cisco'}],
  ['ciscoise',{name:'Cisco ISE',vendor:'Cisco'}],
 ]);
-const publish=()=>{firmwareReleases=[...fortiosRows,...productRows];};
+const publish=()=>{firmwareReleases=[...fortiosRows,...productRows,...vendorRows];};
 export function loadProductReleases(items){
  if(!Array.isArray(items))return;
  productRows=items.filter(({product})=>publicProducts.has(normal(product)))
@@ -42,6 +43,27 @@ export function loadProductReleases(items){
    scope:kind+'-'+build,published_at,compatibility_source,
   }));
  publish();
+}
+export function loadVendorCatalogs(items){
+ if(!Array.isArray(items))return;
+ const pan=items.find(item=>item.vendor==='palo_alto')?.payload;
+ panModels=Object.fromEntries((pan?.models??[]).map(model=>[model.name,model]));
+ panTrains=Object.fromEntries(Object.entries(panModels).map(([name,model])=>[name,Object.keys(model.trains??{})]));
+ panReleases=(pan?.releases??[]).map(row=>row.version);
+ vendorRows=(pan?.releases??[]).map(row=>({...row,vendor:'Palo Alto Networks',product:'PAN-OS',branch:releaseBranch(row.version),scope:'PAN-OS-release-notes'}));
+ publish();
+}
+export const isPanOS=(vendor,product)=>['paloalto','paloaltonetworks'].includes(normal(vendor))&&normal(product)==='panos';
+const panKey=value=>/^([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{1,3})(?:-h([0-9]{1,4}))?$/.exec(String(value??''));
+export function panCompatibility(model,version){
+ const row=panModels[String(model??'').trim().toUpperCase()],key=panKey(version);
+ if(!row||!key||row.compatibility_known===false)return null;
+ const train=key[1]+'.'+key[2],trains=row.trains??{};
+ if(!Object.hasOwn(trains,train))return false;
+ const minimum=trains[train],floor=panKey(minimum);
+ if(!minimum)return true;
+ if(!floor)return null;
+ return Number(key[3])>Number(floor[3])||(Number(key[3])===Number(floor[3])&&Number(key[4]??0)>=Number(floor[4]??0));
 }
 export function loadFortios(items){
  if(!Array.isArray(items))return;
@@ -77,6 +99,7 @@ const canonicalAsa=value=>{
 export function recordedFirmwareIdentity(vendor,product,rawVersion){
  const value=String(rawVersion??'').trim();
  const unknown={version:'Unknown',branch:'Unknown'};
+ if(isPanOS(vendor,product))return panKey(value)?{version:value,branch:releaseBranch(value)}:unknown;
  if(normal(vendor)==='cisco'&&oneOf(product,['asa','ciscoasa','ftd','ciscoftd'])){
   const release=isAsa(vendor,product)?canonicalAsa(value):value;
   return /^\d+(?:\.\d+){2,3}$/.test(release)?
@@ -112,6 +135,8 @@ export const releaseLabel=row=>withBuild(row.version,row.build);
 
 const order=new Intl.Collator('en',{numeric:true});
 export function releasesForProduct(vendor,product,model){
+ if(isPanOS(vendor,product))return vendorRows.filter(row=>row.models.includes(String(model??'').trim().toUpperCase()));
+
  if(isFortios(vendor,product)){
   const embedded=oneOf(product,['fortios','fortigate'])?'':gateSku(product);
   const sku=gateSku(model)||embedded;
@@ -127,10 +152,6 @@ export function releasesForProduct(vendor,product,model){
  return productRows.filter(r=>r.product===family.name&&r.models.includes(normalized));
 }
 export function versionsForProduct(vendor,product,model){
- if(isPanOS(vendor,product)){
-  const key=String(model??'').trim().toUpperCase();
-  return panReleases.filter(v=>panTrains[key]?.includes(v.split('.').slice(0,2).join('.')));
- }
  return releasesForProduct(vendor,product,model).map(observation).sort((a,b)=>order.compare(b,a));
 }
 // Observation choices when no model is recorded; these do not establish compatibility.
@@ -141,6 +162,8 @@ export function fortiosVersionsWithoutModel(){
 export const deviceFirmwareVersions=versionsForProduct;
 
 export function catalogRelease(vendor,product,rawVersion,model){
+ if(isPanOS(vendor,product))return releasesForProduct(vendor,product,model).find(row=>row.version===String(rawVersion??'').trim())??null;
+
  if(isAsa(vendor,product)){
   const version=canonicalAsa(rawVersion);
   return releasesForProduct(vendor,product,model).find(r=>r.version===version)??null;
@@ -256,10 +279,3 @@ export function recordedFirmwareOptions(current,releases,label){
  // that would save the same displayed version while discarding its build.
  return [...new Set([current,...releases.filter(release=>label(release)!==label(current))])].filter(Boolean);
 }
-
-export const panTrains={
- 'PA-220':['10.1','10.2'],'PA-220R':['10.1','10.2'],
- ...Object.fromEntries(['PA-440','PA-450','PA-460'].map(model=>[model,['10.1','10.2','11.0','11.1','11.2','12.1','12.2']]))
-};
-export const panReleases=['10.2.7-h42','10.2.7'];
-export const isPanOS=(vendor,product)=>['paloalto','paloaltonetworks'].includes(normal(vendor))&&normal(product)==='panos';

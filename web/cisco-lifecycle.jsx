@@ -34,12 +34,12 @@ export function CiscoLifecycle({details,showFirmware=true}){
 }
 
 export function hasModelFirmwareCompatibility(details){
- return Boolean(details&&(details.last_train||details.vendor_final_release||details.verified_release||
+ return Boolean(details&&(details.panTrains?.length||details.last_train||details.vendor_final_release||details.verified_release||
   (details.firmware_branch&&details.firmware_end_of_support)));
 }
 
 export function modelFirmwareFacts(details,stacked=false){
- if(details?.panTrains)return [{label:"Compatible PAN-OS trains",shortLabel:"Compatible trains",value:details.panTrains.join(", "),source:"https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls",linkLabel:"PAN-OS compatibility matrix"}];
+ if(details?.panTrains?.length)return [{label:"Compatible PAN-OS trains",shortLabel:"Compatible trains",value:details.panTrains.map(train=>details.panMinimums?.[train]?train+" ("+details.panMinimums[train]+" or later)":train).join(", "),source:"https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls",linkLabel:"PAN-OS compatibility matrix"}];
  const items=[];
  if(details?.last_train)items.push({
   label:details.last_release?'Last compatible release':'Last compatible branch',

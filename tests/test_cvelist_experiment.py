@@ -244,3 +244,20 @@ def test_selector_indexes_retained_deltas(tmp_path):
     assert [r.state for r, _ in history[ID]] == ["PUBLISHED", "REJECTED"]
     with pytest.raises(ValueError):
         index(directory / "01.zip", set())
+
+
+def test_v4_base_and_scenario_provenance():
+    record = parse(raw())
+    metric = dict(
+        version="4.0",
+        baseScore=8.6,
+        baseSeverity="HIGH",
+        vectorString="CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:L/SI:L/SA:L",
+    )
+    record.cna["metrics"] = [dict(cvssV4_0=metric)]
+    data = metadata(record, "fortinet")
+    assert data["advisory_cvss_base_score"] == 8.6
+    assert data["cvelist_cvss_v4"][0]["kind"] == "CVSS-B"
+    assert data["cvelist_cvss_v4"][0]["source"] == "/containers/cna/metrics/0/cvssV4_0"
+    record.cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "Synthetic scenario"}]
+    assert metadata(record, "fortinet")["advisory_cvss_base_score"] is None

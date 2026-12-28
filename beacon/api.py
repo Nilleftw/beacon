@@ -1214,6 +1214,19 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def microsoft_available() -> bool:
         return os.environ.get("BEACON_MSRC_SYNC_AVAILABLE", "1") == "1"
 
+    @app.get("/api/vendor-catalogs")
+    def vendor_catalogs(request: Request) -> dict[str, object]:
+        principal, tenant = request_scope(request)
+        if os.environ.get("BEACON_CVE_LIST_LAB") != "1":
+            return {"items": []}
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            rows = conn.execute(text("""
+                SELECT vendor,state,success_at,payload
+                FROM vendor_catalog_snapshots WHERE payload IS NOT NULL
+            """)).mappings().all()
+        return {"items": [dict(row) for row in rows]}
+
     if os.environ.get("BEACON_CVE_LIST_LAB") == "1":
         @app.get("/api/sources/cvelist")
         def cve_selection(request: Request) -> dict[str, object]:
@@ -1223,10 +1236,18 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             with engine.begin() as conn:
                 authorize(conn, principal, tenant)
                 rows = conn.execute(text("""
-                    SELECT s.*, (SELECT count(DISTINCT r.vendor_advisory_id)
+                    SELECT s.*, c.state AS catalog_state, c.success_at AS catalog_success_at,
+                        jsonb_array_length(c.payload->'models') AS model_count,
+                        jsonb_array_length(c.payload->'releases') AS release_count,
+                        (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
+                         WHERE m->>'compatibility_known'='true') AS compatibility_count,
+                        (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
+                         WHERE m ? 'end_of_support') AS lifecycle_count,
+                        jsonb_array_length(c.payload->'unresolved_model_groups') AS unresolved_groups,
+                        (SELECT count(DISTINCT r.vendor_advisory_id)
                         FROM advisory_revisions r WHERE r.vendor=s.vendor
                         AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
-                    FROM cve_selection s ORDER BY vendor
+                    FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor) ORDER BY s.vendor
                 """)).mappings().all()
             return {"items": [dict(row) for row in rows], "can_manage": can_manage_source_sync(principal)}
 

@@ -1,19 +1,20 @@
 """PAN-OS CNA custom ranges. Hotfix transitions apply within one maintenance line."""
 
 import re
+from typing import Any
 
 
-def version(value):
+def version(value: object) -> tuple[int, int, int, int] | None:
     if isinstance(value, str) and (
         m := re.fullmatch(
             r"(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,3})(?:-h([1-9][0-9]{0,3}))?", value
         )
     ):
-        return tuple(map(int, m.groups("0")))
+        return (int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0))
     return None
 
 
-def match(rule, installed):
+def match(rule: dict[str, Any], installed: str) -> tuple[str, str | None] | None:
     actual, start = version(installed), version(rule.get("version"))
     unknown = ("unknown", None)
     if not actual or not start:
@@ -44,7 +45,7 @@ def match(rule, installed):
         or not isinstance(changes, list)
     ):
         return unknown
-    floors = {}
+    floors: dict[tuple[int, ...], tuple[tuple[int, int, int, int], str]] = {}
     for change in changes:
         if not isinstance(change, dict) or change.get("status") != "unaffected":
             return unknown
@@ -65,7 +66,7 @@ def match(rule, installed):
     return "affected", floor[1] if floor else None
 
 
-def scores(cna):
+def scores(cna: dict[str, Any]) -> list[dict[str, Any]]:
     result = []
     for i, metric in enumerate(cna.get("metrics", [])):
         data = metric.get("cvssV4_0") if isinstance(metric, dict) else None
@@ -88,7 +89,7 @@ def scores(cna):
         )
         kind = "CVSS-B" + ("T" if threat != "X" else "") + ("E" if env else "")
         score = data.get("baseScore")
-        if type(score) not in (int, float) or not 0 <= score <= 10:
+        if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 10:
             continue
         grade = data.get("baseSeverity")
         if grade not in ("NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"):

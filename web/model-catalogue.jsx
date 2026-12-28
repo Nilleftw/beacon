@@ -1,4 +1,3 @@
-import {panTrains} from './firmware-releases.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {InlineNotification,Link,Modal,OverflowMenuItem,Select,SelectItem,Stack,TextInput} from '@carbon/react';
 import './inventory-catalog.scss';
@@ -38,6 +37,11 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
   return ()=>controller.abort();
  },[revision]);
  useEffect(()=>{onCount(items?.length);},[items,onCount]);
+ useEffect(()=>{
+  const refresh=()=>load(n=>n+1);
+  window.addEventListener('vendor-catalog-changed',refresh);
+  return ()=>window.removeEventListener('vendor-catalog-changed',refresh);
+ },[]);
  function setConfirmationFor(row){
   setError(null);setReplacement('');confirm('');setDialog(row);
  }
@@ -78,8 +82,6 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
   }finally{setPending(false);}
  }
  const display=(items??[]).map(row=>{
-   const trains=row.vendor==="palo_alto"&&row.family==="PAN-OS"&&panTrains[row.name.toUpperCase()];
-   if(trains)row={...row,lifecycle:{panTrains:trains,...(row.name.toUpperCase()==="PA-220"?{end_of_support:"2028-01-31",state:new Date().toISOString().slice(0,10)>"2028-01-31"?"end_of_support":"supported",support_source:"https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates"}:{})}};
    const action=<ModelActions row={row} compact={compact} canManage={canManage} launcher={launcher} onEvidence={()=>setEvidence(row)}
     onEdit={()=>{setFeedback('');setRenaming(row);}}
     onRemove={()=>setConfirmationFor(row)}/>;

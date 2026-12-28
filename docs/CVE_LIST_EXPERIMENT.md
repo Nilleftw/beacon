@@ -34,13 +34,15 @@ export COMPOSE_FILE="$PWD/compose.yaml:$PWD/compose.offline.yaml:$PWD/compose.cv
 export COMPOSE_PROFILES=
 ./deploy/start.sh --configure-only --port 19459
 docker build --build-arg BEACON_BUILD_REVISION="$(git rev-parse HEAD)" -t "$BEACON_IMAGE" .
-docker compose --env-file .env.cvelist-lab up -d --no-build db setup web evaluator cvelist
+docker compose --env-file .env.cvelist-lab up -d --no-build db setup web evaluator cvelist vendor-catalog
 docker compose --env-file .env.cvelist-lab logs -f cvelist
 ```
 
 Open https://127.0.0.1:19459 on the server. Under Settings → System status → CVE List vendors, search by vendor and enable each desired source. Fresh databases start with every vendor off. Existing imported CVE List vendors are retained on migration. Only an Operator may change the selections. The worker indexes the retained baseline at startup and polls database selections every three seconds. Pausing keeps history and permits an in-progress import to finish. Re-enabling replays retained revisions in update order, skipping previously stored or older evidence.
 
 To include deltas, put the applicable official delta ZIP files for this baseline in a dedicated directory in chronological filename order. Export BEACON_CVE_LIST_DELTAS as its absolute path and append `:$PWD/compose.cvelist-deltas.yaml` to COMPOSE_FILE. Recreate the cvelist service after changing the archive set. Only these read-only mounts supply history. The operator must verify provenance and continuity. Missing days require a fresh baseline. There is no live downloader. Use the selector worker for database imports. The standalone command above is for offline measurement.
+
+For Palo Alto, enabling the vendor also starts independent automatic public model, release and lifecycle synchronization; see [Public vendor catalog](PUBLIC_VENDOR_CATALOG.md). The optional catalog worker requires public HTTPS egress. Other vendor catalog adapters remain unimplemented; their CVEs are not a model catalog.
 
 Available counts are scoped published CVEs in the retained snapshot. Retained counts include historical records. The default Advisories view is Work remaining and requires an open or unresolved assessment. Choose All to browse the catalog. In the reference fixture Clavister (2), Extreme Networks (10), and HPE (724) have no candidate vendor/product pairs. The selector covers ten recognized vendor identities. It cannot discover arbitrary new names.
 

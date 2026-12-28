@@ -12,6 +12,7 @@ from beacon.fortios_lifecycle import fortios_lifecycle
 from beacon.inventory import AssetConflict, TrustedPrincipal, authorize, global_role
 from beacon.msp_overview import msp_workspaces
 from beacon.software_identity import inventory_product, inventory_vendor
+from beacon.vendor_catalog import public_panos_model_evidence
 
 _FAMILIES = {
     "palo_alto": {"pan-os": "PAN-OS"},
@@ -92,6 +93,8 @@ def add_model_labels(
         grouped.setdefault((*scope, label.lower()), []).append(row)
     if not grouped:
         return
+    pan_evidence = (public_panos_model_evidence(connection)
+                    if any(k[0] == "palo_alto" for k in grouped) else {})
     alias = DeviceModelName
     query = select(
         alias.vendor, alias.family, alias.key, DeviceModel.name, DeviceModel.lifecycle_lookup_after,
@@ -109,7 +112,8 @@ def add_model_labels(
             raw_model = row.get("model")
             version = row.get("version")
             if isinstance(raw_model, str) and (details := (
-                lifecycle_for_model(vendor, family, raw_model, lookup_after)
+                (pan_evidence.get(raw_model.casefold()) if vendor == "palo_alto" else None)
+                or lifecycle_for_model(vendor, family, raw_model, lookup_after)
                 or fortios_lifecycle(vendor, family, raw_model, lookup_after,
                                      installed=version if isinstance(version, str) else None)
             )):

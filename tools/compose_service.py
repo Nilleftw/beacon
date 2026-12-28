@@ -128,6 +128,7 @@ LOCK = 1198874301
 
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "SELECT, UPDATE(enabled, ready) ON cve_selection",
+    "SELECT ON vendor_catalog_snapshots",
     "SELECT, INSERT, UPDATE ON report_mail_jobs",
     "EXECUTE ON FUNCTION public.report_mail_actor_valid(uuid,text,uuid[])",
     "EXECUTE ON FUNCTION public.report_mail_ready(public.report_mail_jobs)",
@@ -189,6 +190,8 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
 )
 SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready) ON cve_selection",
+    "SELECT, INSERT, UPDATE ON vendor_catalog_snapshots",
+    "EXECUTE ON FUNCTION public.seed_public_panos_models(jsonb)",
     "SELECT, INSERT ON advisory_live_publications",
     "USAGE ON SCHEMA public",
     "SELECT, INSERT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
@@ -204,6 +207,7 @@ SOURCE_COMMANDS = {
     "msrc": ("tools.run_msrc_source_worker", "BEACON_ENABLE_MSRC_WORKER"),
     "kev": ("tools.run_kev_source_worker", "BEACON_ENABLE_KEV_WORKER"),
     "cvelist": ("tools.cvelist_lab", "BEACON_ENABLE_CVE_LIST_LAB"),
+    "vendor-catalog": ("tools.vendor_catalog_worker", "BEACON_ENABLE_VENDOR_CATALOG"),
 }
 
 

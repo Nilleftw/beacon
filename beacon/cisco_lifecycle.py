@@ -46,6 +46,10 @@ class Lifecycle(TypedDict, total=False):
     firmware_branch: str
     firmware_end_of_support: str
     firmware_support_source: str
+    end_of_sale: str
+    panTrains: list[str]
+    panMinimums: dict[str, str | None]
+    catalog_state: str
 
 
 # Hardware dates are explicitly Last Date of Support, not End of Sale,

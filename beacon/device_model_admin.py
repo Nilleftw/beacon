@@ -20,6 +20,7 @@ from beacon.inventory import (
     team_projection,
 )
 from beacon.jobs import INITIAL_CSV_JOBS, enqueue_asset_evaluations
+from beacon.vendor_catalog import public_panos_model_evidence
 
 
 class ModelRow(TypedDict):
@@ -80,11 +81,13 @@ def _catalogue(
         )
     )
     rows: list[ModelRow] = []
+    pan_evidence = public_panos_model_evidence(conn)
     for model_id, vendor, family, name, lookup_after in models:
         row: ModelRow = {"id": model_id, "vendor": vendor, "family": family,
                          "name": canonical_model_name((vendor, family), name), "devices": 0,
                          "correction_revision": ""}
-        row["lifecycle"] = (lifecycle_for_model(vendor, family, name, lookup_after)
+        row["lifecycle"] = ((pan_evidence.get(name.casefold()) if vendor == "palo_alto" else None)
+                            or lifecycle_for_model(vendor, family, name, lookup_after)
                             or fortios_lifecycle(vendor, family, name, lookup_after)
                             or {"state": "unverified"})
         rows.append(row)

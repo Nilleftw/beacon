@@ -48,6 +48,7 @@ export function ModelEvidence({model,launcher,onClose}){
     <h3>Lifecycle</h3>
     <EvidenceFacts items={[
      {label:'Status',value:status},
+     ...(details?.end_of_sale?[{label:'End of sale',value:supportDate(details.end_of_sale)}]:[]),
      ...(date?[{label:details?.extended_support?'Standard support end date':'Support end date',value:supportDate(date)}]:[]),
      ...(details?.extended_support?[{label:'Extended support (FortiCare Elite)',value:supportDate(details.extended_support)}]:[]),
      ...(details?.security_support?[{label:details.security_support_ended?'Security fixes ended':'Security fixes end',value:supportDate(details.security_support)}]:[]),
@@ -56,6 +57,7 @@ export function ModelEvidence({model,launcher,onClose}){
    </section>
    <section aria-label="Firmware compatibility">
     <h3>Firmware compatibility</h3>
+    {details?.catalog_state==='failed'&&<p>Last verified catalog retained; latest refresh failed.</p>}
     {versions.length?<EvidenceFacts items={versions}/>:<p>{details?.state==='not_applicable'?'Not applicable':'Not verified'}</p>}
    </section>
    <section aria-label="Sources">

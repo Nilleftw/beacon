@@ -46,7 +46,7 @@ import {advisoryCompactQuery,CompletedCount,OpenAdvisory,StatusCount,Vulnerabili
 import {FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker} from './device-model-picker.jsx';
 import {deviceCmdbIdLabel} from './device-fields.mjs';
-import {isFortios,loadFortios,loadProductReleases,installedFirmware,firmwareLabel,advisoryFirmwareLabel,firmwareReleases,versionsForProduct} from './firmware-releases.mjs';
+import {isFortios,loadFortios,loadProductReleases,loadVendorCatalogs,installedFirmware,firmwareLabel,advisoryFirmwareLabel,firmwareReleases,versionsForProduct} from './firmware-releases.mjs';
 import {asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {findingExplanation,verifiedFirmwareFix} from './finding-explanation.mjs';
 import {canWriteDevice,canRetireDevice,DeviceRecord,LiveDevices,NewLiveDevice} from './live-devices.jsx';
@@ -2211,7 +2211,7 @@ function SystemPage(){
  const delivery=useLoad(signal=>deliverySelected?readPages('/api/notifications',100,signal):Promise.resolve(null),[deliverySelected]);
  const sources=context.value&&advisorySources(context.value,selectedSourceDefinitions(context.value));
  const revision=context.value?.running_build_revision;
- const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Automatic vendor feeds and external integrations are disabled.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
+ const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Vendor PSIRT and external integrations are disabled. Enabled catalogs fetch public model and firmware metadata.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
   {context.value&&<><br/><span>Running web build: {revision
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
@@ -2565,11 +2565,15 @@ function App(){
   const updateProducts=()=>api('/api/product-releases',{signal:controller.signal}).then(({items})=>{
    if(!controller.signal.aborted){loadProductReleases(items);catalogChanged(n=>n+1);}
   }).catch(()=>{});
+  const updateVendorCatalog=()=>api('/api/vendor-catalogs',{signal:controller.signal}).then(({items})=>{
+   if(!controller.signal.aborted){loadVendorCatalogs(items);catalogChanged(n=>n+1);}
+  }).catch(()=>{});
   const changed=()=>catalogChanged(n=>n+1);
   window.addEventListener('fortios-catalog-changed',changed);
-  update();updateProducts();
-  const timer=setInterval(()=>{update();updateProducts();},6*60*60*1000);
-  return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('fortios-catalog-changed',changed);};
+  update();updateProducts();updateVendorCatalog();
+  window.addEventListener('vendor-catalog-changed',updateVendorCatalog);
+  const timer=setInterval(()=>{update();updateProducts();updateVendorCatalog();},6*60*60*1000);
+  return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('vendor-catalog-changed',updateVendorCatalog);window.removeEventListener('fortios-catalog-changed',changed);};
  },[authorized]);
  const workspaceCatalog=useLoad(signal=>authorized?readPages('/api/msp/workspaces',100,signal):Promise.resolve([]),[authorized,sessionVersion,refresh]);
  const workspaces=workspaceCatalog.value;

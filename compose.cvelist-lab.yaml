@@ -27,3 +27,19 @@ services:
         read_only: true
         bind:
           create_host_path: false
+  vendor-catalog:
+    image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [database, egress]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
+    command: [python, -m, tools.compose_service, vendor-catalog]
