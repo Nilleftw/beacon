@@ -127,6 +127,7 @@ RECOVERY_APP_GRANTS = (
 LOCK = 1198874301
 
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+    "SELECT, UPDATE(enabled, ready) ON cve_selection",
     "SELECT, INSERT, UPDATE ON report_mail_jobs",
     "EXECUTE ON FUNCTION public.report_mail_actor_valid(uuid,text,uuid[])",
     "EXECUTE ON FUNCTION public.report_mail_ready(public.report_mail_jobs)",
@@ -187,6 +188,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "DELETE ON sites, assets",
 )
 SOURCE_GRANTS = (
+    "SELECT, UPDATE(available, ready) ON cve_selection",
     "SELECT, INSERT ON advisory_live_publications",
     "USAGE ON SCHEMA public",
     "SELECT, INSERT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
@@ -622,7 +624,7 @@ def main() -> None:
         options: tuple[str, ...] = ()
         if service == "cvelist":
             archive = "/var/lib/beacon/cvelist/cves.zip"
-            options = ("--import-db",)
+            module = "tools.cvelist_selection"
         elif service == "cisco":
             options = ("--supported-families", "--include-history")
         elif service == "fortinet-history":

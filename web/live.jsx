@@ -1,3 +1,4 @@
+import {CveVendors} from './cvelist-vendors.jsx';
 import {applyCarbonTheme,readLightPreference} from './theme-preference.mjs';
 import {passwordPolicyMessage} from './password-policy.mjs';
 import './customer-directory-controls.scss';
@@ -951,7 +952,7 @@ function ModelObservation({row,onClose,onSaved}){
     <div><dt>Product</dt><dd>{releaseProduct(row.product)}</dd></div>
     <div><dt>Previously recorded</dt><dd>{initial||'—'}</dd></div>
    </dl>
-   <DeviceModelPicker id={id} workspace={row.tenant_id} vendor={vendorName(row.vendor)} family={releaseProduct(row.product)}
+   <DeviceModelPicker id={id} workspace={row.tenant_id} vendor={row.vendor} family={releaseProduct(row.product)}
     value={model} onChange={setModel} disabled={busy} allowCatalogManagement={false}/>
    <p>Saving updates the device in Inventory and queues a fresh assessment.</p>
    <Notice message={error}/>
@@ -2210,11 +2211,12 @@ function SystemPage(){
  const delivery=useLoad(signal=>deliverySelected?readPages('/api/notifications',100,signal):Promise.resolve(null),[deliverySelected]);
  const sources=context.value&&advisorySources(context.value,selectedSourceDefinitions(context.value));
  const revision=context.value?.running_build_revision;
- const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Vendor PSIRT, firmware/lifecycle catalogs and external integrations are disabled.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
+ const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Automatic vendor feeds and external integrations are disabled.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
   {context.value&&<><br/><span>Running web build: {revision
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
+  {context.value?.cve_list_lab&&<CveVendors vendorName={vendorName}/>}
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
    onSyncHistory={()=>openHistory(1)} onDeliveryHistory={()=>openHistory(2)}/>
   {sources&&<SyncOverview sources={sources}/>}

@@ -215,12 +215,12 @@ export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSa
  </>;
 }
 
-const productKeys={'Cisco ISE':'ise','Cisco IOS':'ios','Cisco IOS XE':'ios_xe','Cisco AireOS':'aireos','FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems'};
+const productKeys={'PAN-OS':'pan-os','Cisco ISE':'ise','Cisco IOS':'ios','Cisco IOS XE':'ios_xe','Cisco AireOS':'aireos','FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems'};
 export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
  const [site,setSite]=useState(siteId??''),[hostname,setHostname]=useState(''),[id,setId]=useState(''),[model,setModel]=useState('');
  const [product,setProduct]=useState(''),[version,setVersion]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const products=Object.keys(productKeys);
- const vendor=product.startsWith('Cisco ')?'cisco':'fortinet';
+ const vendor=product==='PAN-OS'?'palo_alto':product.startsWith('Cisco ')?'cisco':'fortinet';
  const valid=Boolean(site&&hostname.trim()&&product&&version?.trim());
  async function submit(event){
   event.preventDefault();
@@ -247,7 +247,7 @@ export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
   <Column sm={4} md={4} lg={6}><DeviceModelPicker key={product} id="new-device-model"
    workspace={customer.id} vendor={vendor} family={productKeys[product]} value={model} onChange={setModel} disabled={busy}/></Column>
   <Column sm={4} md={4} lg={6}><DeviceFirmwarePicker id="new-device-firmware"
-   vendor={vendor==='cisco'?'Cisco':'Fortinet'} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
+   vendor={displayVendor(vendor)} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
   <Column sm={4} md={8} lg={16}><Stack gap={4}>
    <p>You can record installed firmware even when the catalog is empty. Use CSV import for other software families.</p>
    {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}

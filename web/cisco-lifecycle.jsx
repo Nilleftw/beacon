@@ -39,6 +39,7 @@ export function hasModelFirmwareCompatibility(details){
 }
 
 export function modelFirmwareFacts(details,stacked=false){
+ if(details?.panTrains)return [{label:"Compatible PAN-OS trains",shortLabel:"Compatible trains",value:details.panTrains.join(", "),source:"https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls",linkLabel:"PAN-OS compatibility matrix"}];
  const items=[];
  if(details?.last_train)items.push({
   label:details.last_release?'Last compatible release':'Last compatible branch',

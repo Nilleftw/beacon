@@ -29,7 +29,7 @@ function EvidenceFacts({items}){
 export function ModelEvidence({model,launcher,onClose}){
  const details=model.lifecycle;
  const {status,date}=modelLifecycleStatus(details);
- const vendor=model.vendor==='fortinet'?'Fortinet':model.vendor==='cisco'?'Cisco':model.vendor;
+ const vendor=model.vendor==='palo_alto'?'Palo Alto Networks':model.vendor==='fortinet'?'Fortinet':model.vendor==='cisco'?'Cisco':model.vendor;
  const compatibility=modelFirmwareFacts(details);
  const versions=compatibility.filter(item=>item.kind!=='branch-lifecycle');
  const branchDates=compatibility.filter(item=>item.kind==='branch-lifecycle');

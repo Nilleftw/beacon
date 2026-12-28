@@ -178,3 +178,9 @@ test('advisory labels omit only catalog-verified ordinary Fortinet builds',()=>{
  assert.equal(advisoryFirmwareLabel('Cisco','Cisco ASA','9.16(4)103','ASA 5506-X'),'9.16.4.103');
  assert.equal(advisoryFirmwareLabel('Microsoft','Windows Server 2022','20348.6016'),'20348.6016');
 });
+test('PAN-OS preserves recorded hotfix',()=>assert.equal(firmwareLabel('palo_alto','pan-os','10.2.7-h40',null),'10.2.7-h40'));
+test('PAN-OS picker requires a known model and documented release',()=>{
+ const choices=model=>versionsForProduct('Palo Alto Networks','PAN-OS',model);
+ assert.deepEqual(choices('PA-220'),['10.2.7-h42','10.2.7']);
+ for(const model of [null,'','PA-220Z','unknown'])assert.deepEqual(choices(model),[]);
+});

@@ -10,6 +10,7 @@ export function firstFixed(advisory,f){
  if(lab){
   if(f.match_state==='NOT_AFFECTED')return null;
   const e=f.cvelist_first_fixed;
+  if(f.vendor==='palo_alto'&&/^pa-220r?$/i.test(f.model?.trim()??'')&&!/^10\.[12]\./.test(e?.version??''))return notConfirmed;
   if(f.match_state!=='AFFECTED'||!e||e.advisory!==advisory.key||e.revision!==advisory.revision||
    e.source!=='CVE List CNA'||e.product!==f.product||e.installed!==f.version||
    (e.model??null)!==(f.model??null)||(e.platform??null)!==(f.platform??null)||

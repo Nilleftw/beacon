@@ -1,0 +1,9 @@
+services:
+  cvelist:
+    volumes:
+      - type: bind
+        source: ${BEACON_CVE_LIST_DELTAS:?Set the retained delta directory}
+        target: /var/lib/beacon/cvelist/deltas
+        read_only: true
+        bind:
+          create_host_path: false

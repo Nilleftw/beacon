@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from beacon import panos
 from beacon.fortinet import PRODUCTS, no_duplicate_keys
 from beacon.matching import Applicability, AssetSoftware
 from beacon.software_identity import inventory_product
@@ -50,7 +51,7 @@ NUMERIC = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
 EXACT_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.()_+/-]{0,95}")
 QUALIFIERS = ("platforms", "modules", "programFiles", "programRoutines")
 STATUSES = {"affected", "unaffected", "unknown"}
-CVE_MATCHER_REVISION = "cvelist-experiment-v1"
+CVE_MATCHER_REVISION = "cvelist-experiment-v3"
 
 
 def is_cvelist(url: object) -> bool:
@@ -260,6 +261,7 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
     if record.state != "PUBLISHED":
         return verdict("UNKNOWN", "CVE record rejected; historical evaluation withdrawn")
     product = inventory_product(vendor, software.product)
+    compare = panos.match if (vendor, product) == ("palo_alto", "pan-os") else _range
     statuses: list[tuple[str, str, str | None]] = []
     unresolved = False
     for index, row, identity, platform in scoped_rows(record, vendor):
@@ -283,7 +285,7 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
             if not isinstance(rule, dict):
                 unresolved = True
                 continue
-            result = _range(rule, software.version)
+            result = compare(rule, software.version)
             if result is None:
                 continue
             matched = True
@@ -341,7 +343,7 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
                 if not isinstance(rule, dict):
                     fixed = None
                     break
-                result = _range(rule, fixed)
+                result = compare(rule, fixed)
                 if result and result[0] != "unaffected":
                     fixed = None
                     break
@@ -365,6 +367,20 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
         ),
         None,
     )
+    metrics = panos.scores(record.cna)
+    if metrics:
+        lines = []
+        for metric in metrics:
+            scenarios = (
+                " ".join(_text(x.get("value")) for x in metric["scenarios"] if isinstance(x, dict))
+                if isinstance(metric["scenarios"], list)
+                else ""
+            )
+            lines.append(
+                f"CNA CVSS 4.0 {metric['kind']} {metric['score']} "
+                f"{metric['severity'] or 'severity unavailable'} ({metric['source']}) {scenarios}"
+            )
+        summary = "\n\n".join([summary or "", *lines]).strip()
     labels = sorted({str(row["product"]) for _, row, _, _ in rows})
     groups = []
     omitted = False
@@ -416,6 +432,12 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
                 and 0 <= score <= 10
             ):
                 scores.add((grade, float(score)))
+    if metrics:
+        scores = (
+            {(m["severity"], m["score"]) for m in metrics if m["kind"] == "CVSS-B" and not m["scenarios"]}
+            if len(metrics) == 1
+            else set()
+        )
     grade, score = next(iter(scores)) if len(scores) == 1 else (None, None)
     return {
         "title": _text(record.cna.get("title"), 253) or record.cve,
@@ -424,6 +446,7 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
         "affected_version_groups": groups[:64],
         "cvelist_evidence_truncated": omitted,
         "vendor_summary": summary,
+        "cvelist_cvss_v4": metrics,
         "advisory_severity": grade,
         "advisory_cvss_base_score": score,
         "source_incomplete": record.state != "PUBLISHED" or not rows,

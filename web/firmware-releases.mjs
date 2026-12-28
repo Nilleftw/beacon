@@ -127,6 +127,10 @@ export function releasesForProduct(vendor,product,model){
  return productRows.filter(r=>r.product===family.name&&r.models.includes(normalized));
 }
 export function versionsForProduct(vendor,product,model){
+ if(isPanOS(vendor,product)){
+  const key=String(model??'').trim().toUpperCase();
+  return panReleases.filter(v=>panTrains[key]?.includes(v.split('.').slice(0,2).join('.')));
+ }
  return releasesForProduct(vendor,product,model).map(observation).sort((a,b)=>order.compare(b,a));
 }
 // Observation choices when no model is recorded; these do not establish compatibility.
@@ -225,6 +229,7 @@ export function firmwareLabel(vendor,product,rawVersion,model){
  // they are part of the version, not additional build text.
  if(/^v?\d+(?:\.\d+)+(?:\(\d+[a-z]?\)[a-z0-9]*|[a-z][a-z0-9]*)?$/i.test(raw))
   return raw.replace(/^v(?=\d)/i,'');
+ if(isPanOS(vendor,product))return raw;
  return 'Unrecognized';
 }
 
@@ -251,3 +256,10 @@ export function recordedFirmwareOptions(current,releases,label){
  // that would save the same displayed version while discarding its build.
  return [...new Set([current,...releases.filter(release=>label(release)!==label(current))])].filter(Boolean);
 }
+
+export const panTrains={
+ 'PA-220':['10.1','10.2'],'PA-220R':['10.1','10.2'],
+ ...Object.fromEntries(['PA-440','PA-450','PA-460'].map(model=>[model,['10.1','10.2','11.0','11.1','11.2','12.1','12.2']]))
+};
+export const panReleases=['10.2.7-h42','10.2.7'];
+export const isPanOS=(vendor,product)=>['paloalto','paloaltonetworks'].includes(normal(vendor))&&normal(product)==='panos';

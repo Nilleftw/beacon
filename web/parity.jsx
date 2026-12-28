@@ -1,17 +1,17 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {formatRegionalDateTime} from './display-datetime.mjs';
 import {api} from './live-api.mjs';
-import {Breadcrumb,BreadcrumbItem,Button,Link,Modal,Stack,Tag} from '@carbon/react';
+import {Accordion,AccordionItem,Breadcrumb,BreadcrumbItem,Button,Link,Modal,Stack,Tag} from '@carbon/react';
 import './inventory-catalog.scss';
 import {ExternalLink} from './external-link.jsx';
 import {OpenRecordLink,TableView,tableOrder,useCompactLayout} from './data-table.jsx';
-import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel} from './firmware-releases.mjs';
+import {panTrains,panReleases,firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel} from './firmware-releases.mjs';
 import {firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {CiscoLifecycle} from './cisco-lifecycle.jsx';
 
-export const displayVendor=v=>({fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
+export const displayVendor=v=>({palo_alto:'Palo Alto Networks',fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
 const productLabels=new Map(Object.entries({
- '11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
+ panos:'PAN-OS','11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
  '11923':'Windows Server 2022','11924':'Windows Server 2022 Core',
  '12436':'Windows Server 2025','12437':'Windows Server 2025 Core',
  fortios:'FortiOS',fortimanager:'FortiManager',fortianalyzer:'FortiAnalyzer',forticlientems:'FortiClient EMS',
@@ -248,7 +248,7 @@ export function FirmwareCatalog({assets,path=[]}){
   ['version','Firmware'],['installed','Installed devices'],['source','Release notes',false],
  ];
  const emptyVendorCatalog=!catalog.length?<Stack className="firmware-catalog-empty" gap={3}>
-  <strong>No releases yet from vendor sources</strong>
+  <strong>No synchronized firmware releases yet</strong>
   <p>Open <Link href="#/assets">Devices</Link> to view or record installed firmware, or <Link href="#/settings/sources">manage firmware sources</Link>.</p>
  </Stack>:null;
  const compatibleModels=branch&&branchReleases.some(r=>r.models?.length>0)?<Button kind="ghost" size="md"
@@ -260,6 +260,15 @@ export function FirmwareCatalog({assets,path=[]}){
  const hasInventoryOnly=!groups&&included.some(r=>r.inventoryOnly);
  const hasContext=scope.length>0||!browsing||hasInventoryOnly;
  return <section aria-label="Firmware catalog" className="inventory-catalog" tabIndex={-1} ref={catalogFocus}>
+  {!scope.length&&<Accordion><AccordionItem title="Palo Alto Networks · PAN-OS compatibility">
+   <Stack gap={4}>
+    <p>Compatible trains from the <ExternalLink href="https://docs.paloaltonetworks.com/compatibility-matrix/reference/supported-os-releases-by-model/palo-alto-networks-next-gen-firewalls">model matrix</ExternalLink>. Other models and unlisted firmware are unverified.</p>
+    {Object.entries(panTrains).map(([name,trains])=><p key={name}><strong>{name}</strong> · {trains.join(', ')}</p>)}
+    <p>PA-220 extended support for PAN-OS 10.2 ends January 31, 2028. <ExternalLink href="https://www.paloaltonetworks.com/services/support/end-of-life-announcements/hardware-end-of-life-dates">Hardware lifecycle</ExternalLink></p>
+    <p>Verified releases {panReleases.map(v=><React.Fragment key={v}> · <ExternalLink href={'https://docs.paloaltonetworks.com/pan-os/10-2/pan-os-release-notes/pan-os-10-2-7-known-and-addressed-issues/pan-os-'+v.replaceAll('.','-')+'-addressed-issues'}>{v}</ExternalLink></React.Fragment>)}</p>
+    <p>Release notes confirm publication. No device upgrade path has been verified.</p>
+   </Stack>
+  </AccordionItem></Accordion>}
   {emptyVendorCatalog}
   {hasContext&&<Stack gap={3} className="inventory-catalog-context">
    {scope.length>0&&<Breadcrumb aria-label="Firmware catalog hierarchy" noTrailingSlash size="sm">

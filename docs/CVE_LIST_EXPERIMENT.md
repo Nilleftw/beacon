@@ -21,23 +21,28 @@ uv run --no-sync python -m tools.cvelist_lab /absolute/path/cves.zip \
 
 By default, the experiment considers records published from 2024 onwards, with exact recognized CNA vendor names for Fortinet, Cisco, Juniper, Palo Alto Networks, Ubiquiti, MikroTik, Netgate, HPE, Extreme Networks and Clavister. `--vendors` selects a subset; `--since-year` changes the time window. Counts are based on explicit CNA product identities, not CNA organization names or keywords. Product counts are not a hardware catalog or a promise of complete support.
 
-## Disposable Compose installation (Docker validation pending)
+## Disposable Compose installation
 
 Use a fresh checkout, new project, new volumes and different port. Never point the experiment at existing installation volumes or copy an existing .env. The operator password is entered interactively. The source archive must be readable by the container user; it is mounted read-only and the source worker has only the database network.
 
 ```sh
-export COMPOSE_PROJECT_NAME=beacon-cvelist-lab
-export BEACON_IMAGE=beacon:cvelist-lab
+export COMPOSE_PROJECT_NAME=beacon-pan-local
+export BEACON_IMAGE=beacon:pan-local
 export BEACON_INSTALL_ENV_FILE=.env.cvelist-lab
 export BEACON_CVE_LIST_ARCHIVE=/absolute/path/cves.zip
 export COMPOSE_FILE="$PWD/compose.yaml:$PWD/compose.offline.yaml:$PWD/compose.cvelist-lab.yaml"
 export COMPOSE_PROFILES=
-./deploy/start.sh --configure-only --port 19446
+./deploy/start.sh --configure-only --port 19459
+docker build --build-arg BEACON_BUILD_REVISION="$(git rev-parse HEAD)" -t "$BEACON_IMAGE" .
 docker compose --env-file .env.cvelist-lab up -d --no-build db setup web evaluator cvelist
 docker compose --env-file .env.cvelist-lab logs -f cvelist
 ```
 
-The GUI is bound to https://127.0.0.1:19446 on the server. Use a private authorized SSH tunnel if needed. Import synthetic devices through the normal inventory workflow; no customer inventory is required. The source is manually refreshed, not a scheduled live feed. To repeat the baseline or apply an official same-day delta, set `BEACON_CVE_LIST_ARCHIVE` to its absolute inner/archive path and run `docker compose --env-file .env.cvelist-lab run --rm --no-deps cvelist`. Missing days require a fresh baseline; a delta cannot repair an incomplete baseline. Do not mix other advisory workers, integrations or real data into the lab. Reports/notifications/backup portability and full Docker lifecycle are not qualified for this experiment.
+Open https://127.0.0.1:19459 on the server. Under Settings → System status → CVE List vendors, search by vendor and enable each desired source. Fresh databases start with every vendor off. Existing imported CVE List vendors are retained on migration. Only an Operator may change the selections. The worker indexes the retained baseline at startup and polls database selections every three seconds. Pausing keeps history and permits an in-progress import to finish. Re-enabling replays retained revisions in update order, skipping previously stored or older evidence.
+
+To include deltas, put the applicable official delta ZIP files for this baseline in a dedicated directory in chronological filename order. Export BEACON_CVE_LIST_DELTAS as its absolute path and append `:$PWD/compose.cvelist-deltas.yaml` to COMPOSE_FILE. Recreate the cvelist service after changing the archive set. Only these read-only mounts supply history. The operator must verify provenance and continuity. Missing days require a fresh baseline. There is no live downloader. Use the selector worker for database imports. The standalone command above is for offline measurement.
+
+Available counts are scoped published CVEs in the retained snapshot. Retained counts include historical records. The default Advisories view is Work remaining and requires an open or unresolved assessment. Choose All to browse the catalog. In the reference fixture Clavister (2), Extreme Networks (10), and HPE (724) have no candidate vendor/product pairs. The selector covers ten recognized vendor identities. It cannot discover arbitrary new names.
 
 ## Findings from the initial actual baseline
 
@@ -46,4 +51,6 @@ The GUI is bound to https://127.0.0.1:19446 on the server. Use a private authori
 - Fortinet: 600 CVEs; 599 include solutions. Cisco: 1,013 CVEs; none in this snapshot's selected records have a CNA solutions field. Juniper and Palo Alto have 471 and 227 records, respectively, but their tested version dialects/qualifiers were not resolved. A CVE list is not by itself a firmware compatibility catalog.
 - Evidence is deliberately conservative: exact product and installed version, explicit supported range syntax, no unresolved hardware/platform/component qualifiers and no contradictory records. Missing entries never prove safety. An explicit fixed version is not a confirmed compatible upgrade for the device model. CVSS 3.1 is projected when unambiguous; other scoring formats remain to be implemented.
 
-Next: compare matches and fixes against representative official vendor advisories, inventory identities and verified model/firmware catalogs. Discover searchable vendor/product names from the catalog, but distinguish available records from supported matching and supported hardware. Model-specific exposure and upgrade compatibility require verified vendor evidence. Do not fabricate a device catalog from CVE names.
+## PAN-OS replay
+
+The revised matcher on the same baseline and 11 synthetic observations gives 230 affected, 116 not affected, 866 unknown, and 35 explicit fixes across 1,212 pairs. Only PAN-OS changed, from 108 unknown to 46 affected, 2 not affected and 60 unknown. The additional 16 declared fixes are maintenance-specific. See [validation and limitations](PANOS_VALIDATION.md). Scenario-specific scores stay in CNA evidence. Only a single unqualified base score can populate the base field. No second PSIRT feed was added.

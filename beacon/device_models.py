@@ -14,6 +14,7 @@ from beacon.msp_overview import msp_workspaces
 from beacon.software_identity import inventory_product, inventory_vendor
 
 _FAMILIES = {
+    "palo_alto": {"pan-os": "PAN-OS"},
     "fortinet": {
         **{key: label for label, (key, platform) in PRODUCTS.items() if platform is None},
         "fortios": "FortiGate", "fortigate": "FortiGate",

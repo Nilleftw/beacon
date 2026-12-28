@@ -7,7 +7,7 @@ services:
   cvelist:
     image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
     pull_policy: never
-    restart: "no"
+    restart: on-failure
     init: true
     read_only: true
     tmpfs: [/tmp]

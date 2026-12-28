@@ -1214,6 +1214,38 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def microsoft_available() -> bool:
         return os.environ.get("BEACON_MSRC_SYNC_AVAILABLE", "1") == "1"
 
+    if os.environ.get("BEACON_CVE_LIST_LAB") == "1":
+        @app.get("/api/sources/cvelist")
+        def cve_selection(request: Request) -> dict[str, object]:
+            from sqlalchemy import text
+
+            principal, tenant = request_scope(request)
+            with engine.begin() as conn:
+                authorize(conn, principal, tenant)
+                rows = conn.execute(text("""
+                    SELECT s.*, (SELECT count(DISTINCT r.vendor_advisory_id)
+                        FROM advisory_revisions r WHERE r.vendor=s.vendor
+                        AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
+                    FROM cve_selection s ORDER BY vendor
+                """)).mappings().all()
+            return {"items": [dict(row) for row in rows], "can_manage": can_manage_source_sync(principal)}
+
+        @app.put("/api/sources/cvelist/{vendor}/{state}")
+        def select_cve_vendor(request: Request, vendor: str,
+                              state: Literal["enabled", "disabled"]) -> dict[str, bool]:
+            from sqlalchemy import text
+
+            require_source_sync_operator(request)
+            enabled = state == "enabled"
+            with engine.begin() as conn:
+                if not conn.execute(text("""
+                    UPDATE cve_selection SET enabled=:enabled,
+                        ready=CASE WHEN enabled=:enabled THEN ready ELSE false END
+                    WHERE vendor=:vendor
+                """), {"enabled": enabled, "vendor": vendor}).rowcount:
+                    raise HTTPException(404)
+            return {"enabled": enabled}
+
     @app.get("/api/sources/msrc")
     def msrc_status(request: Request) -> dict[str, object]:
         from sqlalchemy import text
