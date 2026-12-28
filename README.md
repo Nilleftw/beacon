@@ -8,7 +8,7 @@ Beacon is a free, open-source, self-hosted vulnerability management platform for
 
 ![Beacon: self-hosted vulnerability management for network, security and server teams. Overview with priority advisories and work counts.](docs/images/beacon-showcase.png)
 
-*Screenshot uses synthetic demonstration data. Try the interactive demo without an account.*
+*Screenshot uses synthetic demonstration data. [Try the interactive demo without an account](https://nilleftw.github.io/beacon/).*
 
 ## What you can do
 
