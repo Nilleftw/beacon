@@ -194,7 +194,8 @@ export function FirmwareCatalog({assets,path=[]}){
   const installed=!r.inventoryOnly&&!trackedRelease(r)?'Not tracked':
    count?<Link href={'#/assets/by-firmware/'+encodeURIComponent(id)}
    aria-label={count+(count===1?' installed device':' installed devices')+' using '+firmwareReleaseLabel(r)}>{count}</Link>:0;
-  const source=r.inventoryOnly?null:<ExternalLink href={r.source} label={'Vendor evidence for '+firmwareReleaseLabel(r)}>{r.kind==='feature-explorer'?'Feature Explorer':r.kind==='vendor-download-list'?'Vendor release data':'Release notes'}</ExternalLink>;
+  const sourceLabel=r.kind==='feature-explorer'?'Feature Explorer':r.kind==='vendor-download-list'?'Vendor release data':'Release notes';
+  const source=r.inventoryOnly?null:<ExternalLink href={r.source} label={sourceLabel+' for '+firmwareReleaseLabel(r)}>{sourceLabel}</ExternalLink>;
   const availability=r.inventoryOnly?null:r.kind==='family'?'Model compatibility not verified':
    referenceOnly(r)?'Reference only · 7.6 Firepower 1000':r.kind==='special'?'Special branch':r.kind==='release-notes'?'Release notes; train compatibility only':null;
   const version=releaseLabel(r);

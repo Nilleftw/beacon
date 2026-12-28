@@ -122,11 +122,50 @@ test('desktop Dark shows the exact FTD reference build, scope, date and source w
  await expect(page.getByRole('region',{name:'Branch lifecycle'})).toContainText('Not verified');
  await page.getByRole('button',{name:'Supported models for Cisco FTD 7.6',exact:true}).press('Enter');
  const dialog=page.getByRole('dialog');
- await expect(dialog).toContainText('Model lists apply only to the releases shown with each list.');
+ await expect(dialog).toContainText('Model lists reflect vendor-documented release compatibility. PAN-OS lists reflect train compatibility. Neither verifies an upgrade path.');
  await expect(dialog).toContainText('FPR1010, FPR1120');
  await expect(dialog).toContainText('7.6.10 build 30');
  await expect(dialog.getByRole('link',{name:'Vendor compatibility data'})).toHaveAttribute('href',compatibility);
  await page.screenshot({path:info.outputPath('ftd-reference-models.png'),animations:'disabled'});
  await dialog.getByRole('button',{name:'Close',exact:true}).click();
  await expect(dialog).toHaveCount(0);
+});
+
+for(const width of [1512,320])test('archive vendor source links name their actual evidence at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ const source='https://example.test/vendor-evidence/';
+ const catalogs=[
+  {vendor:'palo_alto',payload:{models:[{name:'PA-220',trains:{'10.2':null}}],
+   releases:[{version:'10.2.7-h42',models:['PA-220'],kind:'release-notes',source:source+'panos'}]}},
+  {vendor:'juniper',payload:{models:[{name:'SRX300',product:'Junos OS'}],
+   releases:[{product:'Junos OS',version:'26.2R1',kind:'feature-explorer',models:['SRX300'],source:source+'junos'}]}},
+  {vendor:'ubiquiti',payload:{models:[{name:'UDM-Pro',product:'UniFi OS'}],
+   releases:[{product:'UniFi OS',version:'6.0.19',kind:'vendor-download-list',models:['UDM-Pro'],source:source+'unifi'}]}},
+ ];
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const u=new URL(route.request().url());
+  if(route.request().method()!=='GET')return route.abort();
+  if(u.pathname==='/api/vendor-catalogs')return route.fulfill({json:{items:catalogs}});
+  if(u.pathname==='/auth/session')return route.fulfill({json:{authenticated:true}});
+  return route.fulfill({json:{items:[],has_more:false,total:0}});
+ });
+ await page.goto('/#/assets/firmware');
+ const table=page.getByRole('table',{name:'Firmware releases',exact:true});
+ const search=page.getByRole('searchbox',{name:'Search firmware releases',exact:true});
+ for(const [version,label,product,path] of [
+  ['10.2.7-h42','Release notes','PAN-OS','panos'],
+  ['26.2R1','Feature Explorer','Junos OS','junos'],
+  ['6.0.19','Vendor release data','UniFi OS','unifi'],
+ ]){
+  await search.fill(version);
+  const link=table.getByRole('link',{name:label+' for '+product+' '+version,exact:true});
+  await expect(link).toHaveText(label);
+  await expect(link).toHaveAttribute('href',source+path);
+  await link.focus();
+  await expect(link).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await page.screenshot({path:info.outputPath(path+'.png'),animations:'disabled'});
+ }
+ await search.fill('no matching release');
+ await expect(page.getByText('No firmware releases match this view.')).toBeVisible();
 });

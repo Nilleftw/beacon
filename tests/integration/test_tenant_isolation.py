@@ -5875,10 +5875,10 @@ def test_concurrent_block_and_downgrade_preserve_one_usable_operator(tenant_cont
             ManagedLocalAccount.roles.contains(["operator"]),
         ))
         assert count == 1
-    # The latest audit migration requires recovery from a verified backup
+    # The current migration requires recovery from a verified backup
     # instead of destructive schema downgrade. Verify that guard and the operator.
     with pytest.raises(
-        RuntimeError, match="Restore a verified pre-upgrade backup to preserve data and identifiers\\."
+        RuntimeError, match=r"Restore a verified pre-upgrade backup before downgrading\."
     ):
         command.downgrade(Config("alembic.ini"), "0042_long_site_code")
     with owner.connect() as connection:
