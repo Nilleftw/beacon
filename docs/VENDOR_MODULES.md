@@ -48,6 +48,12 @@ docker compose --env-file .env.hybrid-test up -d --no-build
 
 Open the module table, select native and archive modules independently and inspect state. If using the normal configuration without this overlay, only the three native modules are provisioned. The archive-backed modules require the retained baseline at present; a production automatic archive acquisition/update path is still outstanding. Do not copy the disposable lab override into an existing installation. The existing image release configuration is unchanged until an explicitly validated release.
 
+## Verified local candidate results
+
+On the pinned December 28, 2026 archive (454,611 records, two existing parse failures), an isolated PostgreSQL 16.2 hybrid replay imported exactly 837 new advisories: Juniper 471, Palo Alto Networks 227 and Ubiquiti 139. Three pre-existing synthetic native vendor revisions were retained byte-for-byte; no legacy CVE List revisions were imported. The run took 49.78 seconds and increased database size by 4.12 MiB before evaluation of real inventory. With all archive modules paused a missing archive was not opened. These are local process/database measurements, not Docker resource measurements.
+
+The v0.1.3 schema (0107) to candidate migration test preserved exact existing rows in inventory, advisories, revision evidence, findings, evaluation history, workflow, grants and audit history. All native modules defaulted enabled and archive modules off. Native sync workers, restricted source roles, real Operator/Viewer authentication and CSRF, public-only projection and module pause/resume were tested separately. The rendered Carbon interface was verified with synthetic test data; the offline pilot was not inspected.
+
 ## Remaining Docker acceptance
 
 Run on a disposable beacon-dev project using the exact candidate image, not the pilot and not the current release volumes. Compare all-off, one native and one archive module enabled, and all six enabled:
