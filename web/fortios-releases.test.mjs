@@ -178,3 +178,4 @@ test('advisory labels omit only catalog-verified ordinary Fortinet builds',()=>{
  assert.equal(advisoryFirmwareLabel('Cisco','Cisco ASA','9.16(4)103','ASA 5506-X'),'9.16.4.103');
  assert.equal(advisoryFirmwareLabel('Microsoft','Windows Server 2022','20348.6016'),'20348.6016');
 });
+test('PAN-OS preserves recorded hotfix',()=>assert.equal(firmwareLabel('palo_alto','pan-os','10.2.7-h40',null),'10.2.7-h40'));

@@ -15,7 +15,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from beacon.advisory_revisions import advisory_revision_order
-from beacon.cvelist import MAX_RECORD, SOURCE_PREFIX, VENDORS, Record, evaluate, metadata, parse, products
+from beacon.cvelist import MAX_RECORD, SOURCE_PREFIX, VENDORS, Record, evaluate, parse, products
 from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
 from beacon.matching import AssetSoftware
@@ -193,8 +193,9 @@ def main() -> int:
             for vendor in sorted(selected):
                 records[vendor].add(record.cve)
                 product_counts[vendor].update(scope[vendor])
-                data = metadata(record, vendor)
-                results[vendor]["has_cvss31"] += data["advisory_cvss_base_score"] is not None
+                results[vendor]["has_cvss31"] += any(
+                    isinstance(m, dict) and "cvssV3_1" in m for m in record.cna.get("metrics", [])
+                )
                 results[vendor]["has_cvss40"] += any(
                     isinstance(metric, dict) and "cvssV4_0" in metric
                     for metric in record.cna.get("metrics", [])

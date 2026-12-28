@@ -181,3 +181,59 @@ def test_display_preserves_status_transitions_and_qualifiers():
     group = metadata(record, "fortinet")["affected_version_groups"][0]
     assert "at 7.4.9: unaffected" in group["versions"][0]
     assert "specific hardware" in group["conditions"][0]
+
+
+@pytest.mark.parametrize(
+    "version,state,fixed",
+    [
+        ("10.2.7-h40", "AFFECTED", "10.2.7-h42"),
+        ("10.2.7-h42", "NOT_AFFECTED", None),
+        ("10.2.8", "AFFECTED", None),
+        ("10.2.8-h1", "UNKNOWN", None),
+        ("10.2.7-h5", "AFFECTED", "10.2.7-h42"),
+        ("10.2.19", "UNKNOWN", None),
+    ],
+)
+def test_pan(version, state, fixed):
+    rule = dict(
+        version="10.2.0",
+        lessThan="10.2.18-h16",
+        versionType="custom",
+        status="affected",
+        changes=[dict(at=x, status="unaffected") for x in ("10.2.18-h16", "10.2.7-h42")],
+    )
+    device = AssetSoftware("pan-os", version, model="PA-220")
+
+    def check():
+        return evaluate(parse(raw("PAN-OS", "Palo Alto Networks", versions=[rule])), "palo_alto", device)
+
+    result = check()
+    assert (result.state, result.fixed_version) == (state, fixed)
+    rule["changes"].append(dict(at="10.2.7-h42", status="affected"))
+    assert check().state == "UNKNOWN"
+
+
+def test_v4():
+    record = parse(raw())
+    metric = dict(
+        version="4.0",
+        baseScore=6.1,
+        vectorString="CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:L/SI:L/SA:L/E:U",
+    )
+    record.cna["metrics"] = [dict(cvssV4_0=metric)]
+    data = metadata(record, "fortinet")
+    assert data["advisory_cvss_base_score"] is None and data["advisory_severity"] is None
+    assert data["cvelist_cvss_v4"][0]["kind"] == "CVSS-BT"
+
+
+def test_v4_base_and_scenario_provenance():
+    record = parse(raw())
+    metric = dict(version="4.0", baseScore=8.6, baseSeverity="HIGH",
+                  vectorString="CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:L/SI:L/SA:L")
+    record.cna["metrics"] = [dict(cvssV4_0=metric)]
+    data = metadata(record, "fortinet")
+    assert data["advisory_cvss_base_score"] == 8.6
+    assert data["cvelist_cvss_v4"][0]["kind"] == "CVSS-B"
+    assert data["cvelist_cvss_v4"][0]["source"] == "/containers/cna/metrics/0/cvssV4_0"
+    record.cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "Synthetic scenario"}]
+    assert metadata(record, "fortinet")["advisory_cvss_base_score"] is None

@@ -225,6 +225,7 @@ export function firmwareLabel(vendor,product,rawVersion,model){
  // they are part of the version, not additional build text.
  if(/^v?\d+(?:\.\d+)+(?:\(\d+[a-z]?\)[a-z0-9]*|[a-z][a-z0-9]*)?$/i.test(raw))
   return raw.replace(/^v(?=\d)/i,'');
+ if(normal(vendor)==='paloalto'&&normal(product)==='panos')return raw;
  return 'Unrecognized';
 }
 
