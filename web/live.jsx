@@ -1,4 +1,3 @@
-import {CveVendors} from './cvelist-vendors.jsx';
 import {applyCarbonTheme,readLightPreference} from './theme-preference.mjs';
 import {passwordPolicyMessage} from './password-policy.mjs';
 import './customer-directory-controls.scss';
@@ -2198,16 +2197,26 @@ function AuditPage(){
 function SystemPage(){
  const [tab,setTab]=useState(0);
  const initialContext=useLoad(signal=>api('/api/context',{signal}),[]);
- const [moduleContext,setModuleContext]=useState(null),moduleRequest=useRef(null);
- const refreshModuleContext=useCallback(()=>{
-  moduleRequest.current?.abort();
+ const [moduleContext,setModuleContext]=useState(null);
+ const hasModules=Boolean(initialContext.value?.vendor_modules||initialContext.value?.cve_list_lab);
+ useEffect(()=>{
+  if(!hasModules)return;
   const controller=new AbortController();
-  moduleRequest.current=controller;
-  api('/api/context',{signal:controller.signal}).then(value=>{
-   if(!controller.signal.aborted)setModuleContext(value);
-  }).catch(()=>{});
- },[]);
- useEffect(()=>()=>moduleRequest.current?.abort(),[]);
+  let timer;
+  async function check(){
+   let delay=30000;
+   try{
+    const value=await api('/api/context',{signal:controller.signal});
+    if(controller.signal.aborted)return;
+    setModuleContext(value);
+    const archive=value.source_health_by_vendor?.cvelist;
+    if(archive?.pending_modules>0||['pending','syncing'].includes(archive?.download?.state))delay=4000;
+   }catch{/* Preserve the last recorded source status on transient failure. */}
+   if(!controller.signal.aborted)timer=setTimeout(check,delay);
+  }
+  check();
+  return()=>{controller.abort();clearTimeout(timer);};
+ },[hasModules]);
  const context=moduleContext?{...initialContext,value:moduleContext}:initialContext;
  const failedDeliveries=useLoad(signal=>api('/api/notifications?status=FAILED&limit=1',{signal}),[]);
  const statusTabs=useRef(null);
@@ -2223,12 +2232,11 @@ function SystemPage(){
  const delivery=useLoad(signal=>deliverySelected?readPages('/api/notifications',100,signal):Promise.resolve(null),[deliverySelected]);
  const sources=context.value&&advisorySources(context.value,selectedSourceDefinitions(context.value));
  const revision=context.value?.running_build_revision;
- const description=<>{context.value?.cve_list_lab?'Experimental CVE List-only snapshot. Vendor PSIRT and external integrations are disabled. Enabled catalogs fetch public model and firmware metadata.':'Check advisory sync, assessment jobs and notification delivery. For advisory enrichment and firmware catalogs, see Settings → Sources.'}
+ const description=<>{context.value?.cve_list_lab?<>Experimental CVE List-only snapshot. Vendor PSIRT and external integrations are disabled. Enabled catalogs fetch public model and firmware metadata. Manage vendor modules in <Link href="#/settings/sources">Settings → Sources</Link>.</>:<>Check advisory sync, assessment jobs and notification delivery. For vendor modules, advisory enrichment and firmware catalogs, see <Link href="#/settings/sources">Settings → Sources</Link>.</>}
   {context.value&&<><br/><span>Running web build: {revision
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
-  {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onStatusChange={refreshModuleContext}/>}
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
    onSyncHistory={()=>openHistory(1)} onDeliveryHistory={()=>openHistory(2)}/>
   {sources&&<SyncOverview sources={sources}/>}
@@ -2696,7 +2704,7 @@ function App(){
   <SettingsSecurityOperator.Provider value={securityOperator}>
   <SettingsSsoOperator.Provider value={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}>
   <SettingsAudit.Provider value={auditAllowed}>
-  {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id} useLoad={useLoad}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
+  {view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id} useLoad={useLoad}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage} useLoad={useLoad} vendorName={vendorName}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:

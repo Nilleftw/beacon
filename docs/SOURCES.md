@@ -97,7 +97,7 @@ it can be enabled in that stack.
 In the app, **Settings → System status** shows source attempts, successes and
 history progress where available. **Settings → Sources** manages supported
 enrichment and firmware catalog controls. Enable or pause the six source modules under
-**Settings → System status → Vendor modules**. See [module operation](VENDOR_MODULES.md). A missing
+**Settings → Sources → Vendor modules**. See [module operation](VENDOR_MODULES.md). A missing
 worker or deployment setting can leave a source unavailable. A healthy service
 does not establish complete feed coverage.
 

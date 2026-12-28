@@ -13,7 +13,7 @@ const settingsGroups=[
   ['sso','Single sign-on','Set up and test Microsoft Entra ID sign-in.','#/settings/sso','sso'],
  ]],
  ['integrations','Integrations',[
-  ['sources','Sources','Manage advisory enrichment and firmware catalogs.','#/settings/sources'],
+  ['sources','Sources','Manage vendor modules, advisory enrichment and firmware catalogs.','#/settings/sources'],
   ['smtp','SMTP','Set up an email relay and send a test message.','#/settings/smtp'],
   ['notifications','Notifications','Manage personal notification preferences and recipients.','#/settings/notifications'],
  ]],

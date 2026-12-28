@@ -4,8 +4,8 @@ const native=['fortinet','cisco','microsoft'];
 const archive=['palo_alto','ubiquiti','juniper'];
 const timestamp='2026-12-28T15:00:00Z';
 
-for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
- test('six-vendor module settings at '+width+'px',async({page},testInfo)=>{
+for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[320,false],[1512,true,true]]){
+ test('six-vendor module settings at '+width+'px'+(light?' in Light Mode':''),async({page},testInfo)=>{
   await page.setViewportSize({width,height:900});
   await page.clock.setFixedTime(new Date('2026-12-28T15:10:00Z'));
   let rows=[...native.map((vendor,i)=>({vendor,source_kind:'native',enabled:true,ready:true,available:null,retained:[600,1013,5254][i],deployment_available:true})),
@@ -13,13 +13,15 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
   const calls=[];
   await page.route(/\/(?:api|auth)\//,route=>{
    const request=route.request(),url=new URL(request.url());
-   if(url.pathname==='/auth/session')return route.fulfill({json:{auth_mode:'local',authenticated:true,username:operator?'synthetic.operator':'synthetic.viewer'}});
+   if(url.pathname==='/auth/session')return route.fulfill({json:{auth_mode:'local',authenticated:true,can_manage_accounts:operator,username:operator?'synthetic.operator':'synthetic.viewer'}});
    if(url.pathname==='/api/context')return route.fulfill({json:{vendor_modules:true,archive_modules:true,source_health_by_vendor:{
     fortinet:{module_enabled:rows[0].enabled,latest_run:{status:'COMPLETE',completed_at:timestamp,discovered:42,attempted:42,imported:42},last_complete_sync:timestamp},
-    cisco:{module_enabled:rows[1].enabled,latest_run:{status:'COMPLETE',completed_at:timestamp},last_complete_sync:timestamp},
+    cisco:{module_enabled:rows[1].enabled,latest_run:{status:'PENDING',completed_at:timestamp,pending_count:484},last_complete_sync:timestamp},
     cvelist:{enabled_modules:rows.filter(r=>r.source_kind==='cvelist'&&r.enabled).length,pending_modules:rows.filter(r=>r.source_kind==='cvelist'&&r.enabled&&!r.ready).length}
    }}});
-   if(url.pathname==='/api/vendor-modules')return route.fulfill({json:{items:rows,can_manage:operator}});
+   if(url.pathname==='/api/vendor-modules')return route.fulfill({json:{items:rows,can_manage:operator,archive_status:{state:'paused'}}});
+   if(url.pathname==='/api/sources/msrc')return route.fulfill({json:{available:true,module_paused:!rows[2].enabled,automatic_enabled:false}});
+   if(url.pathname==='/api/fortios-releases/sync')return route.fulfill({json:{phase:'ready',module_paused:!rows[0].enabled,enabled:true,can_manage:operator}});
    if(url.pathname.startsWith('/api/vendor-modules/')&&request.method()==='PUT'){
     const [,vendor,state]=url.pathname.match(/vendor-modules\/([^/]+)\/([^/]+)$/);
     calls.push([vendor,state]);
@@ -28,27 +30,41 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
    }
    return route.fulfill({json:{items:[],has_more:false}});
   });
-  await page.goto('/#/system');
-  await expect(page.locator('html')).toHaveClass('cds--g100');
-  await page.getByRole('button',{name:'Vendor modules'}).press('Enter');
+  await page.goto('/#/settings/sources');
+  if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
+  await expect(page.getByRole('heading',{name:'Vendor modules',exact:true})).toBeVisible();
   const table=page.getByRole('table',{name:'Vendor modules'});
   await expect(table).toBeVisible();
   for(const name of ['Fortinet','Cisco','Microsoft','Palo Alto Networks','Ubiquiti','Juniper'])await expect(table.getByText(name,{exact:true})).toBeVisible();
+  await expect(table.getByText(/No firmware catalog/)).toBeVisible();
+  await expect(table.getByText('Syncing',{exact:true})).toBeVisible();
+  await expect(table.getByText('Automatic sync off',{exact:true})).toBeVisible();
   const search=page.getByRole('searchbox',{name:'Search vendor modules'});
   await page.screenshot({path:testInfo.outputPath('six-vendors.png'),animations:'disabled'});
+  await table.screenshot({path:testInfo.outputPath('module-table.png'),animations:'disabled'});
   await search.fill('Fortinet');
   await expect(table.getByText(/600/)).toBeVisible();
   await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
   await expect(table.getByText(/Fortinet PSIRT current and historical advisories/)).toBeVisible();
+  await table.screenshot({path:testInfo.outputPath('coverage.png'),animations:'disabled'});
   if(operator){
    await table.getByRole('button',{name:'Pause Fortinet'}).click();
    await expect(table.getByRole('button',{name:'Enable Fortinet'})).toBeVisible();
    await expect(table.getByText(/600/)).toBeVisible();
+   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeDisabled();
+   await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    const sources=page.getByRole('table',{name:'Advisory sources'});
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('Paused');
+   await expect(page.getByRole('table',{name:'Vendor modules'})).toHaveCount(0);
+   await page.getByRole('link',{name:'Settings → Sources'}).click();
+   await expect(table).toBeVisible();
+   await search.fill('Fortinet');
    await page.screenshot({path:testInfo.outputPath('fortinet-paused.png'),animations:'disabled'});
    await table.getByRole('button',{name:'Enable Fortinet'}).press('Enter');
    await expect(table.getByRole('button',{name:'Pause Fortinet'})).toBeVisible();
+   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeEnabled();
+   await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');
    expect(calls).toEqual([['fortinet','disabled'],['fortinet','enabled']]);
   }else{

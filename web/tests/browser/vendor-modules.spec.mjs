@@ -23,11 +23,9 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
    }
    return route.fulfill({json:{items:[],has_more:false}});
   });
-  await page.goto('/#/system');
+  await page.goto('/#/settings/sources');
   await expect(page.locator('html')).toHaveClass('cds--g100');
-  const summary=page.getByRole('table',{name:'Advisory sources'});
-  await expect(summary).toContainText('Paused');
-  await page.getByRole('button',{name:'Vendor modules'}).press('Enter');
+  await expect(page.getByRole('heading',{name:'Vendor modules',exact:true})).toBeVisible();
   const search=page.getByRole('searchbox',{name:'Search vendor modules'});
   await expect(search).toBeVisible();
   await expect(page.getByText('Not indexed',{exact:true}).first()).toBeVisible();
@@ -40,13 +38,11 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
   if(operator){
    const enable=page.getByRole('button',{name:'Enable Palo Alto Networks'});
    await enable.press('Enter');
-   await expect(page.getByText('Backfill pending')).toBeVisible();
-   await expect(summary).toContainText('Syncing');
-   await expect(page.getByText(/Synchronizing/).first()).toBeVisible();
+   await expect(page.getByText('Index pending',{exact:true})).toBeVisible();
+   await expect(page.getByRole('table',{name:'Vendor modules'}).getByText('Syncing',{exact:true}).first()).toBeVisible();
    await page.screenshot({path:testInfo.outputPath('enabled.png'),animations:'disabled'});
    await page.getByRole('button',{name:'Pause Palo Alto Networks'}).click();
    await expect(page.getByText(/227 \(last indexed\)/).first()).toBeVisible();
-   await expect(summary).toContainText('Paused');
    expect(calls).toEqual([['palo_alto','enabled'],['palo_alto','disabled']]);
   }else{
    await expect(page.getByRole('button',{name:/Enable Palo Alto|Pause Palo Alto/})).toHaveCount(0);

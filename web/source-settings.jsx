@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Button,InlineNotification,Stack,TextInput,Toggle} from '@carbon/react';
+import {CveVendors} from './cvelist-vendors.jsx';
 import {SourceControlRow,SourceState,SourceRunTimes} from './source-control-row.jsx';
 import {api} from './live-api.mjs';
 import {CiscoCheckerControl} from './cisco-checker-controls.jsx';
@@ -76,7 +77,13 @@ const releaseFamilies=[
  ['cisco-ise','Cisco ISE','Published 3.1–3.5 patch histories; model compatibility not verified'],
 ];
 
-export function SourceSettings({Page}){
+export function SourceSettings({Page,useLoad,vendorName}){
+ const context=useLoad(signal=>api('/api/context',{signal}),[]);
+ const [selection,setSelection]=useState({});
+ const onSelectionChange=useCallback(items=>{
+  const next=Object.fromEntries(items.map(row=>[row.vendor,row.enabled]));
+  setSelection(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
+ },[]);
  const syncCompleted=useCallback(signal=>{
   api('/api/fortios-releases',{signal}).then(({items})=>{
    if(!signal.aborted){loadFortios(items);window.dispatchEvent(new Event('fortios-catalog-changed'));}
@@ -87,23 +94,24 @@ export function SourceSettings({Page}){
    if(!signal.aborted){loadProductReleases(items);window.dispatchEvent(new Event('fortios-catalog-changed'));}
   }).catch(()=>{});
  },[]);
- return <Page className="settings-subpage" title="Sources" description="Manage advisory sources, enrichment and firmware catalogs. Check vendor advisory sync in System status."
+ return <Page className="settings-subpage" title="Sources" description="Manage vendor modules, advisory enrichment and firmware catalogs. Check vendor advisory sync in System status."
   returnLink={['#/settings','Settings']}>
   <Stack gap={6}>
+   {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onSelectionChange={onSelectionChange}/>}
    <section aria-labelledby="advisory-source-controls"><Stack gap={3}>
     <h2 id="advisory-source-controls">Advisory enrichment</h2>
-    <ul className="settings-source-list"><KevControl/><CiscoCheckerControl compact/></ul>
+    <ul className="settings-source-list"><KevControl/><CiscoCheckerControl key={String(selection.cisco)} compact/></ul>
    </Stack></section>
    <section aria-labelledby="vendor-source-controls"><Stack gap={3}>
     <h2 id="vendor-source-controls">Microsoft advisories</h2>
-    <ul className="settings-source-list"><MicrosoftSource/></ul>
+    <ul className="settings-source-list"><MicrosoftSource key={String(selection.microsoft)}/></ul>
    </Stack></section>
    <section aria-labelledby="firmware-source-controls"><Stack gap={3}>
     <h2 id="firmware-source-controls">Firmware catalogs</h2>
     <p className="settings-section-description">These sources populate the catalog. They do not change firmware recorded in Inventory or upgrade devices.</p>
     <ul className="settings-source-list">
-     <FortiosCatalogSync compact onSynced={syncCompleted}/>
-     {releaseFamilies.map(([key,name,evidence])=><FortiosCatalogSync key={key} compact sourceKey={key} name={name} evidence={evidence}
+     <FortiosCatalogSync key={String(selection.fortinet)} compact onSynced={syncCompleted}/>
+     {releaseFamilies.map(([key,name,evidence])=><FortiosCatalogSync key={key+String(selection[key.startsWith('cisco-')?'cisco':'fortinet'])} compact sourceKey={key} name={name} evidence={evidence}
        path={'/api/product-releases/'+key+'/sync'} onSynced={productsSynced} manual={false}/>)}
     </ul>
    </Stack></section>

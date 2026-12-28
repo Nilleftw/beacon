@@ -2,7 +2,7 @@
 
 ## Scope
 
-The six supported vendor integrations can be enabled or paused together under **Settings → System status → Vendor modules** in standard installations. Existing vulnerability sources remain authoritative:
+The six supported vendor integrations can be enabled or paused together under **Settings → Sources → Vendor modules** in standard installations. Existing vulnerability sources remain authoritative:
 
 | Vendor | Advisory source | Catalog and enrichment |
 | --- | --- | --- |

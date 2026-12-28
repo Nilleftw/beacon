@@ -30,7 +30,7 @@ Follow [backup and restore](#upgrades-and-backups) for the full installation.
 
 ## Vendor modules
 
-Select the vendors relevant to the installation in Settings → System status → Vendor modules. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Palo Alto Networks, Ubiquiti and Juniper are off by default. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for daily baseline transfer, cache storage, coverage limits and pause behavior.
+Select the vendors relevant to the installation in Settings → Sources → Vendor modules. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Palo Alto Networks, Ubiquiti and Juniper are off by default. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for daily baseline transfer, cache storage, coverage limits and pause behavior.
 
 ## Local session policy
 
