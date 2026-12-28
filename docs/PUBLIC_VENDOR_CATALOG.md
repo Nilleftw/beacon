@@ -1,8 +1,8 @@
 # Public vendor catalog: PAN-OS, UniFi and Junos
 
-This is an experimental, disposable installation layered on the CVE List lab, not a release. The selector now drives a real shared catalog worker rather than a hard-coded five-model/two-version set. The selector retains the CVE archive and delta backfill independently of the catalog worker; the catalog worker does not ingest another PSIRT feed.
+The three public catalog adapters are available in the standard six-module installation; see [Vendor modules](VENDOR_MODULES.md) for automatic archive operation. The original isolated CVE List lab below is retained for reproducing historical experiments. The catalog worker uses public metadata, not another PSIRT feed.
 
-## Install
+## Reproduce the original catalog lab
 
 Use a fresh isolated project following [CVE List experiment](CVE_LIST_EXPERIMENT.md). The optional catalog worker is included in `compose.cvelist-lab.yaml`:
 
@@ -45,4 +45,4 @@ On 2026-12-28 these live sources yielded **83 explicit model names, 70 with trai
 - Failed, malformed or unavailable source retains last-known-good payload, reports failure and retries. Unknown hardware and missing release evidence do not imply safety.
 - Resource usage: one additional shared catalog worker, not a new container per manufacturer.
 
-Not yet implemented: dynamic arbitrary vendor discovery, live CVE archive acquisition/continuity verification, complete vendor/product family and SKU expansion, Ubiquiti support dates, Juniper model-specific dated lifecycle evidence, full hardware/feature-qualified Junos matching, exact firmware-file availability, or verified upgrade paths. The current lab uses operator-verified archive snapshots. Keep the existing PSIRT-backed production workflow unchanged until matching and catalog coverage are qualified.
+Not yet implemented: dynamic arbitrary vendor discovery, complete vendor/product family and SKU expansion, Ubiquiti support dates, Juniper model-specific dated lifecycle evidence, full hardware/feature-qualified Junos matching, exact firmware-file availability, or verified upgrade paths. The standalone lab uses operator-verified archive snapshots. The standard installation uses the automatic verified cache and preserves the existing native PSIRT and MSRC feeds.

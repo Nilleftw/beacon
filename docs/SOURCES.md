@@ -11,6 +11,7 @@ publishes. Missing or ambiguous evidence remains unconfirmed.
 | [Cisco CSAF](https://www.cisco.com/.well-known/csaf/provider-metadata.json) | Public advisory documents without credentials. Reviewed coverage includes Cisco IOS, IOS XE, ASA, FTD, reviewed ISE and AireOS and supported Meraki products. | Not every advisory includes a usable model or fixed-release boundary. Coverage is not a promise of complete history. |
 | [Cisco Software Checker](CISCO_CHECKER.md) | Optional release-specific evidence through the authenticated openVuln API. | Requires a Cisco Client ID and Client Secret configured by an authorized Operator. Public Cisco advisories work without it. |
 | [Microsoft MSRC](WINDOWS_SERVER.md) | Optional Windows Server CVRF revisions and LTSC release history. | Conventional x64 Server 2019, 2022 and 2025 builds. OS coverage does not establish WinRE coverage. |
+| [CVE List V5](https://github.com/CVEProject/cvelistV5) | CNA advisory records for the selected Palo Alto Networks, Ubiquiti and Juniper modules, with public vendor model and release catalogs. | Reviewed product/version ranges only; unsupported conditions stay Unknown. Does not replace Fortinet PSIRT, Cisco PSIRT or MSRC. |
 | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Lists CVEs known to have been exploited. | A listing is about the CVE, not proof that a particular device is exposed. Not listed means absent from a verified catalog; Unavailable means evidence is missing. Neither implies safety. |
 
 The Fortinet importer accepts the observed CSAF 2.0 and 2.1 advisory profiles. It preserves the original document, uses recognised product-status rules, and reads CVSS 3.1 from CSAF 2.1 metrics. It does not interpret all CSAF 2.1 extensions, infer missing scores, or treat unsupported product rules as proof of non-impact.
@@ -70,6 +71,17 @@ Do not consider a missing finding proof that an unsupported device or
 uninterpretable advisory is unaffected. Firmware catalog sync and
 advisory assessment are separate capabilities.
 
+### Palo Alto Networks, Juniper and Ubiquiti
+
+These opt-in modules use vendor-supplied CVE List CNA evidence and separate
+public vendor catalogs. PAN-OS matching preserves release and maintenance
+hotfix boundaries; Junos OS and Junos OS Evolved are distinct; reviewed
+UniFi product families and model-specific scopes are not interchangeable.
+Unsupported qualifiers, contradictory records and missing model/version evidence
+remain Unknown. A declared fix is not proof of hardware compatibility or a
+safe upgrade path. See [public vendor catalog](PUBLIC_VENDOR_CATALOG.md) and
+[PAN-OS validation](PANOS_VALIDATION.md) for precise limits.
+
 ## Sync and coverage
 
 Public Fortinet and Cisco advisory ingestion is separate from authenticated
@@ -84,7 +96,8 @@ it can be enabled in that stack.
 
 In the app, **Settings → System status** shows source attempts, successes and
 history progress where available. **Settings → Sources** manages supported
-enrichment and firmware catalog controls, not the public PSIRT feeds. A missing
+enrichment and firmware catalog controls. Enable or pause the six source modules under
+**Settings → System status → Vendor modules**. See [module operation](VENDOR_MODULES.md). A missing
 worker or deployment setting can leave a source unavailable. A healthy service
 does not establish complete feed coverage.
 

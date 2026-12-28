@@ -125,8 +125,8 @@ from beacon.vendor_modules import (
     archive_auto_configured,
     archive_available,
     archive_catalog_visible,
-    archive_download_status,
     archive_configured,
+    archive_download_status,
     module_audit_id,
     native_available,
     native_state,
@@ -878,7 +878,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             if "enabled" not in state:
                 return {"phase": "unavailable"}
             return {"can_manage": can_manage_source_sync(principal),
-                    "module_paused": module_paused(PRODUCTS[product].vendor.lower()), **status(state, time.time())}
+                    "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
+                    **status(state, time.time())}
         except (OSError, ValueError):
             return {"phase": "unavailable"}
 

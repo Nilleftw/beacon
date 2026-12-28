@@ -336,6 +336,10 @@ def main() -> int:
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_role))
             )
             for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+                "SELECT, UPDATE(enabled, ready) ON cve_selection",
+                "SELECT ON cve_archive_download",
+                "SELECT, UPDATE(enabled) ON native_vendor_modules",
+                "SELECT ON vendor_catalog_snapshots",
                 "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
                 "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
                 "EXECUTE ON FUNCTION public.set_entra_mail_permission(uuid,uuid,uuid,uuid,boolean)",

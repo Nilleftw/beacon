@@ -1,8 +1,8 @@
-# Vendor modules (development candidate)
+# Vendor modules
 
 ## Scope
 
-All six fully implemented vendors can be managed together under **Settings → System status → Vendor modules** when the hybrid candidate is configured. Existing vulnerability sources remain authoritative:
+The six supported vendor integrations can be enabled or paused together under **Settings → System status → Vendor modules** in standard installations. Existing vulnerability sources remain authoritative:
 
 | Vendor | Advisory source | Catalog and enrichment |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ All six fully implemented vendors can be managed together under **Settings → S
 
 Generic experimental CVE List identities are **not** presented as fully supported modules in a hybrid deployment. The standalone CVE List lab is unchanged and remains disposable. Its experimental Fortinet/Cisco CVE imports must never be enabled alongside native PSIRT.
 
-Existing native modules default to enabled on migration from v0.1.3. New archive-backed modules default to off. Module state is stored in PostgreSQL and included in normal database backups. On a new installation, optionally set `BEACON_INITIAL_VENDOR_MODULES` to a comma-separated list such as `fortinet,cisco,microsoft` or `none`. For the hybrid overlay, the three new vendor identifiers are also accepted: `palo_alto,ubiquiti,juniper`. This setting is applied only during initial setup and never overrides saved selections on a restart or upgrade.
+Existing native modules default to enabled on migration from v0.1.3. New archive-backed modules default to off. Module state is stored in PostgreSQL and included in normal database backups. On a new installation, optionally set `BEACON_INITIAL_VENDOR_MODULES` to a comma-separated list such as `fortinet,cisco,microsoft` or `none`. The three archive-backed vendor identifiers are also accepted: `palo_alto,ubiquiti,juniper`. This setting is applied only during initial setup and never overrides saved selections on a restart or upgrade.
 
 ## Behavior
 
@@ -31,7 +31,7 @@ The public-only firmware and lifecycle workers, and the optional Cisco Checker, 
 
 ## Automatic archive downloads
 
-The standard source-built and prebuilt Compose configurations in this development candidate include all six modules. No archive is downloaded until at least one of the three archive-backed modules is enabled. The native vendor feeds remain authoritative for Fortinet, Cisco and Microsoft. The CVE importer is database-only and has no egress. The existing public catalog worker downloads the shared archive, so this does not add another service beyond the verified two shared workers.
+The standard source-built and prebuilt Compose configurations include all six modules. No archive is downloaded until at least one of the three archive-backed modules is enabled. The native vendor feeds remain authoritative for Fortinet, Cisco and Microsoft. The CVE importer is database-only and has no egress. The existing public catalog worker downloads the shared archive, so this does not add another service beyond the verified two shared workers.
 
 The official [CVE List V5 releases](https://github.com/CVEProject/cvelistV5#releases) provide a daily baseline plus cumulative hourly deltas. Beacon checks release metadata every 15 minutes while selected modules are active. It downloads the baseline once for each new daily baseline digest (including after a missed day) and fetches only the cumulative delta when the baseline is unchanged. This avoids missing the final interval before midnight; relying on only yesterday's last hourly delta would not establish continuity.
 
@@ -43,9 +43,9 @@ An initial selection or a new baseline is indexed once for the selected vendors.
 
 Archive status, last verified release timestamp, downloaded state and failures are visible in System status. A failed or stale feed does not assert that devices are safe. The offline overlay prevents both public archive workers from starting by default.
 
-## Isolated development candidate
+## Reproduce isolated source acceptance
 
-**Not yet a release or a live installation.** Use a fresh project and synthetic or public evidence. With the standard source Compose configuration, no manual ZIP or additional overlay is required:
+**Acceptance testing only.** Use a fresh project and synthetic or public evidence. With the standard source Compose configuration, no manual ZIP or additional overlay is required:
 
 ```sh
 export COMPOSE_PROJECT_NAME=beacon-auto-test
@@ -96,7 +96,10 @@ The report found one release-blocking defect: prebuilt Compose passed the initia
 and archive capability to the credential initializer rather than database setup. Both
 `none` and `juniper` were ignored. The subsequent correction moves both settings to setup,
 matching source Compose. Setup applies the selection before workers start and only on a fresh
-database; existing selections remain unchanged. The prebuilt regression must be retested on
-beacon-dev with fresh projects for both explicit selections and a restart with changed
-configuration before release. The prior Docker measurements are from the revision above,
-not from the corrected candidate.
+database; existing selections remain unchanged. The targeted beacon-dev retest passed at revision `9aed5f4798ea917f03487d79deca2ea30a8dd86a`.
+Two fresh projects installed with `none` and `juniper` exactly as requested. Both started
+with zero native ingestion runs; the Juniper cache verified the official 16:00 release.
+Changing the environment and recreating setup preserved both selections; the UI, API and
+PostgreSQL agreed. Juniper indexing was pending at the final observation; the prior full
+ingestion acceptance was not repeated. The prior Docker measurements are from the revision
+above, not the corrected candidate.

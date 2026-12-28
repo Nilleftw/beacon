@@ -22,7 +22,7 @@ interface are not proof that the corresponding service is installed.
    when Microsoft sign-in is enabled.
 2. Open **Settings → System status**. Check the running build, source attempts
    and assessment jobs. Fortinet and Cisco public advisory sync starts in
-   online Compose installations; the initial history may take time. The advisory source table groups feed and history coverage per vendor. Expand a vendor for the recorded coverage window and queue details. A progressing queue shows Syncing, not Degraded. Cisco shares one queue for new and historical documents; Fortinet tracks history separately.
+   online Compose installations; the initial history may take time. The advisory source table groups feed and history coverage per vendor. Expand a vendor for the recorded coverage window and queue details. A progressing queue shows Syncing, not Degraded. Cisco shares one queue for new and historical documents; Fortinet tracks history separately. In **Vendor modules**, enable or pause each of the six supported vendors. The new Palo Alto Networks, Juniper and Ubiquiti modules default to off. Enabling one downloads a shared verified CVE archive and its updates; pausing retains imported evidence and work. See [module operation and storage](VENDOR_MODULES.md).
 3. Open **Settings → Sources** to manage CISA KEV enrichment, the optional
    Cisco Software Checker and firmware catalogs. Enable the catalogs that
    match your inventory. Each source row shows its last completed run and last successful sync or lookup when available. See [supported sources](SOURCES.md) and

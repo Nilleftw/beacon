@@ -192,7 +192,8 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
 )
 SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready, archive_baseline_sha256, archive_delta_sha256, "
-    "archive_cutoff_year, archive_current_ids, archive_baseline_failures, archive_delta_failures) ON cve_selection",
+    "archive_cutoff_year, archive_current_ids, archive_baseline_failures, "
+    "archive_delta_failures) ON cve_selection",
     "SELECT, UPDATE(state, checked_at, last_success_at, release_tag, published_at, "
     "baseline_sha256, delta_sha256) ON cve_archive_download",
     "SELECT ON native_vendor_modules",
@@ -489,7 +490,8 @@ def setup() -> None:
                     )
                     if archive_configured():
                         conn.execute(
-                            "UPDATE cve_selection SET enabled=(vendor=ANY(%s)),ready=false WHERE vendor=ANY(%s)",
+                            "UPDATE cve_selection SET enabled=(vendor=ANY(%s)),ready=false "
+                            "WHERE vendor=ANY(%s)",
                             (sorted(selected & ARCHIVE), sorted(ARCHIVE)),
                         )
                 conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",

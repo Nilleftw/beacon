@@ -1,6 +1,6 @@
 # Beacon
 
-Beacon is a free, open-source, self-hosted vulnerability management platform for network, security and server teams. Match Fortinet, Cisco and Windows Server security advisories against your inventory, prioritize work and coordinate fixes across customers and teams.
+Beacon is a free, open-source, self-hosted vulnerability management platform for network, security and server teams. Match security advisories against network devices and Windows Server inventory, prioritize work and coordinate fixes across customers and teams.
 
 <p align="center">
   <a href="https://nilleftw.github.io/beacon/"><strong>Try the live demo</strong></a> | <a href="#quick-install">Quick install</a> | <a href="docs/DOCUMENTATION.md">Documentation</a> | <a href="https://github.com/Nilleftw/beacon/releases/latest">Latest release</a>
@@ -26,8 +26,11 @@ Beacon is a free, open-source, self-hosted vulnerability management platform for
 | Fortinet | PSIRT advisories, firmware and lifecycle catalogs for supported product families |
 | Cisco | IOS, IOS XE, ASA, FTD, selected Meraki, ISE, Catalyst and WLC applicability |
 | Microsoft | Initial Windows Server 2019, 2022 and 2025 LTSC support via MSRC |
+| Palo Alto Networks | PAN-OS CVE records, documented models, releases and lifecycle |
+| Juniper | Junos OS and Junos OS Evolved CVE records and public model/release data |
+| Ubiquiti | Selected UniFi CVE records and public model/release data |
 
-Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
+Enable or pause individual vendors in **Settings → System status → Vendor modules**. The three new archive-based modules are off by default. See [module configuration](docs/VENDOR_MODULES.md). Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
 
 Beacon matches recorded inventory against vendor evidence; it does not scan or patch devices. This is an early release: validate it in your environment before production use.
 

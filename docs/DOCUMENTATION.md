@@ -22,6 +22,7 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [README](../README.md) | Guide | Installing or evaluating the app. Update when the main entry points or supported scope change. |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Current rule | Preparing a change or review. Update the shared workflow, not individual task notes. |
 | [Release notes](releases/README.md) | Index | Find published notes and pending versions. Update for every release and patch. |
+| [Beacon v0.1.4](releases/v0.1.4.md) | Release notes | Six opt-in vendor modules, automatic CVE archive, migration and verification. |
 | [Beacon v0.1.3](releases/v0.1.3.md) | Release notes | Inventory CSV, local password confirmation, About and verification. |
 | [Beacon v0.1.2](releases/v0.1.2.md) | Release notes | Python package rename and compatibility. |
 | [Beacon v0.1.1](releases/v0.1.1.md) | Release notes | Changes since v0.1.0, upgrade steps, limitations and verification. |
@@ -65,6 +66,10 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | Document | Kind | Read or update when |
 | --- | --- | --- |
 | [Advisory sources](SOURCES.md) | Current reference | Adding a source or changing coverage or provenance. Update coverage and known limits, not assumptions. |
+| [Vendor modules](VENDOR_MODULES.md) | Guide | Source selection, automatic archive acquisition, pause, resource requirements and acceptance evidence. |
+| [Public vendor catalog](PUBLIC_VENDOR_CATALOG.md) | Current reference | PAN-OS, UniFi and Junos model/release evidence and coverage limits. |
+| [PAN-OS validation](PANOS_VALIDATION.md) | Historical evidence | Reproduce limited version-boundary and qualifier validation. |
+| [CVE List experiment](CVE_LIST_EXPERIMENT.md) | Historical lab | Standalone isolated archive experiment; not the supported production deployment. |
 | [Windows Server](WINDOWS_SERVER.md) | Guide | Configure the server source, import verified OS build observations and review matching limits. |
 | [Synthetic fixtures](../tests/fixtures/README.md) | Provenance reference | Maintain synthetic test data without copying vendor documents. |
 | [Cisco Software Checker](CISCO_CHECKER.md) | Guide | Enabling or changing the optional authenticated lookup. Update supported setup, rate or cache behavior when it changes. |

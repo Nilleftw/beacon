@@ -236,6 +236,8 @@ for(const width of [1512,390,320])test('all help guides share layout and languag
  await expect(current('General').getByRole('heading',{name:'About Beacon'})).toBeVisible();
  await expect(current('General').getByText('Sign in with Microsoft',{exact:true})).toBeVisible();
  await expect(current('General').getByText('SMTP',{exact:true})).toBeVisible();
+ await expect(current('General').getByRole('link',{name:'System status',exact:true})).toHaveAttribute('href','#/system');
+ await expect(current('General').getByText('Palo Alto Networks, Juniper and Ubiquiti',{exact:false})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('general-dark.png'),fullPage:true,animations:'disabled'});
  await link('Network & Security').press('Enter');
@@ -247,6 +249,8 @@ for(const width of [1512,390,320])test('all help guides share layout and languag
  await expect(current('Servers').getByRole('heading',{name:'Snabbguide för Windows Server'})).toBeVisible();
  await choose(0,'Allmänt');
  await expect(current('Allmänt').getByRole('heading',{name:'Om Beacon'})).toBeVisible();
+ await expect(current('Allmänt').getByText('Palo Alto Networks, Juniper och Ubiquiti',{exact:false})).toBeVisible();
+ await expect(current('Allmänt').getByRole('link',{name:'System status',exact:true})).toHaveAttribute('href','#/system');
  await page.getByRole('button',{name:'Light mode',exact:true}).click();
  await page.screenshot({path:info.outputPath('general-light.png'),fullPage:true,animations:'disabled'});
  await choose(2,'Servers');
