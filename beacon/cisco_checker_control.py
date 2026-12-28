@@ -21,7 +21,7 @@ from beacon.cisco_first_fixed import cache_dir
 HEARTBEAT_TTL = 120
 VALID_WORKER_PHASES = {
     "disabled", "unconfigured", "invalid configuration", "waiting for fresh assessment",
-    "idle", "active", "retry scheduled", "deferred",
+    "idle", "active", "retry scheduled", "deferred", "vendor paused",
 }
 
 
@@ -162,12 +162,16 @@ class CheckerEnabled(BaseModel):
 def install_routes(
     app: FastAPI, read_scope: Callable[[Request], object], operator_scope: Callable[[Request], object],
     can_manage: Callable[[Request], bool],
+    module_paused: Callable[[], bool] = lambda: False,
 ) -> None:
     """Callers supply the existing authenticated read and Operator+CSRF guards."""
     def controls(operator: bool) -> dict[str, object]:
         file = credential_file() if operator else None
+        state = status(configured_directory(), time.time())
+        if module_paused():
+            state["phase"] = "vendor paused"
         return {
-            **status(configured_directory(), time.time()),
+            **state,
             "can_manage": operator,
             "can_configure": file is not None,
             "credentials_saved": bool(file and file.is_file()),

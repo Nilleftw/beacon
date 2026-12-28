@@ -51,6 +51,7 @@ def test_worker_is_opt_in_and_reports_source_error_without_detail(monkeypatch, c
         worker.main()
     monkeypatch.setenv("BEACON_ENABLE_SOURCE_WORKER", "1")
     monkeypatch.setattr(worker, "engine_from_env", lambda: engine)
+    monkeypatch.setattr(worker, "wait_enabled", lambda *_args, **_kwargs: True)
 
     def failed_sync(_engine, _archive, *, newest_first):
         assert newest_first

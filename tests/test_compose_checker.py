@@ -24,6 +24,7 @@ def test_default_worker_isolation(file):
     assert plan["networks"] == ["database"] and client["networks"] == ["egress"]
     control, credentials = "/var/lib/beacon/checker-control", "/var/lib/beacon/checker-credentials"
     assert client["environment"] == {
+        "BEACON_RUNTIME_VENDOR_MODULES_DIR": "/var/lib/beacon/vendor-modules",
         "BEACON_RUNTIME_CISCO_CHECKER_CACHE": "/var/lib/beacon/checker",
         "BEACON_RUNTIME_CISCO_CHECKER_DIR": control,
         "BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR": credentials,
@@ -38,6 +39,7 @@ def test_default_worker_isolation(file):
     assert f"checker_credentials:{credentials}" in services["web"]["volumes"]
     assert "checker_cache:/var/lib/beacon/checker:ro" in services["web"]["volumes"]
     assert "checker_plan:/var/lib/beacon/plan:ro" in client["volumes"]
+    assert "vendor_modules:/var/lib/beacon/vendor-modules:ro" in client["volumes"]
     assert client["read_only"] and client["cap_drop"] == ["ALL"]
     secret, = [v for v in client["volumes"] if isinstance(v, dict)]
     assert secret["target"] == str(worker.SECRET) and secret["read_only"]

@@ -1,0 +1,49 @@
+# Six-vendor hybrid candidate. Combine with compose.yaml on a disposable project.
+# Native feeds remain authoritative; import CVE List records ONLY for the three new vendors.
+services:
+  web:
+    environment:
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+  setup:
+    environment:
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+  cvelist:
+    image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
+    pull_policy: never
+    restart: on-failure
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [database]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+    command: [python, -m, tools.compose_service, cvelist]
+    volumes:
+      - type: bind
+        source: ${BEACON_CVE_LIST_ARCHIVE:?Set to the absolute path of the inner cves.zip snapshot}
+        target: /var/lib/beacon/cvelist/cves.zip
+        read_only: true
+        bind:
+          create_host_path: false
+  vendor-catalog:
+    image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [database, egress]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
+    command: [python, -m, tools.compose_service, vendor-catalog]

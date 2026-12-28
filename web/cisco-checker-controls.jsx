@@ -10,6 +10,7 @@ const phases={
  unavailable:'No recent status from Cisco Software Checker. Check whether Beacon is offline or the checker and checker-plan services have stopped.',
  unconfigured:'Set up Cisco API credentials before enabling lookups.',
  disabled:'Authenticated lookups are off. An in-progress lookup may finish.',
+ 'vendor paused':'Cisco vendor module paused. Saved preferences are retained.',
  starting:'Authenticated lookups are on. Waiting for the lookup service to start.',
  'waiting for fresh assessment':'Waiting for a fresh assessment.',
  idle:'On. No lookups are pending.',
@@ -89,7 +90,7 @@ export function CiscoCheckerControl({compact=false}){
    {state?.requested&&!state.enabled?' The saved setting is on, but no lookups can run right now.':''}</p>;
  const control=state?.can_manage&&<Toggle id="cisco-checker-enabled" size={compact?"sm":"md"} {...(compact?{'aria-label':'Authenticated Cisco lookups'}:{labelText:'Authenticated Cisco lookups'})}
     labelA="Off" labelB="On" toggled={state.enabled===true}
-    aria-disabled={busy||undefined} disabled={!(state.enabled?state.can_disable:state.can_enable)}
+    aria-disabled={busy||undefined} disabled={state.phase==='vendor paused'||!(state.enabled?state.can_disable:state.can_enable)}
     onToggle={toggle}/>;
  return <SourceControlRow compact={compact} title="Cisco Software Checker" status={compact?<SourceState phase={state?.phase} requested={state?.requested&&!state.enabled&&state.phase!=='unconfigured'}/>:status} toggle={control}
   times={compact&&state&&<SourceRunTimes unavailable={state?.phase==='unavailable'} lookup success={state?.last_lookup_at} successLabel="Last successful lookup" successSuffix={state?.last_lookup_confirmed===true?' (fix confirmed)':state?.last_lookup_confirmed===false?' (fix not confirmed)':''}/>}
@@ -101,7 +102,7 @@ export function CiscoCheckerControl({compact=false}){
   {!compact&&state?.last_lookup_at&&<p>Last successful lookup: {formatRegionalDateTime(state.last_lookup_at)}
    {state.last_lookup_confirmed===true?' (fix confirmed)':state.last_lookup_confirmed===false?' (fix not confirmed)':''}.</p>}
 
-  {state?.can_manage&&state.requested&&!state.enabled&&state.can_disable&&
+  {state?.can_manage&&state.phase!=='vendor paused'&&state.requested&&!state.enabled&&state.can_disable&&
     <Button size="sm" kind="secondary" disabled={busy} onClick={()=>toggle(false)}>Turn off saved setting</Button>}
   {state?.can_manage&&state?.can_configure&&<>
    <div><Button ref={manageButton} kind="secondary" size="sm" disabled={busy}

@@ -119,6 +119,17 @@ from beacon.team_registry import (
     rename_registered_team,
 )
 from beacon.technician_work import technician_work_items
+from beacon.vendor_modules import (
+    ARCHIVE,
+    NATIVE,
+    archive_catalog_visible,
+    archive_configured,
+    module_audit_id,
+    native_available,
+    native_state,
+    projection_worker,
+    publish_if_configured,
+)
 from beacon.workflow import (
     MAX_WORKFLOW_BATCH_SIZE,
     WorkflowChange,
@@ -558,7 +569,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             bootstrap_password_hash(conn, local, "local" if local_mode else "hybrid")
                     except PermissionError:
                         raise RuntimeError("Bootstrap Operator credential state is unavailable") from None
-            yield
+            with projection_worker(engine):
+                yield
         finally:
             engine.dispose()
 
@@ -779,7 +791,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     from beacon.cisco_checker_control import install_routes as install_checker_routes
 
-    install_checker_routes(app, request_scope, require_source_sync_operator, can_manage_checker)
+    install_checker_routes(app, request_scope, require_source_sync_operator, can_manage_checker,
+                           lambda: module_paused("cisco"))
 
     from beacon.smtp_settings import install_routes as install_smtp_settings_routes
 
@@ -842,12 +855,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             for row in read_catalog(directory)
         ]}
 
+    def module_paused(vendor: str) -> bool:
+        with engine.begin() as conn:
+            return not native_state(conn).get(vendor, False)
+
     @app.get("/api/product-releases/{product}/sync")
     def product_sync_status(product: str, request: Request) -> dict[str, object]:
         import time
 
         from beacon.fortios_sync import read, status
-        from beacon.product_releases import directories
+        from beacon.product_releases import PRODUCTS, directories
 
         principal, _ = request_scope(request)
         directory = directories().get(product)
@@ -857,7 +874,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             state = read(directory)
             if "enabled" not in state:
                 return {"phase": "unavailable"}
-            return {"can_manage": can_manage_source_sync(principal), **status(state, time.time())}
+            return {"can_manage": can_manage_source_sync(principal),
+                    "module_paused": module_paused(PRODUCTS[product].vendor.lower()), **status(state, time.time())}
         except (OSError, ValueError):
             return {"phase": "unavailable"}
 
@@ -868,7 +886,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         import time
 
         from beacon.fortios_sync import configure, read
-        from beacon.product_releases import directories
+        from beacon.product_releases import PRODUCTS, directories
 
         require_source_sync_operator(request)
         directory = directories().get(product)
@@ -877,7 +895,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         try:
             if "enabled" not in read(directory):
                 raise ValueError("Worker has not initialized")
-            return {"can_manage": True, **configure(directory, setting == "enabled", time.time())}
+            return {"can_manage": True, "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
+                    **configure(directory, setting == "enabled", time.time())}
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail={"code": "PRODUCT_SYNC_UNAVAILABLE"}) from None
 
@@ -893,7 +912,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             return {"phase": "not_configured"}
         manage = can_manage_source_sync(principal)
         try:
-            return {"can_manage": manage, **status(read(directory), time.time())}
+            return {"can_manage": manage, "module_paused": module_paused("fortinet"),
+                    **status(read(directory), time.time())}
         except (OSError, ValueError):
             return {"phase": "unavailable"}
 
@@ -909,6 +929,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         directory = configured_directory()
         if directory is None:
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
+        if module_paused("fortinet"):
+            raise HTTPException(409, detail={"code": "VENDOR_MODULE_PAUSED"})
         try:
             state = request_refresh(directory, time.time())
         except (OSError, ValueError):
@@ -932,7 +954,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if directory is None:
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
         try:
-            return {"can_manage": True, **configure(directory, setting == "enabled", time.time())}
+            return {"can_manage": True, "module_paused": module_paused("fortinet"),
+                    **configure(directory, setting == "enabled", time.time())}
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"}) from None
 
@@ -1038,15 +1061,23 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             if name is None:
                 raise HTTPException(status_code=404, detail={"code": "TENANT_NOT_FOUND"})
             cve_lab = os.environ.get("BEACON_CVE_LIST_LAB") == "1"
-            cve_health = latest_source_run(connection, "CVE_LIST_LAB") if cve_lab else None
+            archive_enabled = archive_catalog_visible()
+            native_modules = native_state(connection)
+            cve_health = latest_source_run(connection, "CVE_LIST_LAB") if archive_enabled else None
             cve_modules = connection.execute(text("""
                 SELECT count(*) FILTER (WHERE enabled) AS enabled,
                     count(*) FILTER (WHERE enabled AND NOT ready) AS pending
-                FROM cve_selection
-            """)).one() if cve_lab else None
+                FROM cve_selection WHERE vendor=ANY(:vendors)
+            """), {"vendors": sorted(cvelist.VENDORS if cve_lab else ARCHIVE)}).one() if archive_enabled else None
             cve_complete = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
                 IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
-            )) if cve_lab else None
+            )) if archive_enabled else None
+            cve_source_health = {
+                "coverage": "CVE_LIST_LAB", "latest_run": cve_health,
+                "last_complete_sync": cve_complete,
+                "enabled_modules": cve_modules.enabled if cve_modules else 0,
+                "pending_modules": cve_modules.pending if cve_modules else 0,
+            }
             source_health = latest_source_run(connection, "FORTINET_CURRENT_RSS")
             if source_health is not None:
                 source_health.pop("pending_count")
@@ -1108,14 +1139,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             ),
             "fortinet_scope_review": scope_review,
             **({"cve_list_lab": True} if cve_lab else {}),
+            "vendor_modules": not cve_lab,
+            "archive_modules": archive_configured(),
             "source_health_by_vendor": ({
-                "cvelist": {"coverage": "CVE_LIST_LAB", "latest_run": cve_health,
-                            "last_complete_sync": cve_complete,
-                            "enabled_modules": cve_modules.enabled if cve_modules else 0,
-                            "pending_modules": cve_modules.pending if cve_modules else 0}
+                "cvelist": cve_source_health,
             } if cve_lab else {
+                **({"cvelist": cve_source_health} if archive_enabled else {}),
                 "fortinet": {
                     "coverage": "CURRENT_RSS_ONLY",
+                    "module_enabled": native_modules.get("fortinet", False),
+                    "deployment_available": native_available(),
                     "latest_run": source_health,
                     "last_complete_sync": last_complete_sync,
                     "history": {
@@ -1131,6 +1164,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 },
                 "cisco": {
                     "coverage": "CISCO_INCREMENTAL_CHANGES",
+                    "module_enabled": native_modules.get("cisco", False),
+                    "deployment_available": native_available(),
                     "latest_run": cisco_health,
                     "last_complete_sync": last_complete_cisco,
                     "history": {
@@ -1224,7 +1259,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/vendor-catalogs")
     def vendor_catalogs(request: Request) -> dict[str, object]:
         principal, tenant = request_scope(request)
-        if os.environ.get("BEACON_CVE_LIST_LAB") != "1":
+        if not archive_catalog_visible():
             return {"items": []}
         with engine.begin() as conn:
             authorize(conn, principal, tenant)
@@ -1234,15 +1269,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             """)).mappings().all()
         return {"items": [dict(row) for row in rows]}
 
-    if os.environ.get("BEACON_CVE_LIST_LAB") == "1":
-        @app.get("/api/sources/cvelist")
-        def cve_selection(request: Request) -> dict[str, object]:
-            from sqlalchemy import text
-
-            principal, tenant = request_scope(request)
-            with engine.begin() as conn:
-                authorize(conn, principal, tenant)
-                rows = conn.execute(text("""
+    def archive_module_rows(conn: Connection, vendors: frozenset[str]) -> list[dict[str, object]]:
+        rows = conn.execute(text("""
                     SELECT s.*, CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
                         c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
@@ -1257,24 +1285,100 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         (SELECT count(DISTINCT r.vendor_advisory_id)
                         FROM advisory_revisions r WHERE r.vendor=s.vendor
                         AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
-                    FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor) ORDER BY s.vendor
-                """)).mappings().all()
-            return {"items": [dict(row) for row in rows], "can_manage": can_manage_source_sync(principal)}
+                    FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor)
+                    WHERE s.vendor=ANY(:vendors) ORDER BY s.vendor
+                """), {"vendors": sorted(vendors)}).mappings().all()
+        return [dict(row, source_kind="cvelist", deployment_available=True) for row in rows]
+
+    @app.get("/api/vendor-modules")
+    def vendor_modules(request: Request) -> dict[str, object]:
+        principal, tenant = request_scope(request)
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            rows = conn.execute(text("""
+                SELECT n.vendor,n.enabled,
+                    (SELECT count(*) FROM advisories a WHERE a.vendor=n.vendor) AS retained
+                FROM native_vendor_modules n ORDER BY n.vendor
+            """)).mappings().all()
+            items: list[dict[str, object]] = [
+                dict(row, source_kind="native", ready=row["enabled"], available=None,
+                     deployment_available=native_available()
+                     and (row["vendor"] != "microsoft" or microsoft_available()))
+                for row in rows
+            ]
+            if archive_configured():
+                items.extend(archive_module_rows(conn, ARCHIVE))
+        return {"items": items, "can_manage": can_manage_source_sync(principal)}
+
+    def configure_archive_module(conn: Connection, vendor: str, enabled: bool) -> None:
+        if not conn.execute(text("""
+            UPDATE cve_selection SET enabled=:enabled,
+                ready=CASE WHEN enabled=:enabled THEN ready ELSE false END
+            WHERE vendor=:vendor
+        """), {"enabled": enabled, "vendor": vendor}).rowcount:
+            raise HTTPException(404)
+
+    @app.put("/api/vendor-modules/{vendor}/{state}")
+    def configure_vendor_module(request: Request, vendor: str,
+                                state: Literal["enabled", "disabled"]) -> dict[str, bool]:
+        principal, tenant = request_scope(request, write=True)
+        from beacon.audit import record_audit
+        from beacon.directory_admin import directory_role
+
+        enabled = state == "enabled"
+        if isinstance(settings, ApiSettings):
+            installation_tenant = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            installation_tenant = settings.oidc.customer_tenant_id
+        else:
+            installation_tenant = settings.oidc.default_workspace_id or tenant
+        with engine.begin() as conn:
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            authorize(conn, principal, installation_tenant, write=True)
+            if vendor in NATIVE:
+                before = conn.scalar(
+                    text("SELECT enabled FROM native_vendor_modules WHERE vendor=:vendor FOR UPDATE"),
+                    {"vendor": vendor},
+                )
+                if before is None:
+                    raise HTTPException(404)
+                conn.execute(text("""
+                    UPDATE native_vendor_modules SET enabled=:enabled WHERE vendor=:vendor
+                """), {"enabled": enabled, "vendor": vendor})
+            elif archive_configured() and vendor in ARCHIVE:
+                before = conn.scalar(
+                    text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR UPDATE"),
+                    {"vendor": vendor},
+                )
+                configure_archive_module(conn, vendor, enabled)
+            else:
+                raise HTTPException(404)
+            if before != enabled:
+                record_audit(
+                    conn, installation_tenant, principal.id,
+                    "VENDOR_MODULE_ENABLED" if enabled else "VENDOR_MODULE_DISABLED", module_audit_id(vendor),
+                )
+        if vendor in NATIVE:
+            publish_if_configured(engine)
+        return {"enabled": enabled}
+
+    if os.environ.get("BEACON_CVE_LIST_LAB") == "1":
+        @app.get("/api/sources/cvelist")
+        def cve_selection(request: Request) -> dict[str, object]:
+            principal, tenant = request_scope(request)
+            with engine.begin() as conn:
+                authorize(conn, principal, tenant)
+                rows = archive_module_rows(conn, frozenset(cvelist.VENDORS))
+            return {"items": rows, "can_manage": can_manage_source_sync(principal)}
 
         @app.put("/api/sources/cvelist/{vendor}/{state}")
         def select_cve_vendor(request: Request, vendor: str,
                               state: Literal["enabled", "disabled"]) -> dict[str, bool]:
-            from sqlalchemy import text
-
             require_source_sync_operator(request)
             enabled = state == "enabled"
             with engine.begin() as conn:
-                if not conn.execute(text("""
-                    UPDATE cve_selection SET enabled=:enabled,
-                        ready=CASE WHEN enabled=:enabled THEN ready ELSE false END
-                    WHERE vendor=:vendor
-                """), {"enabled": enabled, "vendor": vendor}).rowcount:
-                    raise HTTPException(404)
+                configure_archive_module(conn, vendor, enabled)
             return {"enabled": enabled}
 
     @app.get("/api/sources/msrc")
@@ -1293,9 +1397,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 "SELECT month, lease_until > now() AS running FROM msrc_requests"
             )).first()
             enabled = conn.scalar(text("SELECT automatic_enabled FROM msrc_settings"))
+            module_enabled = native_state(conn).get("microsoft", False)
             checked, total = coverage_status(conn)
         return {"can_manage": can_manage_source_sync(principal),
                 "available": microsoft_available(), "automatic_enabled": enabled,
+                "module_paused": not module_enabled,
                 "queued": pending.month if pending else None,
                 "running": bool(pending and pending.running),
                 "finished": last.completed_at if last else None,
@@ -1334,6 +1440,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         if not date(2018, 10, 1) <= selected <= date.today():
             raise HTTPException(422, detail={"code": "INVALID_MONTH"})
         with engine.begin() as conn:
+            if not native_state(conn).get("microsoft", False):
+                raise HTTPException(409, detail={"code": "VENDOR_MODULE_PAUSED"})
             queued = conn.scalar(text(
                 "INSERT INTO msrc_requests(month) VALUES (:month) ON CONFLICT DO NOTHING RETURNING month"
             ), {"month": selected.strftime("%Y-%b")})

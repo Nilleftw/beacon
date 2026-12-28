@@ -128,6 +128,7 @@ LOCK = 1198874301
 
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "SELECT, UPDATE(enabled, ready) ON cve_selection",
+    "SELECT, UPDATE(enabled) ON native_vendor_modules",
     "SELECT ON vendor_catalog_snapshots",
     "SELECT, INSERT, UPDATE ON report_mail_jobs",
     "EXECUTE ON FUNCTION public.report_mail_actor_valid(uuid,text,uuid[])",
@@ -190,6 +191,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
 )
 SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready) ON cve_selection",
+    "SELECT ON native_vendor_modules",
     "SELECT, INSERT, UPDATE ON vendor_catalog_snapshots",
     "EXECUTE ON FUNCTION public.seed_public_panos_models(jsonb)",
     "EXECUTE ON FUNCTION public.seed_public_network_models(text,text,jsonb)",
@@ -471,6 +473,21 @@ def setup() -> None:
                 (operator, evaluator),
             ).fetchone()
             if installed == (False, False, False):
+                from beacon.vendor_modules import ARCHIVE, NATIVE, archive_configured, initial_selection
+
+                selected = initial_selection(
+                    os.environ.get("BEACON_INITIAL_VENDOR_MODULES", ""), archive=archive_configured(),
+                )
+                if selected is not None:
+                    conn.execute(
+                        "UPDATE native_vendor_modules SET enabled=(vendor=ANY(%s))",
+                        (sorted(selected & NATIVE),),
+                    )
+                    if archive_configured():
+                        conn.execute(
+                            "UPDATE cve_selection SET enabled=(vendor=ANY(%s)),ready=false WHERE vendor=ANY(%s)",
+                            (sorted(selected & ARCHIVE), sorted(ARCHIVE)),
+                        )
                 conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
                              (tenant, "Beacon workspace"))
                 for principal, role in ((operator, "admin"), (evaluator, "analyst")):

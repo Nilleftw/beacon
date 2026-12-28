@@ -25,6 +25,7 @@ from beacon.cisco_checker_control import (
 )
 from beacon.cisco_first_fixed import Scope, cache_dir
 from beacon.production_guard import verify_production_database
+from beacon.vendor_modules import native_enabled, projected_enabled, projected_state
 from tools.run_cisco_checker import authorized_pending, consume, save
 from tools.run_prod_worker import WorkerSettings
 
@@ -74,6 +75,9 @@ def _cycle() -> tuple[str, bool]:
     values = _credentials()
     if values is None:
         return "unconfigured", False
+    module = projected_state("cisco")
+    if module is not True:
+        return ("vendor paused" if module is False else "deferred"), True
     directory = configured_directory()
     if not enabled(directory):
         return "disabled", True
@@ -88,11 +92,11 @@ def _cycle() -> tuple[str, bool]:
 
     def candidates(end: float) -> Iterator[tuple[Scope, dict[str, object]]]:
         for scope, tracking in plan["rows"]:
-            if not enabled(directory):
+            if not enabled(directory) or not projected_enabled("cisco"):
                 return
             yield Scope(**scope), tracking
 
-    if not enabled(directory):
+    if not enabled(directory) or not projected_enabled("cisco"):
         return "disabled", True
 
     with httpx.Client(trust_env=False, headers={"Accept-Encoding": "identity"}) as client:
@@ -149,7 +153,7 @@ def main() -> None:
         next_publish = 0.0
         while True:
             now = time.monotonic()
-            if not enabled(configured_directory()):
+            if not native_enabled(engine, "cisco") or not enabled(configured_directory()):
                 next_publish = 0.0
             elif now >= next_publish:
                 publish(engine, settings)

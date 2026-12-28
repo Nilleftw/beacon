@@ -145,7 +145,7 @@ function MicrosoftSource(){
   }catch{setError(true);}
   finally{setBusy(false);}
  }
- const status=state?.available===false?'Unavailable in offline mode':
+ const status=state?.module_paused?'Vendor module paused':state?.available===false?'Unavailable in offline mode':
   state?.queued?(state.running?'Syncing · ':'Queued · ')+microsoftMonthLabel(state.queued):
   state?.index_status==='FAILED'?'Microsoft index unavailable':
   state?.status?microsoftMonthLabel(state.month)+' · '+({COMPLETE:'Synced',FAILED:'Sync failed',INCOMPLETE:'Incomplete'}[state.status]??'Status unavailable'):state?.automatic_enabled?'Automatic sync on':'No release synced';
@@ -154,13 +154,13 @@ function MicrosoftSource(){
   times={<SourceRunTimes finished={state?.finished} success={state?.success} result={state?.status==='COMPLETE'?'success':'failed'}/>}
   feedback={error&&<InlineNotification lowContrast kind="error" title="Microsoft sync unavailable" hideCloseButton/>}
   toggle={state?.can_manage&&state.available!==false&&<Toggle id="msrc-periodic-sync" size="sm" labelA="Off" labelB="On"
-   aria-label="Automatic Microsoft advisory sync" toggled={state.automatic_enabled===true} aria-disabled={busy||undefined} onToggle={toggle}/>}>
+   aria-label="Automatic Microsoft advisory sync" toggled={state.automatic_enabled===true} disabled={state.module_paused===true} aria-disabled={busy||undefined} onToggle={toggle}/>}>
   <p className="settings-section-description">Automatically discover Windows Server advisory revisions and import newer or missing months first. Unchanged months are not downloaded again.</p>
   {state?.index_checked&&<p>Last index check: {formatRegionalDateTime(state.index_checked)}.</p>}
   {state?.known_months>0&&<p>Verified releases: {state.confirmed_months} of {state.known_months}. Missing or changed releases leave coverage incomplete.</p>}
   {state?.can_manage&&state.available!==false&&<Stack gap={3}>
    <TextInput id="msrc-month" type="month" labelText="Release month" value={month} onChange={event=>setMonth(event.target.value)}/>
-   <Button kind="secondary" size="sm" onClick={sync} disabled={busy||!month||!!state.queued}>Sync month</Button>
+   <Button kind="secondary" size="sm" onClick={sync} disabled={busy||state.module_paused||!month||!!state.queued}>Sync month</Button>
   </Stack>}
  </SourceControlRow>;
 }

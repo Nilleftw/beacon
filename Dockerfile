@@ -34,8 +34,8 @@ RUN pip install --no-cache-dir uv==0.13.10 \
           /var/lib/beacon/fortios-sync/.volume /var/lib/beacon/kev-sync/.volume \
           /var/lib/beacon/lifecycle-fortinet/.volume /var/lib/beacon/lifecycle-cisco/.volume
 # Keep optional runtime volume preparation independent of locked dependency installation.
-RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/entra-graph-settings \
- && touch /var/lib/beacon/entra-graph-settings/.volume
+RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/vendor-modules /var/lib/beacon/entra-graph-settings \
+ && touch /var/lib/beacon/vendor-modules/.volume /var/lib/beacon/entra-graph-settings/.volume
 COPY LICENSE NOTICE ./
 COPY alembic.ini ./
 COPY beacon/ ./beacon/

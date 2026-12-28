@@ -674,11 +674,12 @@ const sourceDefinitions=[
  {key:'fortinet',name:'Fortinet',source:'Fortinet PSIRT feed'},
  {key:'cisco',name:'Cisco',source:'Cisco PSIRT change index'},
 ];
-const selectedSourceDefinitions=context=>context?.cve_list_lab?[{key:'cvelist',name:'CVE List',source:'Official CVE List V5 (experimental snapshot)'}]:sourceDefinitions;
+const archiveSource={key:'cvelist',name:'CVE List',source:'Official CVE List V5 (retained snapshot)'};
+const selectedSourceDefinitions=context=>context?.cve_list_lab?[archiveSource]:context?.archive_modules?[...sourceDefinitions,archiveSource]:sourceDefinitions;
 function MicrosoftStatus(){
  const result=useLoad(signal=>api('/api/sources/msrc',{signal}),[]);
  const state=result.value;
- const text=result.error?'Unavailable':!state?'Checking…':state.queued?'Queued · '+microsoftMonthLabel(state.queued):
+ const text=result.error?'Unavailable':!state?'Checking…':state.module_paused?'Paused':state.queued?'Queued · '+microsoftMonthLabel(state.queued):
   state.status==='FAILED'?'Sync failed · '+microsoftMonthLabel(state.month):state.success?
    (Date.now()-Date.parse(state.success)>7*86400000?'Stale · ':'Last sync · ')+microsoftMonthLabel(state.month):'No releases synced';
  return <Link href="#/settings/sources">MSRC: {text}</Link>;
@@ -2227,7 +2228,7 @@ function SystemPage(){
    ?<span title={revision}>{revision.slice(0,12)}</span>:'Not recorded'}</span></>}
  </>;
  return <SettingsPage className="system-page" title="System status" returnLink={['#/settings','Settings']} description={description}>
-  {context.value?.cve_list_lab&&<CveVendors vendorName={vendorName} onStatusChange={refreshModuleContext}/>}
+  {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onStatusChange={refreshModuleContext}/>}
   <SystemIssues sources={sources} sourceError={context.error} deliveries={failedDeliveries}
    onSyncHistory={()=>openHistory(1)} onDeliveryHistory={()=>openHistory(2)}/>
   {sources&&<SyncOverview sources={sources}/>}

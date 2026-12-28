@@ -13,11 +13,20 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from beacon.db import Asset, AuditEvent, DeviceModel, NotificationOutbox, Site, Tenant, WorkflowEvent
 from beacon.inventory import TrustedPrincipal, authorize, global_role
+from beacon.vendor_modules import ARCHIVE, NATIVE, module_audit_id
 
 FAILED_LOGIN_ACTIONS = frozenset({"LOGIN_FAILED", "LOGIN_FAILURES_SUPPRESSED"})
 SMTP_AUDIT_ACTIONS = frozenset({"SMTP_SETTINGS_CHANGE_REQUESTED", "SMTP_SETTINGS_CHANGED",
                                 "SMTP_SETTINGS_CHANGE_FAILED"})
-SECURITY_ACTIONS = FAILED_LOGIN_ACTIONS | SMTP_AUDIT_ACTIONS | {"LOGIN_POLICY_CHANGED"}
+VENDOR_MODULE_ACTIONS = frozenset({"VENDOR_MODULE_ENABLED", "VENDOR_MODULE_DISABLED"})
+SECURITY_ACTIONS = (FAILED_LOGIN_ACTIONS | SMTP_AUDIT_ACTIONS | VENDOR_MODULE_ACTIONS
+                    | {"LOGIN_POLICY_CHANGED"})
+MODULE_LABELS = {
+    module_audit_id(vendor): {
+        "fortinet": "Fortinet", "cisco": "Cisco", "microsoft": "Microsoft",
+        "palo_alto": "Palo Alto Networks", "ubiquiti": "Ubiquiti", "juniper": "Juniper",
+    }[vendor] for vendor in NATIVE | ARCHIVE
+}
 _ANONYMOUS = UUID(int=0)
 _FAILURE_CAP = 4
 _last_warning = float("-inf")
@@ -265,6 +274,8 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
             row.update(record_type="Local sign-in settings")
         elif action in SMTP_AUDIT_ACTIONS:
             row.update(record_type="SMTP configuration")
+        elif action in VENDOR_MODULE_ACTIONS:
+            row.update(record_type="Vendor module", record_label=MODULE_LABELS.get(object_id))
         elif action in {"LOGIN_SUCCEEDED", "LOGOUT_SUCCEEDED"}:
             row.update(record_type="Session")
         elif action == "FINDINGS_EXPORTED":

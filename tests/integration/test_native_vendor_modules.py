@@ -1,0 +1,239 @@
+"""Use an isolated PostgreSQL installation only; native feed requests are synthetic."""
+
+import json
+import os
+import sys
+from unittest.mock import Mock
+from uuid import uuid4
+from zipfile import ZipFile
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, insert, text
+from test_tenant_isolation import tenant_context  # noqa: F401
+
+from beacon.api import ProductionApiSettings
+from beacon.db import Advisory, AdvisoryRevision, ManagedLocalAccount, MspGrant
+from beacon.local_auth import LocalAuthSettings, hash_password
+from beacon.production import create_production_app
+from beacon.sessions import CSRF_COOKIE_NAME
+from beacon.vendor_modules import ARCHIVE, NATIVE, native_enabled, projected_enabled, publish
+from tools import (
+    run_cisco_source_worker,
+    run_fortinet_history_worker,
+    run_fortinet_source_worker,
+    run_msrc_source_worker,
+)
+from tools.cvelist_lab import check_db
+from tools.cvelist_selection import sync_pending
+
+pytestmark = pytest.mark.integration
+ORIGIN = "https://native-modules.example.test"
+PASSWORD = "synthetic-native-module-password"
+
+
+def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
+    owner_url = os.environ.get("BEACON_DATABASE_URL")
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not owner_url or not source_url:
+        pytest.skip("isolated catalog lab not configured")
+    owner, source = create_engine(owner_url), create_engine(source_url)
+    try:
+        with source.begin() as conn:
+            assert not conn.scalar(
+                text(
+                    "SELECT has_table_privilege(current_user,'public.native_vendor_modules',"
+                    "'UPDATE,INSERT,DELETE')"
+                )
+            )
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=false"))
+        current = Mock(
+            return_value={
+                "status": "COMPLETE",
+                "feed_sha256": "synthetic",
+                "discovered": 0,
+                "attempted": 0,
+                "imported": [],
+                "failures": [],
+            }
+        )
+        history = Mock(return_value={"complete": True, "catalog_error": None, "failures": []})
+        cisco = Mock(return_value={"failure_count": 0})
+        lifecycle = Mock()
+        msrc = Mock(return_value=True)
+        for worker, flag, method, call in (
+            (run_fortinet_source_worker, "BEACON_ENABLE_SOURCE_WORKER", "sync_current_to_db", current),
+            (run_fortinet_history_worker, "BEACON_ENABLE_HISTORY_WORKER", "sync_historical_catalog", history),
+            (run_cisco_source_worker, "BEACON_ENABLE_CISCO_WORKER", "sync_cycle", cisco),
+        ):
+            monkeypatch.setenv(flag, "1")
+            monkeypatch.setattr(worker, "engine_from_env", lambda: source)
+            monkeypatch.setattr(worker, method, call)
+        monkeypatch.setattr(run_fortinet_history_worker, "record_fortinet_history", Mock())
+        monkeypatch.setattr(run_cisco_source_worker, "refresh_asa_lifecycle", lifecycle)
+        monkeypatch.setattr(run_msrc_source_worker, "consume", msrc)
+        monkeypatch.setattr(run_msrc_source_worker, "automatic_cycle", Mock())
+        for enabled in (False, True):
+            if enabled:
+                with owner.begin() as conn:
+                    conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+            for worker, opts in (
+                (run_fortinet_source_worker, []),
+                (run_fortinet_history_worker, []),
+                (run_cisco_source_worker, ["--supported-families"]),
+            ):
+                monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), "--once", *opts])
+                assert worker.main() == 0
+            assert run_msrc_source_worker.step(source) is enabled
+            for call in (current, history, cisco, lifecycle, msrc):
+                assert call.call_count == int(enabled)
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+        source.dispose()
+        owner.dispose()
+
+
+def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_context, monkeypatch, tmp_path):  # noqa: F811
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
+        pytest.skip("isolated catalog lab not configured")
+    owner, _, tenant, _, operator, _ = tenant_context
+    source = create_engine(source_url)
+    member = uuid4()
+    member_name = f"synthetic-view-{member.hex}"
+    config = LocalAuthSettings(
+        ORIGIN,
+        "synthetic-native-module-session-key",
+        "operator-native-modules",
+        hash_password(PASSWORD),
+        operator.id,
+        tenant,
+    )
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
+    monkeypatch.delenv("BEACON_CVE_LIST_LAB", raising=False)
+    monkeypatch.setenv("BEACON_RUNTIME_VENDOR_MODULES_DIR", str(tmp_path))
+    try:
+        with owner.begin() as conn:
+            conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+            conn.execute(
+                insert(ManagedLocalAccount).values(
+                    principal_id=member,
+                    username=member_name,
+                    password_hash=config.password_hash,
+                    roles=["viewer"],
+                )
+            )
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+            for vendor in sorted(NATIVE):
+                conn.execute(insert(Advisory).values(vendor=vendor, vendor_advisory_id=f"synthetic-{vendor}"))
+                conn.execute(
+                    insert(AdvisoryRevision).values(
+                        vendor=vendor,
+                        vendor_advisory_id=f"synthetic-{vendor}",
+                        content_sha256="a" * 64,
+                        source_url=f"https://example.test/{vendor}",
+                        raw_evidence=b"synthetic",
+                        parse_status="INCOMPLETE",
+                        issues=[],
+                    )
+                )
+
+        def browser() -> TestClient:
+            return TestClient(create_production_app(settings), base_url=ORIGIN)
+
+        def signin(client, username):
+            result = client.post(
+                "/auth/local/login",
+                headers={"Origin": ORIGIN},
+                json={"username": username, "password": PASSWORD},
+            )
+            assert result.status_code == 204
+            return {"Origin": ORIGIN, "X-CSRF-Token": client.cookies[CSRF_COOKIE_NAME]}
+
+        path = "/api/vendor-modules"
+        with browser() as admin, browser() as viewer, browser() as unsigned:
+            admin_csrf = signin(admin, config.username)
+            viewer_csrf = signin(viewer, member_name)
+            assert unsigned.get(path).status_code == 403
+            rows = admin.get(path).json()["items"]
+            assert {r["vendor"] for r in rows} == NATIVE | ARCHIVE
+            assert all(r["enabled"] and r["retained"] == 1 for r in rows if r["source_kind"] == "native")
+            assert not viewer.get(path).json()["can_manage"]
+            for vendor in sorted(NATIVE | ARCHIVE):
+                assert viewer.put(f"{path}/{vendor}/disabled", headers=viewer_csrf).status_code == 403
+                assert admin.put(f"{path}/{vendor}/disabled").status_code == 403
+                assert admin.put(f"{path}/{vendor}/disabled", headers=admin_csrf).json() == {"enabled": False}
+            assert admin.put(f"{path}/mikrotik/enabled", headers=admin_csrf).status_code == 404
+            rows = admin.get(path).json()["items"]
+            assert all(not row["enabled"] for row in rows)
+            health = admin.get("/api/context").json()["source_health_by_vendor"]
+            assert not health["fortinet"]["module_enabled"] and not health["cisco"]["module_enabled"]
+            assert health["cvelist"]["enabled_modules"] == 0
+            assert admin.get("/api/sources/msrc").json()["module_paused"]
+            assert admin.post("/api/sources/msrc?month=2026-01", headers=admin_csrf).status_code == 409
+            assert all(not native_enabled(source, vendor) for vendor in NATIVE)
+            publish(owner, tmp_path)
+            assert all(not projected_enabled(vendor) for vendor in NATIVE)
+            assert sync_pending(source, tmp_path / "unavailable.zip", allowed=ARCHIVE) is False
+            # Re-enable one new vendor. Even an old lab selection for Fortinet
+            # is ignored by the hybrid importer, and native bytes stay intact.
+            with owner.begin() as conn:
+                conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='fortinet'"))
+            cve_ids = ("CVE-2026-989980", "CVE-2026-989981")
+            archive = tmp_path / "cves.zip"
+            with ZipFile(archive, "w") as archive_file:
+                for cve, vendor, product in zip(
+                    cve_ids, ("Palo Alto Networks", "Fortinet"), ("PAN-OS", "FortiOS")
+                ):
+                    record = {
+                        "dataType": "CVE_RECORD",
+                        "dataVersion": "5.2",
+                        "cveMetadata": {
+                            "cveId": cve,
+                            "state": "PUBLISHED",
+                            "datePublished": "2026-12-01T10:00:00Z",
+                            "dateUpdated": "2026-12-01T10:00:00Z",
+                        },
+                        "containers": {
+                            "cna": {
+                                "title": "Synthetic hybrid module test",
+                                "affected": [
+                                    {
+                                        "vendor": vendor,
+                                        "product": product,
+                                        "versions": [
+                                            {"version": "0", "lessThan": "1.0", "status": "affected"}
+                                        ],
+                                    }
+                                ],
+                            }
+                        },
+                    }
+                    archive_file.writestr(f"cves/2026/989xxx/{cve}.json", json.dumps(record))
+            assert admin.put(f"{path}/palo_alto/enabled", headers=admin_csrf).json() == {"enabled": True}
+            assert check_db(source, vendors=ARCHIVE, collect_existing=False) == set()
+            assert sync_pending(source, archive, allowed=ARCHIVE)
+            assert admin.put(f"{path}/fortinet/enabled", headers=admin_csrf).json() == {"enabled": True}
+            assert native_enabled(source, "fortinet") and projected_enabled("fortinet")
+            with owner.begin() as conn:
+                retained = conn.execute(
+                    text("SELECT vendor,vendor_advisory_id,raw_evidence FROM advisory_revisions")
+                ).all()
+                assert {(v, i) for v, i, _ in retained} == {(v, f"synthetic-{v}") for v in NATIVE} | {
+                    ("palo_alto", cve_ids[0])
+                }
+                assert all(bytes(raw) == b"synthetic" for vendor, _, raw in retained if vendor in NATIVE)
+                actions = conn.execute(text(
+                    "SELECT action FROM audit_events WHERE action LIKE 'VENDOR_MODULE_%'"
+                )).scalars().all()
+                assert actions.count("VENDOR_MODULE_ENABLED") == 2
+                assert actions.count("VENDOR_MODULE_DISABLED") == 3
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+        source.dispose()

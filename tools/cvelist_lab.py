@@ -30,9 +30,10 @@ def iter_records(path: Path, *, expect_delta: bool | None = None):
     # member manually on the host. This reader never extracts archive paths.
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
-        if expect_delta is not None and any(
-            member.filename.startswith("deltaCves/") for member in members
-        ) != expect_delta:
+        if (
+            expect_delta is not None
+            and any(member.filename.startswith("deltaCves/") for member in members) != expect_delta
+        ):
             raise ValueError("Expected one baseline followed by ordered delta ZIPs")
         if len(members) > MAX_MEMBERS:
             raise ValueError("archive member limit exceeded")
@@ -150,16 +151,16 @@ def import_one(
     return saved
 
 
-def check_db(engine: Engine, *, collect_existing: bool = True) -> set[str]:
+def check_db(
+    engine: Engine, *, collect_existing: bool = True, vendors: frozenset[str] | None = None
+) -> set[str]:
     with engine.begin() as conn:
-        if (
-            conn.scalar(
-                select(AdvisoryRevision.content_sha256)
-                .where(~AdvisoryRevision.source_url.startswith(SOURCE_PREFIX))
-                .limit(1)
-            )
-            is not None
-        ):
+        foreign = select(AdvisoryRevision.content_sha256).where(
+            ~AdvisoryRevision.source_url.startswith(SOURCE_PREFIX)
+        )
+        if vendors is not None:
+            foreign = foreign.where(AdvisoryRevision.vendor.in_(vendors))
+        if conn.scalar(foreign.limit(1)) is not None:
             raise ValueError("refusing a database containing non-CVE List advisory revisions")
         return (
             set(conn.scalars(select(AdvisoryRevision.vendor_advisory_id).distinct()))

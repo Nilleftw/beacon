@@ -10,6 +10,7 @@ from sqlalchemy import insert, text
 from beacon.cvelist import SOURCE_PREFIX, VENDORS, parse, products
 from beacon.db import IngestionRun
 from beacon.importer import engine_from_env
+from beacon.vendor_modules import ARCHIVE, archive_configured
 from tools.cvelist_lab import MAX_MEMBERS, SourcePaused, check_db, import_one, iter_records
 
 
@@ -59,11 +60,15 @@ def backfill(engine, history, vendor):
     return saved
 
 
-def sync_pending(engine, archive):
+def sync_pending(engine, archive, *, allowed=None):
     """No archive access or indexing unless a vendor actually needs a backfill."""
+    allowed = set(VENDORS) if allowed is None else set(allowed)
     with engine.begin() as conn:
         pending = set(
-            conn.scalars(text("SELECT vendor FROM cve_selection WHERE enabled AND NOT ready ORDER BY vendor"))
+            conn.scalars(
+                text("SELECT vendor FROM cve_selection WHERE enabled AND NOT ready AND vendor=ANY(:allowed)"),
+                {"allowed": sorted(allowed)},
+            )
         )
     if not pending:
         return False
@@ -77,6 +82,7 @@ def sync_pending(engine, archive):
                 {"vendors": sorted(pending)},
             )
         )
+
     def keep_going():
         with engine.begin() as conn:
             return conn.scalar(
@@ -145,11 +151,15 @@ def sync_pending(engine, archive):
 
 def main(archive):
     engine = engine_from_env()
-    check_db(engine, collect_existing=False)
+    allowed = ARCHIVE if archive_configured() else None
+    check_db(engine, collect_existing=False, vendors=allowed)
     with engine.begin() as conn:
-        conn.execute(text("UPDATE cve_selection SET ready=false WHERE enabled"))
+        conn.execute(
+            text("UPDATE cve_selection SET ready=false WHERE enabled AND vendor=ANY(:allowed)"),
+            {"allowed": sorted(allowed if allowed is not None else VENDORS)},
+        )
     while True:
-        sync_pending(engine, archive)
+        sync_pending(engine, archive, allowed=allowed)
         time.sleep(3)
 
 

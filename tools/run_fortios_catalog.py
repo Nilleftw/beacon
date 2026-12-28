@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from beacon.fortios_sync import COOLDOWN, configured_directory, edit
+from beacon.vendor_modules import projected_enabled
 
 REFRESH_INTERVAL = 6 * 60 * 60
 REFRESH_TIMEOUT = 30 * 60
@@ -47,6 +48,7 @@ def poll(
     interval: int = REFRESH_INTERVAL,
     enabled_by_default: bool = True,
     label: str = "FortiOS catalog",
+    module_enabled: Callable[[], bool] = lambda: True,
 ) -> None:
     with (directory / "worker.lock").open("a") as leader:
         # A second replica/restart must not run a concurrent outbound refresh.
@@ -62,7 +64,8 @@ def poll(
                 finished = state.get("finished")
                 due = finished is None or now - finished >= interval
                 allowed = finished is None or now - finished >= COOLDOWN
-                should_run = allowed and state.get("enabled", True) and (due or state.get("requested", False))
+                should_run = (module_enabled() and allowed and state.get("enabled", True)
+                              and (due or state.get("requested", False)))
                 if should_run:
                     state.update({"started": now, "requested": False})
             if should_run:
@@ -99,9 +102,10 @@ if __name__ == "__main__":
                 target=poll, args=(product_directory, partial(_product_refresh, key, product_directory)),
                 kwargs={
                     "interval": REFRESH_INTERVAL, "enabled_by_default": False, "label": PRODUCTS[key].name,
+                    "module_enabled": partial(projected_enabled, PRODUCTS[key].vendor.lower()),
                 },
                 daemon=True,
             ).start()
-        poll(directory, refresh_once)
+        poll(directory, refresh_once, module_enabled=partial(projected_enabled, "fortinet"))
     else:
         run(refresh_once)

@@ -7,7 +7,6 @@ import fcntl
 import json
 import os
 import tempfile
-import time
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
@@ -31,6 +30,7 @@ from beacon.cisco_source import (
 )
 from beacon.db import AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
+from beacon.vendor_modules import native_enabled, wait_enabled, wait_interval
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
 SOURCE_ERRORS = (OSError, ValueError, RecursionError, HTTPException, SQLAlchemyError)
@@ -275,6 +275,8 @@ def main() -> int:
     engine = engine_from_env()
     try:
         while True:
+            if not wait_enabled(engine, "cisco", once=args.once):
+                return 0
             try:
                 summary = sync_cycle(
                     engine, args.archive, args.limit, backfill=args.backfill,
@@ -288,7 +290,7 @@ def main() -> int:
                 failed = True
             else:
                 print(json.dumps(summary, sort_keys=True), flush=True)
-            if args.supported_families:
+            if args.supported_families and native_enabled(engine, "cisco"):
                 try:
                     refresh_asa_lifecycle()
                 except (OSError, ValueError, HTTPException, RecursionError) as exc:
@@ -296,7 +298,7 @@ def main() -> int:
                                       "error_type": type(exc).__name__}), flush=True)
             if args.once:
                 return int(failed)
-            time.sleep(args.interval_seconds)
+            wait_interval(engine, "cisco", args.interval_seconds)
     finally:
         engine.dispose()
 

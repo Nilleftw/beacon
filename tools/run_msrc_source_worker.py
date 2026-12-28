@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from beacon.importer import engine_from_env
 from beacon.msrc import automatic_cycle, sync
+from beacon.vendor_modules import native_enabled
 
 
 def consume(engine: Engine) -> bool:
@@ -31,6 +32,8 @@ def consume(engine: Engine) -> bool:
 
 
 def step(engine: Engine, *, auto: bool = True) -> bool:
+    if not native_enabled(engine, "microsoft"):
+        return False
     # No overlapping source cycles even when a service is accidentally duplicated.
     # This session lock differs from the short transaction lock used by store().
     with engine.connect() as lock:

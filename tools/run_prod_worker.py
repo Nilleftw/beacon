@@ -19,6 +19,7 @@ from beacon.inventory import TrustedPrincipal, global_role
 from beacon.jobs import ReconciliationCursor, process_one, reconcile_tenant, reconcile_tenant_page
 from beacon.personal_advisories import stage_personal_advisories
 from beacon.production_guard import verify_production_database
+from beacon.vendor_modules import projection_worker
 
 
 @dataclass(frozen=True)
@@ -179,10 +180,11 @@ def main() -> None:
     try:
         verify_production_database(engine)
         principal = TrustedPrincipal(settings.principal_id)
-        if settings.all_authorized_customers:
-            run_authorized_customer_loop(engine, principal)
-        else:
-            run_evaluation_loop(engine, principal, settings.tenant_id)
+        with projection_worker(engine):
+            if settings.all_authorized_customers:
+                run_authorized_customer_loop(engine, principal)
+            else:
+                run_evaluation_loop(engine, principal, settings.tenant_id)
     finally:
         engine.dispose()
 

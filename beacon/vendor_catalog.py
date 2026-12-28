@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -14,6 +13,7 @@ from xml.etree import ElementTree
 from sqlalchemy import Connection, text
 
 from beacon.cisco_lifecycle import Lifecycle
+from beacon.vendor_modules import archive_catalog_visible
 
 MATRIX = (
     "https://docs.paloaltonetworks.com/compatibility-matrix/reference/"
@@ -289,7 +289,7 @@ def build_panos(matrix: bytes, release_index: bytes, lifecycle: bytes) -> dict[s
 
 def public_panos_model_evidence(conn: Connection) -> dict[str, Lifecycle]:
     """Only public evidence; never infer or use another tenant's alias."""
-    if os.environ.get("BEACON_CVE_LIST_LAB") != "1":
+    if not archive_catalog_visible():
         return {}
     row = conn.execute(
         text("SELECT state,payload FROM vendor_catalog_snapshots WHERE vendor='palo_alto'")
@@ -319,7 +319,7 @@ def public_panos_model_evidence(conn: Connection) -> dict[str, Lifecycle]:
 
 def public_network_model_evidence(conn: Connection) -> dict[tuple[str, str, str], Lifecycle]:
     """Public exact product/model pairs, independent of private inventory aliases."""
-    if os.environ.get("BEACON_CVE_LIST_LAB") != "1":
+    if not archive_catalog_visible():
         return {}
     result: dict[tuple[str, str, str], Lifecycle] = {}
     rows = conn.execute(text("""

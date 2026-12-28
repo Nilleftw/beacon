@@ -37,7 +37,7 @@ export function advisorySources(context,definitions,now=Date.now()){
   const recorded=runState(run);
   const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||run?.imported<run?.attempted);
   const age=lastSuccess?now-Date.parse(lastSuccess):null;
-  const health=key==='cvelist'&&info?.enabled_modules===0?state.paused:
+  const health=info?.module_enabled===false||info?.deployment_available===false||key==='cvelist'&&info?.enabled_modules===0?state.paused:
    key==='cvelist'&&info?.pending_modules>0?state.pending:
    key==='cvelist'&&recorded===state.ok?state.ok:
    recorded===state.pending&&lastRun&&now-Date.parse(lastRun)>syncFreshnessMs?state.overdue:recorded!==state.ok?recorded:
@@ -46,7 +46,7 @@ export function advisorySources(context,definitions,now=Date.now()){
    mode:'separate',enabled:context.fortinet_history_enabled,years:context.fortinet_history_years,
    latest:context.fortinet_history?.latest,
   }:null);
-  const historyHealth=history?.enabled===false?null:history?.mode==='combined'?health:
+  const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?health:
    history?.latest?runState(history.latest):history?state.unknown:null;
   return {id:key,name,source,run,lastRun,lastSuccess,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
 
@@ -68,6 +68,7 @@ export function advisorySyncSummary(sources){
 }
 export function sourceHistoryLabel(source){
  const history=source.history;
+ if(source.health===state.paused)return 'Paused';
  if(!history)return 'Not recorded';
  if(history.enabled===false)return 'Disabled';
  const pending=history.mode==='combined'?history.latest?.pending_count:history.latest?.pending;
@@ -76,7 +77,7 @@ export function sourceHistoryLabel(source){
 }
 export function sourceRunDescription(source){
  const time=source.lastRun?' at '+displayTime(source.lastRun):'';
- if(source.health===state.paused)return 'All vendor modules are paused; historical evidence is retained.';
+ if(source.health===state.paused)return 'Source paused; historical evidence is retained.';
  if(source.health===state.failed)return 'The latest sync failed'+time+'.';
  if(source.health===state.partial)return 'Some advisories couldn’t be updated'+time+'.';
  if(source.health===state.overdue)return 'The latest sync is overdue.';
@@ -261,6 +262,7 @@ const auditActions={
  LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
  LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
  LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
+ VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',
  SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
  WORKFLOW_CHANGED:'Device finding status updated',
 };

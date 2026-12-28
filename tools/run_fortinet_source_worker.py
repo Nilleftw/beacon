@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -13,6 +12,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from beacon.importer import engine_from_env, sync_current_to_db
+from beacon.vendor_modules import wait_enabled, wait_interval
 
 
 def _interval(value: str) -> int:
@@ -62,6 +62,8 @@ def main() -> int:
     engine = engine_from_env()
     try:
         while True:
+            if not wait_enabled(engine, "fortinet", once=args.once):
+                return 0
             try:
                 result = sync_current_to_db(engine, args.archive, newest_first=True)
                 summary = summarize(result)
@@ -75,7 +77,7 @@ def main() -> int:
                 failed = True
             if args.once:
                 return 1 if failed else 0
-            time.sleep(args.interval_seconds)
+            wait_interval(engine, "fortinet", args.interval_seconds)
     finally:
         engine.dispose()
 

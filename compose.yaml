@@ -58,6 +58,7 @@ services:
         condition: service_healthy
     environment:
       BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED:-auto}}
+      BEACON_INITIAL_VENDOR_MODULES: "${BEACON_INITIAL_VENDOR_MODULES:-}"
       <<: *runtime-env
       BEACON_RUNTIME_OWNER_DB_PASSWORD: ${BEACON_OWNER_DB_PASSWORD:-${BEACON_RUNTIME_OWNER_DB_PASSWORD:-}}
       BEACON_RUNTIME_SMTP_DB_PASSWORD: ${BEACON_SMTP_DB_PASSWORD:-${BEACON_RUNTIME_SMTP_DB_PASSWORD:-}}
@@ -78,6 +79,7 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       BEACON_MSRC_SYNC_AVAILABLE: "${BEACON_MSRC_SYNC_AVAILABLE:-1}"
       BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS: "${BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS:-7}"
       BEACON_MSRC_MAX_AGE_DAYS: "${BEACON_MSRC_MAX_AGE_DAYS:-7}"
@@ -108,6 +110,7 @@ services:
     ports:
       - "${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-8443}}:8443"
     volumes:
+      - vendor_modules:/var/lib/beacon/vendor-modules
       - smtp_settings:/var/lib/beacon/smtp-settings
       - smtp_heartbeat:/var/lib/beacon/smtp-heartbeat:ro
       - entra_settings:/var/lib/beacon/entra-settings
@@ -135,9 +138,11 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       <<: *runtime-env
       BEACON_RUNTIME_EVALUATOR_ID: ${BEACON_EVALUATOR_ID:-${BEACON_RUNTIME_EVALUATOR_ID:-}}
     volumes:
+      - vendor_modules:/var/lib/beacon/vendor-modules
       - fortios_catalog:/var/lib/beacon/fortios:ro
       - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet:ro
       - cisco_lifecycle:/var/lib/beacon/lifecycle-cisco:ro
@@ -147,9 +152,11 @@ services:
     networks: [egress]
     command: [python, -m, tools.run_fortios_catalog]
     environment:
+      BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       BEACON_RUNTIME_FORTIOS_SYNC_DIR: /var/lib/beacon/fortios-sync
       BEACON_RUNTIME_FORTIOS_CATALOG_PATH: /var/lib/beacon/fortios/fortios-releases.json
     volumes:
+      - vendor_modules:/var/lib/beacon/vendor-modules:ro
       - fortios_catalog:/var/lib/beacon/fortios
       - fortios_sync:/var/lib/beacon/fortios-sync
 
@@ -264,10 +271,12 @@ services:
     command: [python, -m, tools.compose_service, checker]
     depends_on: [checker-plan]
     environment:
+      BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       BEACON_RUNTIME_CISCO_CHECKER_CACHE: /var/lib/beacon/checker
       BEACON_RUNTIME_CISCO_CHECKER_DIR: /var/lib/beacon/checker-control
       BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/beacon/checker-credentials
     volumes:
+      - vendor_modules:/var/lib/beacon/vendor-modules:ro
       - checker_plan:/var/lib/beacon/plan:ro
       - checker_cache:/var/lib/beacon/checker
       - checker_control:/var/lib/beacon/checker-control:ro
@@ -312,8 +321,10 @@ services:
     networks: [egress]
     command: [python, -m, tools.run_fortinet_lifecycle]
     environment:
+      BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-fortinet/fortinet-lifecycle.json
     volumes:
+      - vendor_modules:/var/lib/beacon/vendor-modules:ro
       - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet
 
 networks:
@@ -323,6 +334,7 @@ networks:
   egress:
 
 volumes:
+  vendor_modules:
   maintenance_state:
   maintenance_requests:
   smtp_settings:

@@ -4,12 +4,17 @@ import subprocess
 import sys
 import time
 
+from beacon.vendor_modules import POLL_SECONDS, projected_enabled
+
 REFRESH_INTERVAL = 24 * 60 * 60
 REFRESH_TIMEOUT = 90
 
 
 def main() -> None:
     while True:
+        if not projected_enabled("fortinet"):
+            time.sleep(POLL_SECONDS)
+            continue
         started = time.monotonic()
         try:
             subprocess.run(
@@ -20,7 +25,11 @@ def main() -> None:
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"Fortinet lifecycle refresh failed ({type(exc).__name__}); retained verified data.",
                   flush=True)
-        time.sleep(max(0, REFRESH_INTERVAL - (time.monotonic() - started)))
+        deadline = started + REFRESH_INTERVAL
+        while (remaining := deadline - time.monotonic()) > 0:
+            time.sleep(min(POLL_SECONDS, remaining))
+            if not projected_enabled("fortinet"):
+                break
 
 
 if __name__ == "__main__":
