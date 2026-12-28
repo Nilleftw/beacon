@@ -77,3 +77,26 @@ The manual hybrid candidate passed on beacon-dev at c1878ddd: 17 running contain
 - Simulate a normal v0.1.3 → candidate upgrade after a verified backup, with only synthetic data: preserve the database, user preferences, existing findings, work and audit history. Confirm the three prior native sources are enabled by default.
 - Toggle each module, restart and verify saved state, history, source health, and matching. Verify egress-only catalog workers have no database credentials; CISA KEV and assessment of retained evidence continue independently.
 - Verify automatic first download and same-baseline delta replay against official asset sizes and digests, restart without redownloading unchanged files, retain old evidence after a failed transfer, wait for a scheduled check while all archive modules are paused, and validate both Compose flavors and offline override. The standalone lab remains manual.
+
+### Automatic archive Docker acceptance (December 28, 2026)
+
+The beacon-dev report for revision `6c4c633bcad1509a8a2f2c2cb1e743fd069a99d5` confirmed live SHA-256-verified
+download, incremental processing (569 and 1,191 records), unchanged cache files across restart,
+failure recovery, rendered status, and two data-preserving synthetic v0.1.3 upgrades to schema
+0115. Cold- and warm-cache pause tests observed zero outbound IPv4 packets over 922 and 912
+seconds respectively. A controlled delta changed an evaluated finding from AFFECTED to
+NOT_AFFECTED. Both offline overrides passed. The two known baseline parse failures remained
+visible; native backfill was incomplete and daily rollover was not exercised.
+
+Source Compose ran 17 containers; prebuilt Compose ran 19, including backup and Entra sync.
+Source Compose idle anonymous RAM was 921 MiB with all modules off, 1,015 MiB with Palo Alto
+only, and 1,207 MiB with all six. The shared cache occupied 752.51 MiB when active.
+
+The report found one release-blocking defect: prebuilt Compose passed the initial selection
+and archive capability to the credential initializer rather than database setup. Both
+`none` and `juniper` were ignored. The subsequent correction moves both settings to setup,
+matching source Compose. Setup applies the selection before workers start and only on a fresh
+database; existing selections remain unchanged. The prebuilt regression must be retested on
+beacon-dev with fresh projects for both explicit selections and a restart with changed
+configuration before release. The prior Docker measurements are from the revision above,
+not from the corrected candidate.

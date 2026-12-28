@@ -54,6 +54,61 @@ def test_quickstart_worker_network_and_secret_boundaries():
         ] == ["initialize", consumer]
 
 
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [("", None), ("none", frozenset()), ("juniper", frozenset({"juniper"})),
+     ("fortinet,juniper", frozenset({"fortinet", "juniper"}))],
+)
+def test_quickstart_passes_initial_vendor_selection_to_database_setup(
+    requested, expected, monkeypatch, tmp_path,
+):
+    from beacon.vendor_modules import archive_configured, initial_selection
+
+    config = yaml.safe_load((QUICKSTART / "compose.yaml").read_text())
+    services = config["services"]
+    setup = services["setup"]
+    env = setup["environment"]
+    # Compose interpolates the requested setting on the one-shot database setup,
+    # not the unrelated, networkless credential initializer.
+    assert env["BEACON_INITIAL_VENDOR_MODULES"] == "${BEACON_INITIAL_VENDOR_MODULES:-}"
+    assert env["BEACON_VENDOR_MODULES_ARCHIVE"] == "1"
+    source_setup_env = yaml.safe_load(Path("compose.yaml").read_text())["services"]["setup"]["environment"]
+    for key in ("BEACON_INITIAL_VENDOR_MODULES", "BEACON_VENDOR_MODULES_ARCHIVE"):
+        assert env[key] == source_setup_env[key]
+    for name, service in services.items():
+        if name != "setup":
+            assert "BEACON_INITIAL_VENDOR_MODULES" not in service.get("environment", {})
+    assert setup["depends_on"]["db"]["condition"] == "service_healthy"
+    for name in ("fortinet", "cisco", "msrc", "cvelist", "vendor-catalog"):
+        assert services[name]["depends_on"]["setup"]["condition"] == "service_completed_successfully"
+
+    # Exercise the actual prebuilt entrypoint that merges the service environment
+    # with the initializer's credential projection and execs database setup.
+    monkeypatch.setenv("BEACON_INITIAL_VENDOR_MODULES", requested)
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", env["BEACON_VENDOR_MODULES_ARCHIVE"])
+    projection = tmp_path / "service.json"
+    projection.write_text(json.dumps({"BEACON_RUNTIME_TENANT_ID": "synthetic-tenant"}))
+    source = setup["entrypoint"][-1].replace("/run/beacon/config/service.json", str(projection))
+
+    captured = {}
+
+    def capture_exec(executable, argv, environ):
+        assert argv[1:] == ["-m", "tools.compose_service", "setup"]
+        assert environ["BEACON_RUNTIME_TENANT_ID"] == "synthetic-tenant"
+        assert environ["BEACON_INITIAL_VENDOR_MODULES"] == requested
+        assert environ["BEACON_VENDOR_MODULES_ARCHIVE"] == "1"
+        captured.update(environ)
+
+    monkeypatch.setattr(os, "execve", capture_exec)
+    monkeypatch.setattr("sys.argv", ["-c", *setup["command"]])
+    exec(compile(source, "quickstart-setup", "exec"), {})
+    assert captured
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", captured["BEACON_VENDOR_MODULES_ARCHIVE"])
+    assert archive_configured()
+    selected = initial_selection(captured["BEACON_INITIAL_VENDOR_MODULES"], archive=archive_configured())
+    assert selected == expected
+
+
 @pytest.fixture
 def initializer(monkeypatch, tmp_path):
     cfg = yaml.safe_load((QUICKSTART / "compose.yaml").read_text())
