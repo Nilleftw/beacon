@@ -230,7 +230,22 @@ try{
   await expect(main.getByText('Project repository',{exact:true})).toHaveAttribute('aria-disabled','true');
   await snapshot('about');
 
+  await page.goto(base+'#/system/status');
+  await expect(main.getByRole('heading',{name:'System status',exact:true})).toBeVisible();
+  const versionLabel=expectedBuild.running_version?`Beacon v${expectedBuild.running_version}`:'Beacon version: Not recorded';
+  const aboutLink=main.getByRole('link',{name:'About Beacon: '+versionLabel,exact:true});
+  await expect(aboutLink).toHaveText(versionLabel);
+  await expect(main.getByText('Build revision: '+(expectedBuild.running_build_revision?.slice(0,12)??'Not recorded'),{exact:true})).toBeVisible();
+  await snapshot('system-version');
+  await aboutLink.press('Enter');
+  await expect(main.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
+
   const account=page.getByRole('button',{name:'Account: demo-operator',exact:true});
+  await account.press('Enter');
+  await expect(page.getByRole('button',{name:'About Beacon',exact:true})).toBeVisible();
+  await snapshot('account-about');
+  await page.getByRole('button',{name:'About Beacon',exact:true}).press('Enter');
+  await expect(main.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
   await account.press('Enter');
   await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');
   const subscription=page.getByRole('region',{name:'Advisory notifications',exact:true});

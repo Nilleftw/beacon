@@ -38,6 +38,8 @@ for(const width of [1512,390,320])test('About and bilingual Help at '+width,asyn
  await expect(article.getByText(metadata.running_version,{exact:true})).toBeVisible();
  await expect(article.getByText(metadata.running_build_revision,{exact:true})).toBeVisible();
  await expect(article.getByText('Installed version',{exact:true})).toBeVisible();
+ await expect(article.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
+ for(const [name,href] of links)await expect(article.getByRole('link',{name,exact:true})).toHaveAttribute('href',href);
  await expect(page.locator('#main-content')).toBeFocused();
  expect(await page.evaluate(()=>window.scrollY)).toBe(0);
  expect(api.calls()).toBe(1);
@@ -63,6 +65,7 @@ for(const width of [1512,390,320])test('About and bilingual Help at '+width,asyn
  await expect(article).toHaveAttribute('lang','sv');
  await expect(article.getByRole('heading',{name:'Om Beacon',exact:true})).toBeVisible();
  await expect(article.getByText('Installerad version',{exact:true})).toBeVisible();
+ for(const [,href,name] of links)await expect(article.getByRole('link',{name,exact:true})).toHaveAttribute('href',href);
  expect(api.calls()).toBe(1);
  await page.getByRole('button',{name:'Light mode',exact:true}).click();
  await page.screenshot({path:info.outputPath('about-light-sv.png'),fullPage:true,animations:'disabled'});
@@ -92,4 +95,30 @@ test('signed-out account cannot reach About or read metadata',async({page,baseUR
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'About Beacon',exact:true})).toHaveCount(0);
  expect(api.calls()).toBe(0);
+});
+
+for(const width of [1512,390,320])test('About directly reachable from the account menu at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:width===1512?950:844});
+ const api=await fixture(page,baseURL);
+ await page.goto('/#/help/general');
+ const account=page.getByRole('button',{name:'Account: synthetic-reader',exact:true});
+ await account.press('Enter');
+ const menu=page.getByRole('region',{name:'Account',exact:true});
+ const about=menu.getByRole('button',{name:'About Beacon',exact:true});
+ await expect(about).toBeVisible();
+ await page.screenshot({path:info.outputPath('account-about.png'),animations:'disabled'});
+ await about.press('Enter');
+ await expect(menu).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
+ await expect(page.getByText(metadata.running_version,{exact:true})).toBeVisible();
+ await expect(page.locator('#main-content')).toBeFocused();
+ expect(api.calls()).toBe(1);
+ await page.getByRole('link',{name:'Back to Help',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Help',level:1})).toBeVisible();
+ await account.click();
+ await menu.getByRole('button',{name:'About Beacon',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
+ await account.press('Enter');
+ await menu.getByRole('button',{name:'About Beacon',exact:true}).press('Enter');
+ await expect(page.locator('#main-content')).toBeFocused();
 });

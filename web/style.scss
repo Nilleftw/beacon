@@ -1202,6 +1202,7 @@ html.cds--white {color-scheme:light;}
 .workspace-header-panel .workspace-header-row:active,
 .workspace-area-panel .cds--switcher__item-link:active {background:var(--cds-layer-active-01);}
 .workspace-account-logout {border-block-start:1px solid var(--cds-border-subtle-01);}
+.system-page .page-description {overflow-wrap:anywhere;}
 .system-issues {display:grid;gap:s.$spacing-03;margin-block-end:s.$spacing-05;}
 .system-issues h2 {@include type.type-style('heading-compact-02');}
 .system-issues p {@include type.type-style('body-01');color:var(--cds-text-secondary);}

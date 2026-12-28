@@ -154,7 +154,10 @@ Review these current paths:
   [assignment bell and history](../web/tests/browser/assignment-notifications.spec.mjs)
   and [grouped server updates](../web/tests/browser/server-updates.spec.mjs).
   Check the active workspace default and all three Help guides in both languages using
-  the [Help tests](../web/tests/browser/quick-start.spec.mjs).
+  the [Help tests](../web/tests/browser/quick-start.spec.mjs). Verify the running
+  version in System status and the direct Account → About Beacon route, including
+  keyboard focus, both languages, actual build metadata, and bundled legal links
+  using the [About tests](../web/tests/browser/about.spec.mjs).
   Enable integrations only in a disposable synthetic test configuration.
 - Historical [Pilot UX browser review](../web/workspace-ux-review.cjs)
   previously exercised a 300-device synthetic advisory at 1512, 390 and 320 px alongside

@@ -29,7 +29,7 @@ const tab=(page,name)=>page.getByRole('tab',{name,exact:true});
 const table=(page,name)=>page.getByRole('table',{name,exact:true});
 const rows=(page,name)=>table(page,name).locator('tbody>tr:not([data-child-row])');
 
-async function fixture(page,baseURL,{source=sources,audit='full',identity=true,build=revision,history={}}={}){
+async function fixture(page,baseURL,{source=sources,audit='full',identity=true,build=revision,version='9.8.7',aboutError=false,history={}}={}){
  const origin=new URL(baseURL).origin;
  let authenticated=true,logout=0;
  const auditRequests=[];
@@ -46,6 +46,7 @@ async function fixture(page,baseURL,{source=sources,audit='full',identity=true,b
   const items=rows=>route.fulfill({json:{items:rows,has_more:false}});
   switch(url.pathname){
    case '/auth/session':return route.fulfill({json:{auth_mode:'local',authenticated,...(authenticated&&identity?{username}:{})}});
+   case '/api/about':return aboutError?route.fulfill({status:403,json:{}}):route.fulfill({json:{running_version:version,running_build_revision:build,interactive_demo:false}});
    case '/api/context':return source==='denied'?route.fulfill({status:403,json:{}}):route.fulfill({json:{source_health_by_vendor:source,running_build_revision:build,...history}});
    case '/api/msp/workspaces':return items([{id:'fixture-workspace',name:'Synthetic customer'}]);
    case '/api/teams':return items(['Synthetic long-standing network operations team']);
@@ -112,7 +113,8 @@ for(const width of [1512,390,320]){
   await capture(page,testInfo,'settings-observer');
   await link(page,'System status').press('Enter');
   await expect(page.getByRole('heading',{name:'System status',exact:true})).toBeVisible();
-  await expect(exact(page,'Running web build: '+revision.slice(0,12))).toBeVisible();
+  await expect(exact(page,'Beacon v9.8.7')).toBeVisible();
+  await expect(exact(page,'Build revision: '+revision.slice(0,12))).toBeVisible();
   await expect(exact(page,revision.slice(0,12))).toHaveAttribute('title',revision);
   await expect(page.locator('#main-content')).toBeFocused();
   const health=table(page,'Advisory sources');
@@ -123,6 +125,9 @@ for(const width of [1512,390,320]){
   await fit(page,width);
   await page.getByRole('heading',{name:'System status',exact:true}).click();
   await capture(page,testInfo,'system-status');
+  await button(page,'Light mode').click();
+  await capture(page,testInfo,'system-status-light');
+  await button(page,'Dark mode').click();
 
   await tab(page,'Sources').focus();
   await page.keyboard.press('ArrowRight');
@@ -229,6 +234,8 @@ for(const width of [1512,390,320]){
   await expect(button(account,'Recovery email')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(account,'Notification settings')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button(account,'About Beacon')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(account,'Log out')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -397,9 +404,11 @@ for(const width of [1512,1065,390,320]){
 }
 
 test('system does not guess the running build when metadata is missing',async({page,baseURL})=>{
- await fixture(page,baseURL,{build:null});
+ await fixture(page,baseURL,{build:null,version:null});
  await page.goto('/#/system/status');
- await expect(exact(page,'Running web build: Not recorded')).toBeVisible();
+ await expect(exact(page,'Beacon version: Not recorded')).toBeVisible();
+ await expect(exact(page,'Build revision: Not recorded')).toBeVisible();
+ await expect(page.getByRole('link',{name:/^About Beacon:/})).toBeVisible();
 });
 
 for(const width of [1512,390,320])test('all advisory history is grouped by vendor at '+width+'px',async({page,baseURL},info)=>{
@@ -530,4 +539,32 @@ for(const width of [1512,390,320])test('security audit events are readable witho
  await expect(panel.getByText('User ID',{exact:true})).toHaveCount(0);
  await fit(page,width);
  await capture(page,info,'security-audit-events');
+});
+
+test('version lookup failure does not hide source status or invent a version',async({page,baseURL})=>{
+ await fixture(page,baseURL,{aboutError:true});
+ await page.goto('/#/system/status');
+ await expect(exact(page,'Version information unavailable')).toBeVisible();
+ await expect(table(page,'Advisory sources')).toBeVisible();
+ await expect(exact(page,revision.slice(0,12))).toHaveCount(0);
+ await expect(page.getByRole('link',{name:/^About Beacon:/})).toBeVisible();
+});
+test('system status version is independent of source permissions',async({page,baseURL})=>{
+ await fixture(page,baseURL,{source:'denied'});
+ await page.goto('/#/system/status');
+ await expect(exact(page,'Beacon v9.8.7')).toBeVisible();
+ await page.getByRole('link',{name:/^About Beacon:/}).press('Enter');
+ await expect(page.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
+ await expect(exact(page,revision)).toBeVisible();
+});
+
+test('long version wraps without obscuring build details or status',async({page,baseURL},info)=>{
+ await page.setViewportSize({width:320,height:844});
+ const version='9.8.7+'+'a'.repeat(65);
+ await fixture(page,baseURL,{version});
+ await page.goto('/#/system/status');
+ await expect(exact(page,'Beacon v'+version)).toBeVisible();
+ await expect(exact(page,revision.slice(0,12))).toBeVisible();
+ await fit(page,320);
+ await capture(page,info,'long-version');
 });

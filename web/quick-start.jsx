@@ -24,6 +24,7 @@ export function QuickStart({Page,section,useLoad}) {
  const labels=guideLabels[language];
  const routes=['general','network','servers','about'];
  const selected=routes.includes(section)?routes.indexOf(section):(servers?2:1);
+ const aboutSelected=routes[selected]==='about';
  const names=[language==='sv'?'Allmänt':'General','Network & Security','Servers',language==='sv'?'Om':'About'];
  const panels=[<Stack gap={6}>
   <h2>{language==='sv'?'Gemensam hjälp':'General help'}</h2>
@@ -42,8 +43,9 @@ export function QuickStart({Page,section,useLoad}) {
  }
 
  return <article lang={language}>
-  <Page title={labels.title} contentColumns={{sm:4,md:6,lg:8}} returnLink={['#/','Overview',labels.back]}
-   description={labels.description} actions={<Select id="help-language" labelText={labels.language} value={language}
+  <Page title={aboutSelected?(language==='sv'?'Om Beacon':'About Beacon'):labels.title} contentColumns={{sm:4,md:6,lg:8}}
+   returnLink={aboutSelected?['#/help','Help',language==='sv'?'Tillbaka till Hjälp':'Back to Help']:['#/','Overview',labels.back]}
+   description={aboutSelected?(language==='sv'?'Versionsinformation, licens och projektlänkar.':'Version information, license and project links.'):labels.description} actions={<Select id="help-language" labelText={labels.language} value={language}
     onChange={changeLanguage} size="sm">
     <SelectItem value="sv" text="Svenska" lang="sv"/>
     <SelectItem value="en" text="English" lang="en"/>
@@ -69,10 +71,9 @@ function AboutPanel({language,useLoad}){
  const build=demo?(sv?'Demons byggrevision':'Demo build revision'):(sv?'Byggrevision':'Build revision');
  const staticAsset=name=>import.meta.env.BASE_URL+name;
  return <Stack gap={6}>
-  <h2>{sv?'Om Beacon':'About Beacon'}</h2>
   <p>{sv?'Beacon är självhostad programvara med öppen källkod för hantering av sårbarheter.':'Beacon is self-hosted, open-source software for vulnerability management.'}</p>
   <section aria-labelledby="about-version"><Stack gap={4}>
-   <h3 id="about-version">{sv?'Version och bygge':'Version and build'}</h3>
+   <h2 id="about-version">{sv?'Version och bygge':'Version and build'}</h2>
    {result.error?<Stack gap={3}>
     <InlineNotification kind="error" lowContrast hideCloseButton title={sv?'Kunde inte läsa versionsinformationen.':'Could not load version information.'}/>
     <div><Button kind="secondary" size="sm" onClick={result.retry}>{sv?'Försök igen':'Retry'}</Button></div>
@@ -86,7 +87,7 @@ function AboutPanel({language,useLoad}){
    </>}
   </Stack></section>
   <section aria-labelledby="about-license"><Stack gap={3}>
-   <h3 id="about-license">{sv?'Licens och upphovsrätt':'License and attribution'}</h3>
+   <h2 id="about-license">{sv?'Licens och upphovsrätt':'License and attribution'}</h2>
    <p>{sv?'Beacon distribueras under Apache License 2.0. Material från tredje part omfattas av respektive licenser.':'Beacon is distributed under the Apache License 2.0. Third-party material remains subject to its applicable licenses.'}</p>
    <ul>
     <li><Link href={staticAsset('LICENSE')} target="_blank" rel="noreferrer">Apache License 2.0</Link></li>
@@ -97,10 +98,22 @@ function AboutPanel({language,useLoad}){
    </ul>
   </Stack></section>
   <section aria-labelledby="about-project"><Stack gap={3}>
-   <h3 id="about-project">{sv?'Projektet':'Project'}</h3>
-   <p><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></p>
+   <h2 id="about-project">{sv?'Projektet':'Project'}</h2>
+   <ProjectLinks language={language}/>
   </Stack></section>
  </Stack>;
+}
+
+function ProjectLinks({language,includeLicense=false}){
+ const sv=language==='sv';
+ return <ul>
+   <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
+   <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
+   {includeLicense&&<li><Link href={import.meta.env.BASE_URL+'LICENSE'} target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>}
+  </ul>;
 }
 
 function GuideLinks({language='en'}){
@@ -109,14 +122,7 @@ function GuideLinks({language='en'}){
   <h2 id="help-project">{sv?'Om Beacon':'About Beacon'}</h2>
   <p>{sv?'Beacon är självhostad programvara med öppen källkod (Apache-2.0).':'Beacon is self-hosted, open-source software (Apache-2.0).'}</p>
   <Link href="#/help/about">{sv?'Visa version och licens':'View version and license details'}</Link>
-  <ul>
-   <li><Link href="https://github.com/Nilleftw/beacon" target="_blank" rel="noreferrer">{sv?'Projektets källkod':'Project repository'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noreferrer">{sv?'Dokumentation':'Documentation'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/releases" target="_blank" rel="noreferrer">{sv?'Versionsinformation':'Release notes'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#namespace-migration-from-v011" target="_blank" rel="noreferrer">{sv?'Migrering från v0.1.1':'Migration from v0.1.1'}</Link></li>
-   <li><Link href="https://github.com/Nilleftw/beacon/issues" target="_blank" rel="noreferrer">{sv?'Rapportera ett problem':'Report an issue'}</Link></li>
-   <li><Link href={import.meta.env.BASE_URL+'LICENSE'} target="_blank" rel="noreferrer">{sv?'Licens':'License'}</Link></li>
-  </ul>
+  <ProjectLinks language={language} includeLicense/>
  </Stack></section>;
 }
 

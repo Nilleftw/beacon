@@ -130,12 +130,14 @@ for(const width of [1512,1065,660,390,320])test('header disclosures are compact 
  expect(box.x).toBeGreaterThanOrEqual(0);
  expect(box.x+box.width).toBeLessThanOrEqual(width+1);
  expect(await panel.evaluate(el=>getComputedStyle(el).boxShadow)).not.toBe('none');
- await page.mouse.click(10,250);
+ await page.mouse.click(10,320);
  await expect(panel).toBeHidden();
  await account.press('Enter');
  await expect(panel.getByRole('button',{name:'Recovery email',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');
  await expect(panel.getByRole('button',{name:'Notification settings',exact:true})).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(panel.getByRole('button',{name:'About Beacon',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');
  await expect(logout).toBeFocused();
  await page.screenshot({path:info.outputPath('account.png'),animations:'disabled'});
