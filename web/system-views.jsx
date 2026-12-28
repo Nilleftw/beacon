@@ -11,6 +11,7 @@ const displayTime=value=>formatRegionalDateTime(value,{fallback:'Not recorded'})
 const human=value=>value?String(value).replace(/[_.-]+/g,' ').toLowerCase().replace(/^./,s=>s.toUpperCase()):'—';
 const state={
  ok:{kind:'succeeded',label:'OK'},
+ indexed:{kind:'succeeded',label:'Indexed'},
  partial:{kind:'caution-minor',label:'Partial'},
  failed:{kind:'failed',label:'Failed'},
  pending:{kind:'in-progress',label:'Syncing'},
@@ -38,7 +39,8 @@ export function advisorySources(context,definitions,now=Date.now()){
   const run=info?.shared_download?null:info?.latest_run;
   const lastRun=timestamp(info?.shared_download?info.download?.checked_at:run?.completed_at);
   const lastSuccess=timestamp(info?.shared_download?info.download?.last_success_at:info?.last_complete_sync);
-  const recorded=info?.shared_download?({success:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.unavailable})[info.download?.state]??state.unknown:runState(run);
+  const recorded=info?.shared_download?({success:info.download?.parse_failures>0?state.partial:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.unavailable})[info.download?.state]??state.unknown:
+   info?.history?.mode==='archive'&&run?.shared_parse_failures>0&&!run?.missing_records&&run?.status==='PARTIAL'?state.indexed:runState(run);
   const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||(run?.imported??0)+(run?.product_excluded??0)<run?.attempted);
   const age=lastSuccess?now-Date.parse(lastSuccess):null;
   const archive=info?.history?.mode==='archive';
@@ -46,9 +48,9 @@ export function advisorySources(context,definitions,now=Date.now()){
   const health=info?.module_enabled===false||key==='cvelist'&&info?.enabled_modules===0?state.paused:
    extra&&info?.deployment_available===false?state.unavailable:
    info?.deployment_available===false?state.paused:
-   info?.shared_download?({success:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.paused})[info.download?.state]??state.unknown:
-   archive?info.download?.state==='failed'?state.failed:info.download?.state==='stale'?state.overdue:
-    !info.ready?state.pending:info.archive_parse_failures>0?state.partial:recorded===state.failed?state.failed:state.ok:
+   info?.shared_download?recorded:
+   archive?!info.ready?recorded===state.failed?state.failed:state.pending:
+    info.archive_missing_count>0||info.archive_parse_failures>0?state.partial:recorded===state.failed?state.failed:state.indexed:
    ms?info.index_failed?state.failed:recorded===state.failed?state.failed:!run||info.history.confirmed_months<info.history.known_months?state.pending:
     age!=null&&age>7*86400000?state.overdue:recorded:
    key==='cvelist'&&info?.download?.state==='disabled'?state.paused:
@@ -72,11 +74,12 @@ export function advisorySources(context,definitions,now=Date.now()){
 const indicator=status=><IconIndicator kind={status.kind} label={status.label}/>;
 
 const issueHealth=new Set([state.failed,state.partial,state.overdue,state.limited]);
-const relevantHealth=sources=>sources.flatMap(source=>[source.health,...(source.history?.mode==='separate'&&source.historyHealth?[source.historyHealth]:[])]);
+const sharedParseWarning=source=>source.details?.shared_download&&source.download?.parse_failures>0&&source.health!==state.paused&&source.health!==state.unavailable;
+const relevantHealth=sources=>sources.flatMap(source=>[source.health,...(sharedParseWarning(source)?[state.partial]:[]),...(source.history?.mode==='separate'&&source.historyHealth?[source.historyHealth]:[])]);
 export function advisorySyncSummary(sources){
  const all=relevantHealth(sources).filter(status=>status!==state.paused);
  if(sources.length&&!all.length)return state.paused;
- if(all.length&&all.every(status=>status===state.ok))return state.ok;
+ if(all.length&&all.every(status=>status===state.ok||status===state.indexed))return state.ok;
  if(all.length&&all.every(status=>status===state.failed))return state.failed;
  if(all.some(status=>issueHealth.has(status)))return {kind:'caution-minor',label:'Degraded'};
  if(all.some(status=>status===state.pending))return state.pending;
@@ -85,9 +88,9 @@ export function advisorySyncSummary(sources){
 export function sourceHistoryLabel(source){
  const history=source.history;
  if(source.health===state.paused)return 'Paused';
- if(source.details?.shared_download)return 'Shared archive';
+ if(source.details?.shared_download)return source.download?.parse_failures>0?'Shared archive, '+source.download.parse_failures.toLocaleString('en')+' parse failures':'Shared archive';
  if(!history)return 'Not recorded';
- if(history.mode==='archive')return history.ready?history.parse_failures>0?'Partial index':(history.available??0).toLocaleString('en')+' indexed':'Index pending';
+ if(history.mode==='archive')return history.ready?history.missing_records>0?'Indexed with unresolved records':history.parse_failures>0?'Partial index':(history.available??0).toLocaleString('en')+' indexed':'Index pending';
  if(history.mode==='msrc')return history.known_months?history.confirmed_months+' of '+history.known_months+' releases verified':'Waiting for release index';
  if(history.enabled===false)return 'Disabled';
  const pending=history.mode==='combined'?history.latest?.pending_count:history.latest?.pending;
@@ -111,7 +114,7 @@ export function sourceRunDescription(source){
 }
 export function SystemIssues({sources,sourceError,deliveries,onSyncHistory,onDeliveryHistory}){
  const sourceIssues=(sources??[]).flatMap(source=>[
-  ...(issueHealth.has(source.health)?[source]:[]),
+  ...(issueHealth.has(source.health)?[source]:sharedParseWarning(source)?[{...source,health:state.partial}]:[]),
   ...(source.history?.mode==='separate'&&issueHealth.has(source.historyHealth)?[{...source,id:source.id+'-history',name:source.name+' history',health:source.historyHealth,lastRun:source.history.latest?.recorded_at}]:[]),
  ]);
  const failed=deliveries.value?.items?.[0];
@@ -125,7 +128,7 @@ export function SystemIssues({sources,sourceError,deliveries,onSyncHistory,onDel
   {!issues&&<p>{checking?'Checking for issues…':incomplete?'No issues found in the checks that could run.':'No issues found in advisory sync or notification delivery.'}</p>}
   {issues>0&&<ul className="system-issue-list">
    {sourceIssues.map(source=><li key={source.id}>
-    <div>{indicator({kind:source.health.kind,label:source.name+': sync '+source.health.label.toLowerCase()})}
+    <div>{indicator({kind:source.health.kind,label:source.details?.shared_download&&source.health===state.partial&&source.download?.parse_failures>0?source.name+': '+source.download.parse_failures.toLocaleString('en')+' records could not be parsed':source.name+': sync '+source.health.label.toLowerCase()})}
      <p>{source.health===state.overdue?'Last successful sync: '+displayTime(source.lastSuccess):
       'Latest attempt: '+displayTime(source.lastRun)}</p>
     </div>
@@ -194,7 +197,7 @@ function CompactRecord({name,fields}){
 
 function HistoryDetails({source}){
  const history=source.history,latest=history?.latest;
- if(source.details?.shared_download)return <p>One verified archive serves all selected archive vendors. Per-vendor indexing and retained counts are listed separately.</p>;
+ if(source.details?.shared_download)return <RowDetailPanel><Stack gap={3}><p>One verified Git archive serves all selected archive vendors. Per-vendor indexing and retained counts are listed separately.</p><RecordFields fields={[['Verified Git commit',source.download?.git_commit??'Not recorded'],['Shared parse failures',source.download?.parse_failures??0]]}/>{source.download?.recovery_pending&&<p>Full re-sync requested.</p>}</Stack></RowDetailPanel>;
  if(!history)return <p>No history coverage information has been recorded.</p>;
  const window=history.years===1?'Current calendar year':
   history.years===2?'Current year and previous year':history.years===3?'Current year and previous two years':null;
@@ -205,7 +208,7 @@ function HistoryDetails({source}){
    <p className="settings-section-description">{history.mode==='archive'?'Indexing uses the verified shared archive and selected products.':history.mode==='msrc'?'Microsoft release documents are verified for selected products.':history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
    <RecordFields fields={[
     ['Coverage window',cutoff?'From '+displayTime(cutoff):window??'Not recorded'],
-    ...(history.mode==='archive'?[['Indexed CVEs',history.available??'Pending'],['Parse failures',history.parse_failures??0]]:history.mode==='msrc'?[['Verified releases',history.confirmed_months],['Known releases',history.known_months]]:history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
+    ...(history.mode==='archive'?[['Indexed CVEs',history.available??'Pending'],...(history.parse_failures>0?[['Parse failures',history.parse_failures]]:[]),...(history.missing_records>0?[['Unresolved source records',history.missing_records]]:[])]:history.mode==='msrc'?[['Verified releases',history.confirmed_months],['Known releases',history.known_months]]:history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
      ['Scanned in latest run',latest?.attempted??'Not recorded'],['Imported in latest run',latest?.imported??'Not recorded'],
     ]),
     ...(['archive','msrc'].includes(history.mode)?[]:[['Pending',history.mode==='combined'?latest?.pending_count??'Not recorded':latest?.pending??'Not recorded'],
@@ -242,15 +245,18 @@ export function SourceHealthTable({sources}){
 
 export function SyncHistory({sources}){
  const compact=useCompactLayout();
- const rows=sources.flatMap(({id,source,lastRun,lastSuccess,run,recorded})=>{
+ const rows=sources.flatMap(({id,source,lastRun,lastSuccess,run,recorded,details,download})=>{
   const entries=[];
-  const sameRun=recorded===state.ok&&lastRun===lastSuccess;
+  const sameRun=(recorded===state.ok||recorded===state.indexed)&&lastRun===lastSuccess;
   if(lastRun)entries.push({key:'latest',recorded:lastRun,runLabel:sameRun?'Latest successful attempt':'Latest attempt',outcome:recorded,run});
   if(lastSuccess&&!sameRun)entries.push({key:'success',recorded:lastSuccess,runLabel:'Last successful sync',outcome:state.ok});
   return entries.map(({key,recorded,runLabel,outcome,run})=>{
    const time=displayTime(recorded);
-   const detail=['attempted','imported','failure_count','pending_count'].flatMap((key,i)=>Number.isInteger(run?.[key])?
-    [run[key].toLocaleString('en')+' '+[['cvelist','palo_alto','ubiquiti','juniper'].includes(id)?'scanned':'attempted','imported',['cvelist','palo_alto','ubiquiti','juniper'].includes(id)?'parse failures':'failed','pending'][i]]:[]).join(', ')||'—';
+   const archive=['cvelist','palo_alto','ubiquiti','juniper'].includes(id);
+   const detail=details?.shared_download?(key==='latest'&&download?.parse_failures>0?download.parse_failures.toLocaleString('en')+' shared parse failures':outcome===state.failed?'Archive refresh failed':'Verified shared cache'):
+    [...['attempted','imported','failure_count','pending_count'].flatMap((key,i)=>Number.isInteger(run?.[key])&&!(key==='failure_count'&&archive&&run?.shared_parse_failures!=null)?
+    [run[key].toLocaleString('en')+' '+[archive?'scanned':'attempted','imported',archive?'parse failures':'failed','pending'][i]]:[]),
+    ...(run?.missing_records>0?[run.missing_records.toLocaleString('en')+' unresolved source records']:[])].join(', ')||'—';
    const status=indicator(outcome);
    return {id:id+'-'+key,
     source:compact?<CompactRecord name={source} fields={[
@@ -291,7 +297,7 @@ const auditActions={
  LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
  LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
  LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
- VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',VENDOR_PRODUCTS_CHANGED:'Vendor product selection changed',
+ VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',VENDOR_PRODUCTS_CHANGED:'Vendor product selection changed',CVE_ARCHIVE_RESYNC_REQUESTED:'Full CVE archive re-sync requested',
  SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
  WORKFLOW_CHANGED:'Device finding status updated',
 };

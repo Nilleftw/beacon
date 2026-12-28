@@ -39,6 +39,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    return route.fulfill({json:{items:[],has_more:false}});
   });
   await page.goto('/#/settings/sources');
+  await expect(page.getByText('Enable the vendors and products you want to monitor.',{exact:false})).toBeVisible();
   if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
   await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
   await expect(page.getByRole('heading',{name:'Vendor modules',exact:true})).toBeVisible();

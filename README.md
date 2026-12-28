@@ -30,7 +30,7 @@ Beacon is a free, open-source, self-hosted vulnerability management platform for
 | Juniper | Junos OS and Junos OS Evolved CVE records and public model/release data |
 | Ubiquiti | Selected UniFi CVE records and public model/release data |
 
-Enable or pause individual vendors in **Settings → Sources → Vendor modules**. The three new archive-based modules are off by default. See [module configuration](docs/VENDOR_MODULES.md). Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
+Enable or pause individual vendors in **Settings → Sources → Vendor modules**. The three new archive-based modules are off by default and share one verified, incrementally updated Git cache. See [module configuration](docs/VENDOR_MODULES.md). Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
 
 Beacon matches recorded inventory against vendor evidence; it does not scan or patch devices. This is an early release: validate it in your environment before production use.
 

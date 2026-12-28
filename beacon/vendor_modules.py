@@ -51,13 +51,18 @@ def native_available() -> bool:
     return os.environ.get("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "1") == "1"
 
 
+def archive_recovery_audit_id() -> UUID:
+    return uuid5(NAMESPACE_URL, "beacon:cve-archive:full-resync")
+
+
 def archive_download_status(connection: Connection) -> dict[str, object] | None:
     if not archive_auto_configured():
         return None
     row = (
         connection.execute(
             text("""
-        SELECT state,checked_at,last_success_at,release_tag,published_at
+        SELECT state,checked_at,last_success_at,release_tag,published_at,
+            git_commit,git_tree,git_cache,recovery_requested,recovery_completed,error_code
         FROM cve_archive_download WHERE singleton
     """)
         )
@@ -70,24 +75,39 @@ def archive_download_status(connection: Connection) -> dict[str, object] | None:
             {"vendors": sorted(ARCHIVE)},
         )
     )
+    # A parser cannot attribute an unreadable record to any one vendor. Report
+    # the union once, including retained warnings until active cursors catch up.
+    parse_failures = connection.scalar(text("""
+        SELECT greatest(
+            (SELECT count(DISTINCT failure.value)
+             FROM cve_selection s CROSS JOIN LATERAL jsonb_array_elements_text(
+                s.archive_git_parse_failures) AS failure(value)
+             WHERE s.enabled AND s.vendor=ANY(:vendors)),
+            coalesce((SELECT max(coalesce(s.archive_baseline_failures,0)+
+                coalesce(s.archive_delta_failures,0)) FROM cve_selection s
+                WHERE s.enabled AND s.vendor=ANY(:vendors) AND s.archive_git_commit IS NULL),0))
+    """), {"vendors": sorted(ARCHIVE)})
+    recovery_pending = row["recovery_requested"] > row["recovery_completed"]
     status = row["state"]
     if not archive_available():
         status = "disabled"
     elif not active:
         status = "paused"
-    elif status in {"paused", "idle"}:
+    elif status in {"paused", "idle"} or (status == "success" and
+            (not row["git_commit"] or recovery_pending)):
         status = "pending"
     elif status in {"success", "syncing"}:
         now = datetime.now(UTC)
-        if (
-            row["published_at"] is not None
-            and (
-                now - row["published_at"] > timedelta(hours=3)
-                or row["published_at"] - now > timedelta(minutes=10)
-            )
-        ) or (row["checked_at"] is not None and now - row["checked_at"] > timedelta(minutes=45)):
+        # A Git head can legitimately be old when the upstream has no updates.
+        # A successful recent check, not the age of that commit, establishes freshness.
+        if ((row["published_at"] is not None and row["published_at"] - now > timedelta(minutes=10))
+                or (row["checked_at"] is not None and now - row["checked_at"] > timedelta(minutes=45))):
             status = "stale"
-    return dict(row, state=status)
+    return {"state": status, "checked_at": row["checked_at"], "last_success_at": row["last_success_at"],
+            "release_tag": row["release_tag"], "published_at": row["published_at"],
+            "git_commit": row["git_commit"], "git_tree": row["git_tree"],
+            "recovery_pending": recovery_pending, "error_code": row["error_code"],
+            "parse_failures": int(parse_failures or 0)}
 
 
 def initial_selection(value: str, *, archive: bool) -> frozenset[str] | None:

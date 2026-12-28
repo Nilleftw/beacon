@@ -22,7 +22,7 @@ SMTP_AUDIT_ACTIONS = frozenset({"SMTP_SETTINGS_CHANGE_REQUESTED", "SMTP_SETTINGS
 VENDOR_MODULE_ACTIONS = frozenset({"VENDOR_MODULE_ENABLED", "VENDOR_MODULE_DISABLED",
                                   "VENDOR_PRODUCTS_CHANGED"})
 SECURITY_ACTIONS = (FAILED_LOGIN_ACTIONS | SMTP_AUDIT_ACTIONS | VENDOR_MODULE_ACTIONS
-                    | {"LOGIN_POLICY_CHANGED", "ADVISORY_HISTORY_CHANGED"})
+                    | {"LOGIN_POLICY_CHANGED", "ADVISORY_HISTORY_CHANGED", "CVE_ARCHIVE_RESYNC_REQUESTED"})
 MODULE_LABELS = {
     module_audit_id(vendor): {
         "fortinet": "Fortinet", "cisco": "Cisco", "microsoft": "Microsoft",
@@ -280,6 +280,8 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
             labels = {history_audit_id(n): f"{n} calendar years" if n != 1 else "Current calendar year"
                       for n in (1, 2, 3)}
             row.update(record_type="Advisory history", record_label=labels.get(object_id))
+        elif action == "CVE_ARCHIVE_RESYNC_REQUESTED":
+            row.update(record_type="CVE archive", record_label="Shared CVE List cache")
         elif action in VENDOR_MODULE_ACTIONS:
             row.update(record_type="Vendor module", record_label=MODULE_LABELS.get(object_id))
         elif action in {"LOGIN_SUCCEEDED", "LOGOUT_SUCCEEDED"}:

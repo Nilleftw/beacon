@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Checkbox,CheckboxGroup,Column,Form,Grid,InlineLoading,InlineNotification,Stack,Tag,Tile,preview__IconIndicator as IconIndicator} from '@carbon/react';
+import {Button,Checkbox,CheckboxGroup,Column,Form,Grid,InlineLoading,InlineNotification,Modal,Stack,Tag,Tile,preview__IconIndicator as IconIndicator} from '@carbon/react';
 import {api} from './live-api.mjs';
 import {CatalogOverview,catalogOverview} from './vendor-status.jsx';
 import {RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
@@ -21,7 +21,7 @@ function coverage(vendor,native){
 const archiveStates={
  disabled:{kind:'unknown',label:'Unavailable',detail:'Archive sync is unavailable in this deployment.'},
  paused:{kind:'not-started',label:'Paused',detail:'No archive is downloaded while its modules are off.'},
- pending:{kind:'not-started',label:'Waiting for archive',detail:'Waiting for the first archive refresh.'},
+ pending:{kind:'not-started',label:'Waiting for archive',detail:'Waiting for the next archive refresh.'},
  syncing:{kind:'in-progress',label:'Checking or downloading',detail:'Previous evidence is retained.'},
  success:{kind:'succeeded',label:'Verified archive available'},
  failed:{kind:'failed',label:'Archive refresh failed',detail:'Any previously verified archive and findings are retained.'},
@@ -55,10 +55,11 @@ function advisorySync(row,download,nativeHealth,msrc){
   }
   return source.health;
  }
- if(download&&['disabled','failed','stale','syncing','pending','paused'].includes(download.state)){
+ if(download&&!row.ready&&['syncing','pending','paused'].includes(download.state)){
   return download.state==='paused'?archiveStates.pending:archiveStates[download.state];
  }
- return row.ready?row.archive_parse_failures>0?{kind:'caution-minor',label:'Indexed with parse failures'}:{kind:'succeeded',label:'Indexed'}:{kind:'not-started',label:'Index pending'};
+ return row.ready?row.archive_missing_count>0?{kind:'caution-minor',label:'Indexed with unresolved records'}:
+  row.archive_parse_failures>0?{kind:'caution-minor',label:'Indexed with parse failures'}:{kind:'succeeded',label:'Indexed'}:{kind:'not-started',label:'Index pending'};
 }
 const syncIndicator=status=><IconIndicator kind={status.kind} label={status.label}/>;
 function ProductSelection({row,canManage,onSaved,confirmed}){
@@ -79,7 +80,7 @@ function ProductSelection({row,canManage,onSaved,confirmed}){
  const labels=(row.products??[]).filter(p=>original===null||original.includes(p.id)).map(p=>p.name);
  return <Stack gap={3}>
   <h3>Products</h3>
-  <p className="settings-section-description">Select product families for new imports and applicable catalogs. Advisories covering any selected product are included. Unknown scope and previously retained advisories are still evaluated; existing work is not removed. For enabled vendors, saving products starts selected verified catalogs unless an individual catalog has been turned off.</p>
+  <p className="settings-section-description">Select product families for new imports and applicable catalogs. Advisories covering any selected product are included. Unknown scope and previously retained advisories are still evaluated; existing work is not removed. Fresh installs and newly enabled vendors start selected verified catalogs automatically. Existing installations retain catalog preferences; save products to apply the selected catalogs. Catalogs explicitly turned off stay off.</p>
   {row.excluded_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.excluded_inventory+(row.excluded_inventory===1?' active device uses an excluded product':' active devices use excluded products')} subtitle="New advisories for those products may not be imported. Existing findings and revisions are retained."/>}
   {row.unrecognized_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.unrecognized_inventory+(row.unrecognized_inventory===1?' active device has an unrecognized product identity':' active devices have unrecognized product identities')} subtitle="Product coverage cannot be confirmed. Review their inventory identities before relying on this selection."/>}
   {canManage?<Form onSubmit={save}><Stack gap={3}>
@@ -105,6 +106,8 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
  const compact=useCompactLayout(compactQuery);
  const [nativeHealth,setNativeHealth]=useState([]),[msrc,setMsrc]=useState(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[productRevision,setProductRevision]=useState(0),[savedVendor,setSavedVendor]=useState(null);
+ const [resyncOpen,setResyncOpen]=useState(false),[resyncBusy,setResyncBusy]=useState(false),[resyncError,setResyncError]=useState(false);
+ const resyncLauncher=useRef(null),resyncStatus=useRef(null);
  const path=lab?'/api/sources/cvelist':'/api/vendor-modules';
  const lastCatalogSuccess=useRef(null);
  useEffect(()=>{
@@ -121,7 +124,7 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
     if(checked&&checked!==lastCatalogSuccess.current){lastCatalogSuccess.current=checked;window.dispatchEvent(new Event('vendor-catalog-changed'));}
     const working=next.items.some(row=>row.enabled&&(!row.ready||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing')));
     const activeArchive=next.archive_status&&next.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
-    if(working||activeArchive||next.items.some(row=>row.enabled&&row.deployment_available!==false))timer=setTimeout(load,working||next.archive_status?.state==='syncing'?4000:30000);
+    if(working||activeArchive||next.items.some(row=>row.enabled&&row.deployment_available!==false))timer=setTimeout(load,working||next.archive_status?.state==='syncing'||next.archive_status?.recovery_pending?4000:30000);
    }catch{if(!controller.signal.aborted)setError('Could not load vendor modules.');}
   }
   load();
@@ -153,6 +156,17 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
   }catch{setError('Could not change the vendor selection.');}
   finally{setBusy(false);}
  }
+ async function requestResync(){
+  if(resyncBusy)return;
+  setResyncBusy(true);setResyncError(false);
+  try{
+   await api('/api/sources/cve-archive/resync',{method:'POST'});
+   setResyncOpen(false);setData(previous=>previous?{...previous,archive_status:{...previous.archive_status,recovery_pending:true}}:previous);
+   setProductRevision(value=>value+1);
+   requestAnimationFrame(()=>resyncStatus.current?.focus({preventScroll:true}));
+  }catch{setResyncError(true);}
+  finally{setResyncBusy(false);}
+ }
  const rows=data?.items.map(row=>{
   const native=row.source_kind==='native';
   const name=vendorName(row.vendor),action=row.enabled?'Pause':'Enable';
@@ -173,20 +187,35 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
    searchValues:[name,row.vendor,coverage(row.vendor,native)],sortValues:{name,status:statusLabel,available:sync.label,catalog:catalog}};
  });
  const download=data?.archive_status;
- const archiveState=download?(archiveStates[download.state]??notVerified):null;
+ const archiveState=download?(download.state==='success'&&download.parse_failures>0?
+  {kind:'caution-minor',label:'Verified archive with parse failures'}:archiveStates[download.state]??notVerified):null;
+ const activeArchive=download&&data.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
  const pendingIndex=data?.items.filter(row=>row.source_kind==='cvelist'&&row.enabled&&row.deployment_available!==false&&!row.ready).length??0;
  return <section aria-labelledby="vendor-modules-heading"><Stack gap={3}>
    <h2 id="vendor-modules-heading">Vendor modules</h2>
-   <p className="settings-section-description">Enable the vendors you use. Pausing stops new sync cycles and retains evidence, findings and remediation history. An active native sync may finish.</p>
-   <p className="settings-section-description">{lab?"Available CVEs are based on the last indexed snapshot. Off modules are not indexed. Expand a row for coverage and catalog details.":"Native feeds retain advisories; archive modules retain CVEs and only index when enabled. Expand a row for coverage."}</p>
+   <p className="settings-section-description">{lab?"Enable the vendors you use. Pausing stops new sync cycles and retains evidence, findings and remediation history. An active native sync may finish.":"Enable the vendors and products you want to monitor. Beacon automatically imports security advisories and, where supported and enabled, synchronizes firmware releases, device models and lifecycle information."}</p>
+   <p className="settings-section-description">{lab?"Available CVEs are based on the last indexed snapshot. Off modules are not indexed. Expand a row for coverage and catalog details.":"Pausing a vendor stops new sync cycles. Previously imported advisories, inventory and remediation history are retained. An active sync may finish."}</p>
    {archiveState&&<Tile aria-label="CVE archive"><Stack gap={3}>
     <h3>CVE archive</h3>
-    <div role="status"><Stack gap={2}>{syncIndicator(archiveState)}
+    <div role="status" ref={resyncStatus} tabIndex={-1}><Stack gap={2}>{syncIndicator(archiveState)}
      {archiveState.detail&&<p>{archiveState.detail}</p>}
+     {download.recovery_pending&&<p>Full re-sync requested. Previously verified evidence is retained until a new snapshot is verified.</p>}
      {download.state==='success'&&pendingIndex>0&&<p>{pendingIndex} {pendingIndex===1?'vendor awaits':'vendors await'} indexing.</p>}
+     {download.parse_failures>0&&<p>{download.parse_failures.toLocaleString('en')} CVE {download.parse_failures===1?'record could':'records could'} not be parsed across the shared archive. Their vendor scope is unknown; coverage is limited.</p>}
+     {download.state==='failed'&&download.error_code&&<p>{({transport:'Could not reach the official CVE List.',integrity:'Could not verify the archive integrity.',continuity:'The verified archive history could not be continued.',capacity:'Insufficient space or archive capacity.'})[download.error_code]??'Could not verify the archive.'}</p>}
     </Stack></div>
-    {download.release_tag&&download.published_at&&<p className="settings-section-description">Last verified snapshot: {formatRegionalDateTime(download.published_at)}.</p>}
+    {download.git_commit?<dl className="record-facts">
+     <div><dt>Verified Git commit</dt><dd><span title={download.git_commit} aria-label={download.git_commit}>{download.git_commit.slice(0,12)}</span></dd></div>
+     <div><dt>Last successful check</dt><dd>{formatRegionalDateTime(download.last_success_at,{fallback:'Not recorded'})}</dd></div>
+    </dl>:download.release_tag&&download.published_at&&<p className="settings-section-description">Last verified snapshot: {formatRegionalDateTime(download.published_at)}.</p>}
+    {data.can_manage&&<div className="field-actions"><Button ref={resyncLauncher} size="sm" kind="secondary" disabled={!activeArchive||download.state==='disabled'||download.recovery_pending||resyncBusy} onClick={()=>{setResyncError(false);setResyncOpen(true);}}>Full re-sync</Button></div>}
    </Stack></Tile>}
+   {resyncOpen&&<Modal open size="sm" modalHeading="Re-sync the full CVE archive" primaryButtonText="Request full re-sync" secondaryButtonText="Cancel" primaryButtonDisabled={resyncBusy} launcherButtonRef={resyncLauncher}
+    onRequestClose={()=>{if(!resyncBusy){setResyncOpen(false);requestAnimationFrame(()=>resyncLauncher.current?.focus({preventScroll:true}));}}} onRequestSubmit={requestResync}>
+    <Stack gap={3}><p>Beacon will fetch a fresh copy of the official shared Git cache and re-index enabled archive vendors. This can require a large network transfer and temporary disk space. Existing advisories, findings and workflow history are retained.</p>
+     {resyncError&&<InlineNotification kind="error" hideCloseButton title="Could not request full re-sync."/>}
+    </Stack>
+   </Modal>}
    {error&&<InlineNotification kind="error" title={error} hideCloseButton/>}
    {rows?<TableView id="vendor-modules" title="Vendor modules" rows={rows}
     headers={[[ 'name','Vendor'],['status','Module'],['available','Advisory sync'],['retained',lab?'Retained CVEs':'Retained records'],['catalog','Catalog'],...(data.can_manage?[['action','Actions',false]]:[])]}
@@ -196,6 +225,7 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
      <p>{coverage(row.id,row.entry.source_kind==='native')}</p>
      {row.entry.deployment_available===false&&<p>This deployment does not run this source. The setting is retained for when it is available.</p>}
      {catalogVendors.has(row.id)&&row.entry.model_count!=null&&<p>{row.entry.model_count} models, {row.entry.release_count} documented releases; {row.entry.compatibility_count}{row.id==='palo_alto'?' with train compatibility':' with documented releases'}, {row.entry.lifecycle_count} with lifecycle dates{row.entry.vendor_eol_count?'; '+row.entry.vendor_eol_count+' marked EOL by vendor':''}, {row.entry.unresolved_groups}{row.id==='ubiquiti'?' models without verified releases':' unresolved model groups'}</p>}
+     {row.entry.archive_missing_count>0&&<p>{row.entry.archive_missing_count.toLocaleString('en')} previously retained CVE records are unresolved (missing or conflicting in the current snapshot). Last verified evidence is retained; coverage is limited.</p>}
      {row.catalogLabel==='Refresh failed'&&<p>Last verified catalog retained if available.</p>}
      {!lab&&Array.isArray(row.entry.products)&&<ProductSelection key={row.id+row.entry.product_generation+JSON.stringify(row.entry.selected_products)} row={row.entry} canManage={data.can_manage} confirmed={savedVendor===row.id} onSaved={()=>{setSavedVendor(row.id);setProductRevision(value=>value+1);}}/>}
      {!lab&&renderDetails?.(row.entry)}

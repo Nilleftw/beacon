@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from beacon.fortios_sync import configure
+from beacon.fortios_sync import configure, selection_opted_out
 from beacon.vendor_products import ProductPolicy, declared_cisco_scope, validate, with_explicit_mentions
 from tools.run_fortios_catalog import poll
 from tools.vendor_catalog_worker import retain_excluded_catalog
@@ -44,6 +44,29 @@ def test_catalog_activation_respects_explicit_opt_out(tmp_path):
              product_generation=lambda: 2)
     assert refresh.call_count == 1
     assert json.loads((tmp_path / "state.json").read_text())["enabled"] is False
+
+
+@pytest.mark.parametrize("state,selected,generation,expected", [
+    ({}, True, 0, False),  # existing default-off remains off until explicit application
+    ({}, True, 1, True),  # fresh selected catalog
+    ({}, False, 1, False),  # paused, excluded or missing/offline projection
+    ({"enabled": False, "operator_override": False}, True, 1, False),
+    ({"enabled": False, "finished": 50}, True, 1, False),  # legacy prior Off
+])
+def test_catalog_generation_respects_default_and_explicit_preferences(
+    tmp_path, state, selected, generation, expected,
+):
+    (tmp_path / "state.json").write_text(json.dumps(state))
+    refresh = Mock()
+    def stop(_seconds):
+        raise StopIteration
+
+    with pytest.raises(StopIteration):
+        poll(tmp_path, refresh, sleep=stop, clock=lambda: 1000, enabled_by_default=False,
+             module_enabled=lambda: selected, product_generation=lambda: generation)
+    assert bool(refresh.call_count) == expected
+    if selection_opted_out(state):
+        assert json.loads((tmp_path / "state.json").read_text())["enabled"] is False
 
 
 def test_catalog_retains_excluded_verified_rows():

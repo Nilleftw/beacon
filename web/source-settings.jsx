@@ -158,7 +158,7 @@ function AdvisoryHistory({onSaved}){
  return <section aria-labelledby="advisory-history-heading"><Stack gap={3}>
   <h2 id="advisory-history-heading">Advisory history</h2>
   <Tile aria-label="Advisory history settings"><Grid fullWidth><Column sm={4} md={6} lg={8}><Form onSubmit={save}><Stack gap={3}>
-   <p className="settings-section-description">Choose how far back enabled vendors import advisories. Existing evidence and work history are retained. The shared archive download size is unchanged.</p>
+   <p className="settings-section-description">Choose how far back enabled vendors import advisories. Existing evidence and work history are retained. The shared Git cache contains the whole public CVE List; the history window controls local indexing.</p>
    {state?state.can_manage?<><Select id="advisory-history-years" labelText="History window" value={draft} disabled={busy}
     helperText={'Saved history starts January 1, '+state.cutoff_year+' (UTC).'} onChange={event=>{setDraft(event.target.value);setNotice('');}}>
     <SelectItem value="1" text="Current calendar year"/>

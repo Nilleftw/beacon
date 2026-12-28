@@ -37,7 +37,7 @@ for(const width of [1512,390,320])test('FortiOS sync settings and queue at '+wid
  const sync=page.getByRole('button',{name:'Sync now'});
  const catalog=page.locator('[aria-label="FortiOS catalog sync"]');
  await expect(page.getByText('No releases yet')).toBeVisible();
- await page.getByRole('link',{name:/^manage firmware sources$/i}).first().press('Enter');
+ await page.getByRole('link',{name:'Settings → Sources',exact:true}).press('Enter');
  await page.getByRole('button',{name:'Details for FortiOS catalog sync',exact:true}).press('Enter');
  await expect(sync).toBeEnabled();
  await expect(page.locator('html')).toHaveClass('cds--g100');

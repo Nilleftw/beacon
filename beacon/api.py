@@ -129,6 +129,7 @@ from beacon.vendor_modules import (
     archive_catalog_visible,
     archive_configured,
     archive_download_status,
+    archive_recovery_audit_id,
     module_audit_id,
     native_available,
     native_state,
@@ -1091,9 +1092,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             cve_modules = connection.execute(text("""
                 SELECT count(*) FILTER (WHERE s.enabled) AS enabled,
                     count(*) FILTER (WHERE s.enabled AND (NOT s.ready OR
-                        (:automatic AND (d.baseline_sha256 IS NULL OR
-                         s.archive_baseline_sha256 IS DISTINCT FROM d.baseline_sha256 OR
-                         s.archive_delta_sha256 IS DISTINCT FROM d.delta_sha256 OR
+                        (:automatic AND (d.git_commit IS NULL OR d.git_cache IS NULL OR
+                         s.archive_git_commit IS DISTINCT FROM d.git_commit OR
+                         s.archive_git_cache IS DISTINCT FROM d.git_cache OR
                          s.archive_cutoff_year IS DISTINCT FROM :cutoff)) OR
                         (:hybrid AND (s.archive_cutoff_year IS DISTINCT FROM :cutoff OR
                             s.archive_product_generation IS DISTINCT FROM p.generation)))) AS pending
@@ -1163,6 +1164,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     for row in archive_module_rows(connection, ARCHIVE):
                         vendor = str(row["vendor"])
                         run = latest_source_run(connection, "CVE_LIST_LAB", vendor=vendor)
+                        if run and archive_auto_configured() and "shared_parse_failures" not in run:
+                            run["shared_parse_failures"] = run.get("failure_count", 0)
                         completed = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
                             IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
                             IngestionRun.coverage_details["vendor"].as_string() == vendor))
@@ -1171,6 +1174,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                                 "mode": "archive", "enabled": row["enabled"], "years": configured_years,
                                 "latest": run, "available": row["available"], "ready": row["ready"],
                                 "parse_failures": row["archive_parse_failures"],
+                                "missing_records": row["archive_missing_count"],
                             })
                     detailed["cvelist"] = {"shared_download": True, "download": cve_download,
                         "enabled_modules": cve_modules.enabled if cve_modules else 0,
@@ -1357,9 +1361,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def archive_module_rows(conn: Connection, vendors: frozenset[str]) -> list[dict[str, object]]:
         rows = conn.execute(text("""
                     SELECT s.vendor,s.enabled,s.available,
-                        CASE WHEN :automatic THEN s.ready AND d.baseline_sha256 IS NOT NULL
-                            AND s.archive_baseline_sha256 IS NOT DISTINCT FROM d.baseline_sha256
-                            AND s.archive_delta_sha256 IS NOT DISTINCT FROM d.delta_sha256
+                        CASE WHEN :automatic THEN s.ready AND d.git_commit IS NOT NULL
+                            AND d.git_cache IS NOT NULL
+                            AND s.archive_git_commit IS NOT DISTINCT FROM d.git_commit
+                            AND s.archive_git_cache IS NOT DISTINCT FROM d.git_cache
                             AND s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff
                             AND s.archive_product_generation IS NOT DISTINCT FROM p.generation
                             ELSE s.ready AND (NOT :hybrid OR
@@ -1369,8 +1374,11 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         CASE WHEN NOT s.enabled THEN 'paused'
                              WHEN c.product_generation IS DISTINCT FROM p.generation
                              THEN 'pending' ELSE c.state END AS catalog_state,
-                        coalesce(s.archive_baseline_failures,0)+coalesce(s.archive_delta_failures,0)
-                           AS archive_parse_failures,
+                        CASE WHEN :automatic THEN 0
+                            ELSE coalesce(s.archive_baseline_failures,0)+coalesce(s.archive_delta_failures,0)
+                            END AS archive_parse_failures,
+                        jsonb_array_length(s.archive_git_missing_ids) AS archive_missing_count,
+                        s.archive_git_commit AS indexed_git_commit,
                         c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
                         jsonb_array_length(c.payload->'releases') AS release_count,
@@ -1391,6 +1399,42 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 """), {"vendors": sorted(vendors), "automatic": archive_auto_configured(),
                        "cutoff": history_cutoff_year(conn), "hybrid": archive_configured()}).mappings().all()
         return [dict(row, source_kind="cvelist", deployment_available=archive_available()) for row in rows]
+
+    @app.post("/api/sources/cve-archive/resync", status_code=202)
+    def request_archive_resync(request: Request) -> dict[str, object]:
+        principal, tenant = request_scope(request, write=True)
+        from beacon.audit import record_audit
+        from beacon.directory_admin import directory_role
+
+        if isinstance(settings, ApiSettings):
+            installation_tenant = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            installation_tenant = settings.oidc.customer_tenant_id
+        else:
+            installation_tenant = settings.oidc.default_workspace_id or tenant
+        with engine.begin() as conn:
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            authorize(conn, principal, installation_tenant, write=True)
+            if not archive_auto_configured() or not archive_available():
+                raise HTTPException(409, detail={"code": "CVE_ARCHIVE_UNAVAILABLE"})
+            if not conn.scalar(text("SELECT EXISTS (SELECT FROM cve_selection WHERE enabled "
+                                    "AND vendor=ANY(:vendors))"), {"vendors": sorted(ARCHIVE)}):
+                raise HTTPException(409, detail={"code": "CVE_ARCHIVE_PAUSED"})
+            # Idempotently coalesce duplicate requests; the worker reads the
+            # durable counter and acknowledges only after a verified full fetch.
+            pending = conn.execute(text("""
+                SELECT recovery_requested, recovery_completed FROM cve_archive_download
+                WHERE singleton FOR UPDATE
+            """)).one()
+            counter = pending.recovery_requested
+            if counter == pending.recovery_completed:
+                counter += 1
+                conn.execute(text("UPDATE cve_archive_download "
+                                  "SET recovery_requested=:counter WHERE singleton"), {"counter": counter})
+                record_audit(conn, installation_tenant, principal.id, "CVE_ARCHIVE_RESYNC_REQUESTED",
+                             archive_recovery_audit_id())
+        return {"queued": True, "request": counter}
 
     @app.get("/api/sources/history")
     def source_history_settings(request: Request) -> dict[str, object]:
@@ -1558,6 +1602,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 conn.execute(text("""
                     UPDATE native_vendor_modules SET enabled=:enabled WHERE vendor=:vendor
                 """), {"enabled": enabled, "vendor": vendor})
+                if enabled and not before and vendor in {"fortinet", "cisco"}:
+                    # Enabling a vendor is an explicit choice to use its
+                    # selected products. Generation zero is an installation
+                    # which has not opted into the selected public catalogs.
+                    # Previously applied selections remain unchanged.
+                    conn.execute(text("""
+                        UPDATE vendor_product_settings SET generation=1
+                        WHERE vendor=:vendor AND generation=0
+                    """), {"vendor": vendor})
             elif archive_configured() and vendor in ARCHIVE:
                 before = conn.scalar(
                     text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR UPDATE"),

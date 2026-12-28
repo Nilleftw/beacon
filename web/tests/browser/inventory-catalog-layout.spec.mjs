@@ -56,7 +56,7 @@ for(const width of widths)test('Inventory catalog uses actual lists, evidence an
  const heading=main(page).getByRole('heading',{name:'Inventory',exact:true});
  const table=main(page).getByRole('table',{name:'Firmware releases',exact:true});
  await expect(heading).toBeVisible();
- await expect(main(page).getByRole('link',{name:'Manage firmware sources',exact:true})).toHaveCount(0);
+ await expect(main(page).getByRole('link',{name:'Settings → Sources',exact:true})).toHaveAttribute('href','#/settings/sources');
  await expect(main(page).getByRole('navigation',{name:'Firmware catalog hierarchy'})).toHaveCount(0);
  await expect(table.getByRole('link',{name:'Browse Cisco products',exact:true})).toBeVisible();
  await shot(page,info,'01-firmware-vendors',width);
@@ -114,5 +114,26 @@ test('read-only and empty catalog stay explicit',async({page})=>{
  await expect(main(page).getByText('No releases yet from vendor sources')).toBeVisible();
  await expect(main(page).getByRole('tab',{name:'Models',exact:true})).toHaveCount(0);
  await expect(main(page).getByRole('link',{name:'Devices',exact:true})).toHaveAttribute('href','#/assets');
- await expect(main(page).getByRole('link',{name:'manage firmware sources',exact:true})).toHaveAttribute('href','#/settings/sources');
+ await expect(main(page).getByRole('link',{name:'Settings → Sources',exact:true})).toHaveCount(0);
+});
+
+for(const width of [1512,1065,390,320])test('Firmware source link is discreet, authorized and available before catalog population at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ const writes=await prepare(page,{operator:true,empty:true});
+ await page.goto('/#/assets/firmware');
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ const link=main(page).getByRole('link',{name:'Settings → Sources',exact:true});
+ await expect(link).toHaveCount(1);
+ await expect(link).toHaveAttribute('href','#/settings/sources');
+ await expect(link).toHaveClass(/cds--link/);
+ await expect(main(page).getByText('No releases yet from vendor sources')).toBeVisible();
+ await shot(page,info,'firmware-source-link',width);
+ if(width>670){await link.focus();await expect(link).toBeFocused();await page.keyboard.press('Enter');}
+ else await link.click();
+ await expect(main(page).getByRole('heading',{name:'Sources',exact:true})).toBeVisible();
+ await page.goBack();
+ await expect(link).toBeVisible();
+ await main(page).getByRole('tab',{name:'Devices',exact:true}).click();
+ await expect(link).toHaveCount(0);
+ expect(writes).toEqual([]);
 });

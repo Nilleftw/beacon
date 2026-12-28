@@ -9,7 +9,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from beacon.fortios_sync import COOLDOWN, configured_directory, edit
+from beacon.fortios_sync import COOLDOWN, configured_directory, edit, selection_opted_out
 from beacon.vendor_modules import projected_product_enabled, projected_product_generation
 from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS
 
@@ -72,9 +72,9 @@ def poll(
                 if generation and generation != state.get("product_generation"):
                     # Prior disabled catalogs with a completed run may have been
                     # deliberately stopped; preserve those legacy choices.
-                    if "operator_override" not in state and not state["enabled"] and "finished" in state:
+                    if selection_opted_out(state):
                         state["operator_override"] = False
-                    if state.get("operator_override") is not False:
+                    else:
                         state.update({"enabled": True, "requested": True})
                     state["product_generation"] = generation
                 if selected and previously_selected is False:

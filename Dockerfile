@@ -12,7 +12,7 @@ COPY frontend/public/ ./frontend/public/
 RUN pnpm --dir web build
 
 FROM docker.io/library/python:3.12-slim-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 git ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o 10001 -g 10001 -m 0700 /run/beacon/backup \
  && touch /run/beacon/backup/.volume

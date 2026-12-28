@@ -269,6 +269,26 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             assert sync_pending(source, archive, allowed=ARCHIVE)
             assert admin.put(f"{path}/fortinet/enabled", headers=admin_csrf).json() == {"enabled": True}
             assert native_enabled(source, "fortinet") and projected_enabled("fortinet")
+            from beacon.vendor_modules import projected_product_enabled, projected_product_generation
+            from tools.run_fortios_catalog import poll
+
+            assert projected_product_generation("fortinet", "fortimanager") == 1
+            assert projected_product_generation("cisco", "asa") is None
+            refresh = Mock()
+            worker_dir = tmp_path / "fortimanager"
+            worker_dir.mkdir()
+            def stop(_seconds):
+                raise StopIteration
+
+            with pytest.raises(StopIteration):
+                poll(worker_dir, refresh, sleep=stop, clock=lambda: 100,
+                     enabled_by_default=False,
+                     module_enabled=lambda: projected_product_enabled("fortinet", "fortimanager"),
+                     product_generation=lambda: projected_product_generation("fortinet", "fortimanager"))
+            refresh.assert_called_once()
+            # An idempotent enable request must not increment generation again.
+            assert admin.put(f"{path}/fortinet/enabled", headers=admin_csrf).json() == {"enabled": True}
+            assert projected_product_generation("fortinet", "fortimanager") == 1
             with owner.begin() as conn:
                 retained = conn.execute(
                     text("SELECT vendor,vendor_advisory_id,raw_evidence FROM advisory_revisions")

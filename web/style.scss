@@ -1236,7 +1236,7 @@ html.cds--white {color-scheme:light;}
  padding-inline:s.$spacing-05;
  margin-block-end:s.$spacing-05;
 }
-.system-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
+.system-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;white-space:normal;overflow-wrap:anywhere;min-inline-size:0;}
 [data-beacon-table="audit-history"] .system-record .record-facts > :last-child {grid-column:1 / -1;}
 .audit-time-filters {margin-block-end:s.$spacing-05;}
 .audit-time-filters .cds--radio-button-group {flex-wrap:wrap;row-gap:s.$spacing-03;}
@@ -1249,7 +1249,8 @@ html.cds--white {color-scheme:light;}
 }
 .audit-dates .cds--btn {align-self:end;}
 .system-page .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) {
- tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;}
+ tbody tr:not([data-child-row]) > :is(td, th) {white-space:normal;overflow-wrap:anywhere;} // Status labels wrap at word boundaries, not in the middle of short words.
+ tbody tr:not([data-child-row]) > td[data-table-column="status"] {overflow-wrap:normal;}
 }
 
 // Keep a long identifier from setting the widths of all audit rows.

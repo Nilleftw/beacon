@@ -128,7 +128,7 @@ LOCK = 1198874301
 
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "SELECT, UPDATE(enabled, ready) ON cve_selection",
-    "SELECT ON cve_archive_download",
+    "SELECT, UPDATE(recovery_requested) ON cve_archive_download",
     "SELECT, UPDATE(enabled) ON native_vendor_modules",
     "SELECT ON vendor_catalog_snapshots",
     "SELECT, INSERT, UPDATE ON report_mail_jobs",
@@ -194,9 +194,11 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
 SOURCE_GRANTS = (
     "SELECT, UPDATE(available, ready, archive_baseline_sha256, archive_delta_sha256, "
     "archive_cutoff_year, archive_product_generation, archive_current_ids, archive_baseline_failures, "
-    "archive_delta_failures) ON cve_selection",
+    "archive_delta_failures, archive_git_commit, archive_git_cache, archive_git_parse_failures, "
+    "archive_git_missing_ids) ON cve_selection",
     "SELECT, UPDATE(state, checked_at, last_success_at, release_tag, published_at, "
-    "baseline_sha256, delta_sha256) ON cve_archive_download",
+    "baseline_sha256, delta_sha256, git_commit, git_tree, git_cache, recovery_completed, "
+    "automatic_recovery_at, error_code) ON cve_archive_download",
     "SELECT ON native_vendor_modules",
     "SELECT, INSERT, UPDATE ON vendor_catalog_snapshots",
     "EXECUTE ON FUNCTION public.seed_public_panos_models(jsonb)",
@@ -502,6 +504,15 @@ def setup() -> None:
                             "WHERE vendor=ANY(%s)",
                             (sorted(selected & ARCHIVE), sorted(ARCHIVE)),
                         )
+                # All products are already selected on a fresh install. Signal
+                # the public-only catalog projection once, for enabled native
+                # vendors, without changing preferences on an existing install.
+                conn.execute("""
+                    UPDATE vendor_product_settings AS p SET generation=1
+                    FROM native_vendor_modules AS n
+                    WHERE n.vendor=p.vendor AND n.enabled AND p.generation=0
+                    AND p.vendor IN ('fortinet','cisco')
+                """)
                 conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
                              (tenant, "Beacon workspace"))
                 for principal, role in ((operator, "admin"), (evaluator, "analyst")):

@@ -83,6 +83,8 @@ def latest_source_run(connection: Connection, source: str, *,
         IngestionRun.coverage_details["history_cutoff_year"].as_integer().label("history_cutoff_year"),
         IngestionRun.coverage_details["product_generation"].as_integer().label("product_generation"),
         IngestionRun.coverage_details["product_excluded"].as_integer().label("product_excluded"),
+        IngestionRun.coverage_details["shared_parse_failures"].as_integer().label("shared_parse_failures"),
+        IngestionRun.coverage_details["missing_records"].as_integer().label("missing_records"),
     ).where(IngestionRun.source == query_source)
     if source in {"MSRC", "MSRC_INDEX"}:
         statement = statement.where((IngestionRun.coverage_details["month"].as_string() == "INDEX")
@@ -96,7 +98,8 @@ def latest_source_run(connection: Connection, source: str, *,
         .limit(1)).mappings().one_or_none()
     if row is None:
         return None
-    optional = {"history_cutoff_year", "product_generation", "product_excluded"}
+    optional = {"history_cutoff_year", "product_generation", "product_excluded",
+                "shared_parse_failures", "missing_records"}
     return {key: value for key, value in row.items() if key not in optional or value is not None}
 
 

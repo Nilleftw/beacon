@@ -4,7 +4,7 @@ import time
 from typing import Any
 
 from beacon.fortios_releases import releases
-from beacon.fortios_sync import configured_directory, read, status
+from beacon.fortios_sync import configured_directory, read, selection_opted_out, status
 from beacon.product_releases import PRODUCTS, directories, read_catalog
 from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS, ProductPolicy
 
@@ -32,7 +32,7 @@ def native_catalogs(vendor: str, selection: ProductPolicy, *, enabled: bool,
             "paused" if not enabled else "unavailable" if not available else
             "excluded" if not selected else
             "queued" if selection.generation > (raw_state.get("product_generation") or 0)
-            and raw_state.get("operator_override") is not False and directory
+            and not selection_opted_out(raw_state) and directory
             else str(state.get("phase", "unavailable"))
         )
         items.append({"id": key, "name": name, "phase": phase, "selected": selected,

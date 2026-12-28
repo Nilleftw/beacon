@@ -1925,7 +1925,7 @@ function AddInventoryDevice({workspaces,onSaved}){
  </Stack>;
 }
 const inventoryDescription="Manage devices, firmware and supported models.";
-function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewModels=canManageModels,canViewFirmware=true,activeCount,allDeviceCount,
+function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewModels=canManageModels,canViewFirmware=true,canManageSources=false,activeCount,allDeviceCount,
  devices,firmware,onModelsChanged,returnLink,actions}){
  const [loadedModels,setLoadedModels]=useState();
  const [knownModelCount,rememberModelCount]=useState();
@@ -1937,7 +1937,8 @@ function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewM
  const deviceCount=allDeviceCount??activeCount;
  const deviceLabel=deviceCount===undefined?undefined:deviceCount+(allDeviceCount===undefined?' active':'')+(deviceCount===1?' device':' devices');
  return <Page className="inventory-page" title="Inventory" actions={actions} description={returnLink?
-  'Showing all devices for this customer, across sites and teams.':inventoryDescription} returnLink={returnLink}>
+  'Showing all devices for this customer, across sites and teams.':isFirmware&&canManageSources?
+   <>{inventoryDescription} Manage firmware sources in <Link href="#/settings/sources">Settings → Sources</Link>.</>:inventoryDescription} returnLink={returnLink}>
   <Tabs selectedIndex={isModels?(canViewFirmware?2:1):isFirmware?1:0} onChange={({selectedIndex})=>{
    const destination=['#/assets',...(canViewFirmware?['#/assets/firmware']:[]),...(canViewModels?['#/assets/models']:[])][selectedIndex];
    if(location.hash!==destination)location.hash=destination;
@@ -1957,14 +1958,14 @@ function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewM
   </Tabs>
  </Page>;
 }
-function InventoryLoading({isFirmware,canManageModels,canViewModels,canViewFirmware}){
- return <InventoryTabs isFirmware={isFirmware} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}
+function InventoryLoading({isFirmware,canManageModels,canViewModels,canViewFirmware,canManageSources}){
+ return <InventoryTabs isFirmware={isFirmware} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageSources}
   devices={<ResponsiveTableLoading desktop={10} label="Loading inventory devices"/>}
   firmware={<ResponsiveTableLoading desktop={6} label="Loading firmware inventory"/>}/>;
 }
 const missingFirmware=asset=>!asset.retired_at&&
  firmwareLabel(asset.vendor,asset.product,asset.version,asset.model)==='Unknown';
-function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,workspaces,canManageModels,canViewModels=canManageModels,canViewFirmware=true}){
+function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,workspaces,canManageModels,canViewModels=canManageModels,canViewFirmware=true,canManageSources=false}){
  const isSite=subroute==='site';
  const activeSite=isSite&&sites.find(site=>site.id===siteId);
  const [feedback,setFeedback]=useState(''),[inventoryRevision,bumpInventory]=useState(0);
@@ -2083,7 +2084,7 @@ function Inventory({sites,refresh,subroute,siteId,firmwarePath,team,teams,worksp
  </>;
  if(activeSite)return <Page title={'Devices at '+activeSite.name} returnLink={['#/customers','Customers']} description={description}>{devices}</Page>;
  if(servers)return <Page title="Inventory" tablePage className="inventory-tab-panel" actions={canAdd?<Button href="#/assets/import" renderIcon={Add}>Import CSV</Button>:null}>{devices}</Page>;
- return <InventoryTabs isFirmware={isFirmware} isModels={isModels} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} onModelsChanged={()=>bumpInventory(n=>n+1)} activeCount={activeCount} devices={devices} actions={!isFirmware&&!isModels&&canAdd?<Button href="#/assets/new" renderIcon={Add}>New device</Button>:undefined}
+ return <InventoryTabs isFirmware={isFirmware} isModels={isModels} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageSources} onModelsChanged={()=>bumpInventory(n=>n+1)} activeCount={activeCount} devices={devices} actions={!isFirmware&&!isModels&&canAdd?<Button href="#/assets/new" renderIcon={Add}>New device</Button>:undefined}
   allDeviceCount={selectedCustomer?assets.value?.length:undefined}
   returnLink={selectedCustomer?['#/customers/'+encodeURIComponent(selectedCustomer.id),selectedCustomer.name]:undefined}
   firmware={<Load result={assets} pending={<ResponsiveTableLoading desktop={6} label="Loading firmware inventory"/>}>
@@ -2659,7 +2660,7 @@ function App(){
  const overviewMode=id==='overview'&&overviewListModes.includes(severity)?severity:null;
  const isAdvisoryDetails=view==='advisories'&&Boolean(id)&&id!=='severity'&&id!=='overview';
  const inventoryPending=view==='assets'&&(!id||id==='firmware'||id==='by-firmware'||id==='by-model'||id==='missing-firmware'||customerInventory)?
-  <InventoryLoading isFirmware={id==='firmware'} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>:undefined;
+  <InventoryLoading isFirmware={id==='firmware'} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageModels&&readArea('settings')}/>:undefined;
  const workspacePending=view==='advisories'?
   isAdvisoryDetails?<Page title="Advisory details"><AdvisoryDevicesLoading/></Page>:
    <Page title="Advisories" description={advisoriesDescription}><AdvisoriesTableLoading/></Page>:
@@ -2736,7 +2737,7 @@ function App(){
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:
-   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware}/>}</Load>}</Load>:
+   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageModels&&readArea('settings')}/>}</Load>}</Load>:
    <Load result={view==='advisories'&&!isAdvisoryDetails?{value:true}:workspaceCatalog} pending={workspacePending} onRetry={reload} standalone>{()=> <Load result={catalog} pending={workspacePending} onRetry={reload} standalone>{cases=>{
     if(isAdvisoryDetails){
      const item=cases.find(a=>a.id===id);

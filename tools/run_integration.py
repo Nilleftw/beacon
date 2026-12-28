@@ -337,7 +337,7 @@ def main() -> int:
             )
             for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
                 "SELECT, UPDATE(enabled, ready) ON cve_selection",
-                "SELECT ON cve_archive_download",
+                "SELECT, UPDATE(recovery_requested) ON cve_archive_download",
                 "SELECT, UPDATE(enabled) ON native_vendor_modules",
                 "SELECT, UPDATE(products, generation) ON vendor_product_settings",
                 "SELECT ON vendor_catalog_snapshots",

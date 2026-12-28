@@ -250,80 +250,128 @@ def test_archive_download_and_cursor_status_is_real_authenticated_api(tenant_con
     origin = "https://archive.example.test"
     password = "synthetic-archive-password"
     auth = LocalAuthSettings(
-        origin,
-        "synthetic-archive-session-key-for-test-only",
-        "operator-archive",
-        hash_password(password),
-        operator.id,
-        tenant,
+        origin, "synthetic-archive-session-key-for-test-only", "operator-archive",
+        hash_password(password), operator.id, tenant,
     )
     settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
     monkeypatch.setenv("BEACON_CVE_ARCHIVE_MODE", "auto")
+    monkeypatch.setenv("BEACON_CVE_ARCHIVE_AVAILABLE", "1")
     monkeypatch.delenv("BEACON_CVE_LIST_LAB", raising=False)
+    now = datetime.now(UTC)
+    verified = "b" * 40
+    tree = "c" * 40
+    generation = "git-cache-" + str(uuid4())
+    previous = "git-cache-" + str(uuid4())
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
-        conn.execute(
-            insert(ManagedLocalAccount).values(
-                principal_id=member,
-                username=member_name,
-                password_hash=auth.password_hash,
-                roles=["viewer"],
-            )
-        )
+        conn.execute(insert(ManagedLocalAccount).values(
+            principal_id=member, username=member_name, password_hash=auth.password_hash, roles=["viewer"],
+        ))
         conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
-        conn.execute(
-            text("""
+        conn.execute(text("UPDATE source_history_settings SET years=3"))
+        conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
+        conn.execute(text("""
             UPDATE cve_selection SET enabled=true, ready=true, available=2,
-                archive_baseline_sha256=:old,archive_delta_sha256=:old,archive_current_ids='["CVE-2026-1234"]'
-            WHERE vendor='palo_alto'
-        """),
-            {"old": "a" * 64},
-        )
-    now = datetime.now(UTC)
-    latest = Snapshot(
-        now.strftime("cve_%Y-%m-%d_%H00Z"), now.isoformat(), "b" * 64, "b" * 64, 60, "c" * 64, 22
-    )
-    cve_archive_worker.state(owner, "success", latest)
+                archive_baseline_sha256=:old,archive_delta_sha256=:old,
+                archive_current_ids='["CVE-2026-1234"]',archive_git_commit=NULL,
+                archive_git_cache=NULL,archive_git_parse_failures='[]',archive_git_missing_ids='[]',
+                archive_cutoff_year=:cutoff,archive_product_generation=0
+            WHERE vendor IN ('palo_alto','juniper')
+        """), {"old": "a" * 64, "cutoff": now.year - 2})
+        conn.execute(text("""
+            UPDATE cve_archive_download SET state='success',checked_at=:now,last_success_at=:now,
+                release_tag='legacy-snapshot',published_at=:now,git_commit=NULL,git_tree=NULL,git_cache=NULL,
+                recovery_requested=0,recovery_completed=0,error_code=NULL
+        """), {"now": now})
 
     def signin(client, username):
-        assert (
-            client.post(
-                "/auth/local/login",
-                headers={"Origin": origin},
-                json={"username": username, "password": password},
-            ).status_code
-            == 204
-        )
+        assert client.post("/auth/local/login", headers={"Origin": origin},
+                           json={"username": username, "password": password}).status_code == 204
         return {"Origin": origin, "X-CSRF-Token": client.cookies[CSRF_COOKIE_NAME]}
 
-    with (
-        TestClient(create_production_app(settings), base_url=origin) as admin,
-        TestClient(create_production_app(settings), base_url=origin) as viewer,
-    ):
-        headers = signin(admin, auth.username)
-        viewer_headers = signin(viewer, member_name)
-        path = "/api/vendor-modules"
-        result = admin.get(path).json()
-        assert result["archive_status"]["state"] == "success"
-        assert result["archive_status"]["release_tag"] == latest.tag
-        row = next(row for row in result["items"] if row["vendor"] == "palo_alto")
-        assert not row["ready"] and row["available"] == 2
-        assert "archive_current_ids" not in row
-        health = admin.get("/api/context").json()["source_health_by_vendor"]["cvelist"]
-        assert health["pending_modules"] == 1 and health["download"]["state"] == "success"
-        assert viewer.put(path + "/palo_alto/disabled", headers=viewer_headers).status_code == 403
-        assert admin.put(path + "/palo_alto/disabled", headers=headers).status_code == 200
-        assert admin.get(path).json()["archive_status"]["state"] == "paused"
-        assert admin.put(path + "/palo_alto/enabled", headers=headers).status_code == 200
+    endpoint = "/api/sources/cve-archive/resync"
+    try:
+        with (
+            TestClient(create_production_app(settings), base_url=origin) as admin,
+            TestClient(create_production_app(settings), base_url=origin) as viewer,
+        ):
+            headers = signin(admin, auth.username)
+            viewer_headers = signin(viewer, member_name)
+            path = "/api/vendor-modules"
+            result = admin.get(path).json()
+            assert result["archive_status"]["state"] == "pending"
+            assert result["archive_status"]["release_tag"] == "legacy-snapshot"
+            assert result["archive_status"]["git_commit"] is None
+            assert not next(r for r in result["items"] if r["vendor"] == "palo_alto")["ready"]
+            with owner.begin() as conn:
+                conn.execute(text("""
+                    UPDATE cve_archive_download SET git_commit=:commit,git_tree=:tree,git_cache=:cache,
+                        checked_at=:now,published_at=:old
+                """), {"commit": verified, "tree": tree, "cache": generation, "now": now,
+                       "old": now - timedelta(days=2)})
+                conn.execute(text("""
+                    UPDATE cve_selection SET archive_git_commit=:commit,archive_git_cache=:cache,
+                        archive_git_parse_failures='["CVE-2026-1100","CVE-2026-1101"]',
+                        archive_git_missing_ids='["CVE-2026-1234"]' WHERE vendor='palo_alto'
+                """), {"commit": verified, "cache": generation})
+                conn.execute(text("""
+                    UPDATE cve_selection SET archive_git_commit=:commit,archive_git_cache=:cache,
+                        archive_git_parse_failures='["CVE-2026-1100"]' WHERE vendor='juniper'
+                """), {"commit": verified, "cache": previous})
+            result = admin.get(path).json()
+            status = result["archive_status"]
+            assert status["state"] == "success"
+            assert status["git_commit"] == verified and status["git_tree"] == tree
+            assert status["parse_failures"] == 2 and "git_cache" not in status
+            assert not status["recovery_pending"]
+            rows = {r["vendor"]: r for r in result["items"]}
+            assert rows["palo_alto"]["ready"] and rows["palo_alto"]["archive_missing_count"] == 1
+            assert not rows["juniper"]["ready"] and rows["juniper"]["archive_parse_failures"] == 0
+            assert "archive_current_ids" not in rows["palo_alto"]
+            assert "archive_git_missing_ids" not in rows["palo_alto"]
+            health = admin.get("/api/context?source_details=true").json()
+            assert health["source_health_by_vendor"]["cvelist"]["pending_modules"] == 1
+            assert health["source_details_by_vendor"]["cvelist"]["download"]["parse_failures"] == 2
+            assert admin.post(endpoint).status_code == 403
+            assert viewer.post(endpoint, headers=viewer_headers).status_code == 403
+            queued = admin.post(endpoint, headers=headers)
+            assert queued.status_code == 202 and queued.json() == {"queued": True, "request": 1}
+            assert admin.post(endpoint, headers=headers).json() == queued.json()
+            assert admin.get(path).json()["archive_status"]["recovery_pending"]
+            with owner.begin() as conn:
+                assert conn.scalar(text(
+                    "SELECT count(*) FROM audit_events WHERE action='CVE_ARCHIVE_RESYNC_REQUESTED'"
+                )) == 1
+                conn.execute(text("UPDATE cve_archive_download SET state='failed',error_code='integrity'"))
+            failed = admin.get(path).json()["archive_status"]
+            assert failed["git_commit"] == verified and failed["error_code"] == "integrity"
+            assert failed["state"] == "failed" and failed["recovery_pending"]
+            with owner.begin() as conn:
+                conn.execute(text("""
+                    UPDATE cve_archive_download SET state='success',error_code=NULL,recovery_completed=1,
+                        checked_at=:old
+                """), {"old": now - timedelta(hours=1)})
+            assert admin.get(path).json()["archive_status"]["state"] == "stale"
+            monkeypatch.setenv("BEACON_CVE_ARCHIVE_AVAILABLE", "0")
+            assert admin.post(endpoint, headers=headers).status_code == 409
+            monkeypatch.setenv("BEACON_CVE_ARCHIVE_AVAILABLE", "1")
+            with owner.begin() as conn:
+                conn.execute(text("UPDATE cve_selection SET enabled=false"))
+            assert admin.post(endpoint, headers=headers).status_code == 409
+            assert admin.get(path).json()["archive_status"]["state"] == "paused"
+    finally:
         with owner.begin() as conn:
-            conn.execute(
-                text("UPDATE cve_archive_download SET published_at=:old"), {"old": now - timedelta(hours=4)}
-            )
-        assert admin.get(path).json()["archive_status"]["state"] == "stale"
-    with owner.begin() as conn:
-        conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
-
+            conn.execute(text("""
+                UPDATE cve_selection SET enabled=false,ready=false, archive_git_commit=NULL,
+                    archive_git_cache=NULL, archive_git_parse_failures='[]', archive_git_missing_ids='[]'
+            """))
+            conn.execute(text("""
+                UPDATE cve_archive_download SET state='idle',checked_at=NULL,last_success_at=NULL,
+                    release_tag=NULL,published_at=NULL,git_commit=NULL,git_tree=NULL,git_cache=NULL,
+                    recovery_requested=0,recovery_completed=0,error_code=NULL
+            """))
+            conn.execute(text("UPDATE source_history_settings SET years=NULL"))
 
 def test_live_history_window_reindexes_verified_cache_and_retains_prior_evidence(tenant_context, tmp_path):  # noqa: F811
     source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")

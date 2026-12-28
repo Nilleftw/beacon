@@ -27,6 +27,8 @@
 }
 
 .settings-subpage {
+ // A long responsive table record must not expand the settings grid.
+ .cds--stack-vertical > section {min-inline-size:0;}
  @include b.breakpoint-down(md) {
   .page-head {flex-wrap:wrap;}
   .page-head > .actions {flex-wrap:wrap;}

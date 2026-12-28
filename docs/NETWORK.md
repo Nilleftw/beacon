@@ -44,7 +44,7 @@ firewall policy. See [Networking in Compose](https://docs.docker.com/compose/how
 | `fortios-catalog` | `docs.fortinet.com` | HTTPS TCP 443 | FortiOS release metadata and the optional additional Fortinet product catalogs. No image downloads. |
 | `fortios-catalog` (optional Cisco ASA/FTD/ISE catalogs) | `www.cisco.com` | HTTPS TCP 443 | Public release and compatibility documentation. This rule applies to the catalog worker in addition to the Cisco advisory worker. |
 | `fortinet-lifecycle` | `support.fortinet.com` (`/rss/Hardware.xml`, `/rss/Software.xml`) | HTTPS TCP 443 | Fortinet model and firmware-branch support dates |
-| `vendor-catalog` (selected archive modules) | `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | HTTPS TCP 443 | Official CVEProject/cvelistV5 release metadata, daily baseline and cumulative hourly deltas. The database-only `cvelist` worker does not need external access. |
+| `vendor-catalog` (selected archive modules) | `github.com` | HTTPS TCP 443 | Official CVEProject/cvelistV5 Git checks and incremental object fetches. The database-only `cvelist` worker does not need external access. |
 | `vendor-catalog` (Palo Alto Networks) | `docs.paloaltonetworks.com`, `www.paloaltonetworks.com` | HTTPS TCP 443 | Public PAN-OS model, release and lifecycle metadata |
 | `vendor-catalog` (Ubiquiti) | `www.ui.com`, `ui.com` | HTTPS TCP 443 | Public model and release catalog metadata only |
 | `vendor-catalog` (Juniper) | `apps.juniper.net` | HTTPS TCP 443 | Public model and release compatibility matrix |

@@ -32,8 +32,9 @@ export function catalogOverview(row){
  }
  if(row.catalog_state!==undefined){
   const result=!enabled?status.paused:row.deployment_available===false?status.unavailable:
-   ({syncing:status.syncing,failed:status.failed,success:row.unresolved_groups>0?status.partial:status.synced,paused:status.paused})[row.catalog_state]??status.pending;
-  return {status:result,label:result.label,counts:row.release_count==null?null:row.release_count.toLocaleString('en')+' releases, '+(row.model_count??0).toLocaleString('en')+' models'};
+   ({syncing:status.syncing,failed:status.failed,success:status.synced,paused:status.paused})[row.catalog_state]??status.pending;
+  return {status:result,label:result.label,counts:row.release_count==null?null:row.release_count.toLocaleString('en')+' releases, '+(row.model_count??0).toLocaleString('en')+' models',
+   detail:row.unresolved_groups>0?'Coverage limited: '+row.unresolved_groups.toLocaleString('en')+' '+(row.vendor==='ubiquiti'?'models without verified releases':'unresolved model groups'):null};
  }
  return {status:null,label:'No catalog status recorded'};
 }

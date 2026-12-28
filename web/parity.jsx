@@ -254,7 +254,7 @@ export function FirmwareCatalog({assets,path=[]}){
  ];
  const emptyVendorCatalog=!catalog.length?<Stack className="firmware-catalog-empty" gap={3}>
   <strong>No releases yet from vendor sources</strong>
-  <p>Open <Link href="#/assets">Devices</Link> to view or record installed firmware, or <Link href="#/settings/sources">manage firmware sources</Link>.</p>
+  <p>Open <Link href="#/assets">Devices</Link> to view or record installed firmware.</p>
  </Stack>:null;
  const compatibleModels=branch&&branchReleases.some(r=>r.models?.length>0)?<Button kind="ghost" size="md"
   aria-label={'Supported models for '+scope[1]+' '+scope[2]}

@@ -60,6 +60,13 @@ def edit(directory: Path) -> Iterator[State]:
                 Path(file.name).unlink(missing_ok=True)
 
 
+def selection_opted_out(state: State) -> bool:
+    """Preserve explicit Off and conservatively infer legacy Off after a run."""
+    return state.get("operator_override") is False or (
+        "operator_override" not in state and not state.get("enabled", True) and "finished" in state
+    )
+
+
 def status(state: State, now: float) -> dict[str, object]:
     started = state.get("started")
     running = started is not None and 0 <= now - started < RUN_TTL
