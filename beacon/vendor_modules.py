@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -34,12 +35,59 @@ def archive_configured() -> bool:
     return os.environ.get("BEACON_VENDOR_MODULES_ARCHIVE") == "1"
 
 
+def archive_auto_configured() -> bool:
+    return archive_configured() and os.environ.get("BEACON_CVE_ARCHIVE_MODE") == "auto"
+
+
+def archive_available() -> bool:
+    return os.environ.get("BEACON_CVE_ARCHIVE_AVAILABLE", "1") == "1"
+
+
 def archive_catalog_visible() -> bool:
     return archive_configured() or os.environ.get("BEACON_CVE_LIST_LAB") == "1"
 
 
 def native_available() -> bool:
     return os.environ.get("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "1") == "1"
+
+
+def archive_download_status(connection: Connection) -> dict[str, object] | None:
+    if not archive_auto_configured():
+        return None
+    row = (
+        connection.execute(
+            text("""
+        SELECT state,checked_at,last_success_at,release_tag,published_at
+        FROM cve_archive_download WHERE singleton
+    """)
+        )
+        .mappings()
+        .one()
+    )
+    active = bool(
+        connection.scalar(
+            text("SELECT EXISTS (SELECT FROM cve_selection WHERE enabled AND vendor=ANY(:vendors))"),
+            {"vendors": sorted(ARCHIVE)},
+        )
+    )
+    status = row["state"]
+    if not archive_available():
+        status = "disabled"
+    elif not active:
+        status = "paused"
+    elif status in {"paused", "idle"}:
+        status = "pending"
+    elif status in {"success", "syncing"}:
+        now = datetime.now(UTC)
+        if (
+            row["published_at"] is not None
+            and (
+                now - row["published_at"] > timedelta(hours=3)
+                or row["published_at"] - now > timedelta(minutes=10)
+            )
+        ) or (row["checked_at"] is not None and now - row["checked_at"] > timedelta(minutes=45)):
+            status = "stale"
+    return dict(row, state=status)
 
 
 def initial_selection(value: str, *, archive: bool) -> frozenset[str] | None:

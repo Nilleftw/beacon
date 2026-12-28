@@ -38,6 +38,7 @@ services:
     restart: "no"
     environment:
       BEACON_INITIAL_VENDOR_MODULES: "${BEACON_INITIAL_VENDOR_MODULES:-}"
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
       BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
       BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD: ${BEACON_INITIAL_OPERATOR_PASSWORD-${BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD:-}}
       BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}
@@ -266,6 +267,8 @@ services:
         condition: service_completed_successfully
     environment:
       BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: auto
       BEACON_MSRC_SYNC_AVAILABLE: "${BEACON_MSRC_SYNC_AVAILABLE:-1}"
       BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS: "${BEACON_WINDOWS_OBSERVATION_MAX_AGE_DAYS:-7}"
       BEACON_MSRC_MAX_AGE_DAYS: "${BEACON_MSRC_MAX_AGE_DAYS:-7}"
@@ -532,6 +535,34 @@ services:
       - vendor_modules:/var/lib/beacon/vendor-modules:ro
       - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet
 
+  cvelist:
+    <<: *app
+    networks: [database]
+    entrypoint: *run
+    command: [cvelist]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: auto
+      BEACON_CVE_ARCHIVE_DIR: /var/lib/beacon/cvelist
+      BEACON_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-3}"
+    volumes:
+      - source_config:/run/beacon/config:ro
+      - cvelist_cache:/var/lib/beacon/cvelist:ro
+
+  vendor-catalog:
+    <<: *source
+    command: [vendor-catalog]
+    environment:
+      BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: auto
+      BEACON_CVE_ARCHIVE_DIR: /var/lib/beacon/cvelist
+    volumes:
+      - source_config:/run/beacon/config:ro
+      - cvelist_cache:/var/lib/beacon/cvelist
+
 networks:
   database:
     internal: true
@@ -539,6 +570,7 @@ networks:
   egress:
 
 volumes:
+  cvelist_cache:
   vendor_modules:
   recovery_review:
   backup_socket:

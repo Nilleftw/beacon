@@ -3,6 +3,7 @@ services:
   web:
     environment:
       BEACON_VENDOR_MODULES_NATIVE_AVAILABLE: "0"
+      BEACON_CVE_ARCHIVE_AVAILABLE: "0"
       BEACON_MSRC_SYNC_AVAILABLE: "0"
       BEACON_RUNTIME_KEV_SYNC_DIR: ""
       BEACON_RUNTIME_FORTIOS_SYNC_DIR: ""
@@ -28,4 +29,8 @@ services:
   fortios-catalog:
     profiles: [enable-public-advisories]
   fortinet-lifecycle:
+    profiles: [enable-public-advisories]
+  cvelist:
+    profiles: [enable-public-advisories]
+  vendor-catalog:
     profiles: [enable-public-advisories]

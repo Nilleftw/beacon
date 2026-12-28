@@ -122,7 +122,10 @@ from beacon.technician_work import technician_work_items
 from beacon.vendor_modules import (
     ARCHIVE,
     NATIVE,
+    archive_auto_configured,
+    archive_available,
     archive_catalog_visible,
+    archive_download_status,
     archive_configured,
     module_audit_id,
     native_available,
@@ -1064,11 +1067,17 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             archive_enabled = archive_catalog_visible()
             native_modules = native_state(connection)
             cve_health = latest_source_run(connection, "CVE_LIST_LAB") if archive_enabled else None
+            cve_download = archive_download_status(connection)
             cve_modules = connection.execute(text("""
-                SELECT count(*) FILTER (WHERE enabled) AS enabled,
-                    count(*) FILTER (WHERE enabled AND NOT ready) AS pending
-                FROM cve_selection WHERE vendor=ANY(:vendors)
-            """), {"vendors": sorted(cvelist.VENDORS if cve_lab else ARCHIVE)}).one() if archive_enabled else None
+                SELECT count(*) FILTER (WHERE s.enabled) AS enabled,
+                    count(*) FILTER (WHERE s.enabled AND (NOT s.ready OR
+                        (:automatic AND (d.baseline_sha256 IS NULL OR
+                         s.archive_baseline_sha256 IS DISTINCT FROM d.baseline_sha256 OR
+                         s.archive_delta_sha256 IS DISTINCT FROM d.delta_sha256)))) AS pending
+                FROM cve_selection s LEFT JOIN cve_archive_download d ON d.singleton
+                WHERE s.vendor=ANY(:vendors)
+            """), {"vendors": sorted(cvelist.VENDORS if cve_lab else ARCHIVE),
+                   "automatic": archive_auto_configured()}).one() if archive_enabled else None
             cve_complete = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
                 IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
             )) if archive_enabled else None
@@ -1077,6 +1086,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 "last_complete_sync": cve_complete,
                 "enabled_modules": cve_modules.enabled if cve_modules else 0,
                 "pending_modules": cve_modules.pending if cve_modules else 0,
+                **({"download": cve_download} if cve_download is not None else {}),
             }
             source_health = latest_source_run(connection, "FORTINET_CURRENT_RSS")
             if source_health is not None:
@@ -1271,7 +1281,12 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     def archive_module_rows(conn: Connection, vendors: frozenset[str]) -> list[dict[str, object]]:
         rows = conn.execute(text("""
-                    SELECT s.*, CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
+                    SELECT s.vendor,s.enabled,s.available,
+                        CASE WHEN :automatic THEN s.ready AND d.baseline_sha256 IS NOT NULL
+                            AND s.archive_baseline_sha256 IS NOT DISTINCT FROM d.baseline_sha256
+                            AND s.archive_delta_sha256 IS NOT DISTINCT FROM d.delta_sha256
+                            ELSE s.ready END AS ready,
+                        CASE WHEN NOT s.enabled THEN 'paused' ELSE c.state END AS catalog_state,
                         c.success_at AS catalog_success_at,
                         jsonb_array_length(c.payload->'models') AS model_count,
                         jsonb_array_length(c.payload->'releases') AS release_count,
@@ -1286,9 +1301,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         FROM advisory_revisions r WHERE r.vendor=s.vendor
                         AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
                     FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor)
+                    LEFT JOIN cve_archive_download d ON d.singleton
                     WHERE s.vendor=ANY(:vendors) ORDER BY s.vendor
-                """), {"vendors": sorted(vendors)}).mappings().all()
-        return [dict(row, source_kind="cvelist", deployment_available=True) for row in rows]
+                """), {"vendors": sorted(vendors), "automatic": archive_auto_configured()}).mappings().all()
+        return [dict(row, source_kind="cvelist", deployment_available=archive_available()) for row in rows]
 
     @app.get("/api/vendor-modules")
     def vendor_modules(request: Request) -> dict[str, object]:
@@ -1308,7 +1324,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             ]
             if archive_configured():
                 items.extend(archive_module_rows(conn, ARCHIVE))
-        return {"items": items, "can_manage": can_manage_source_sync(principal)}
+            download = archive_download_status(conn)
+        return {"items": items, "can_manage": can_manage_source_sync(principal),
+                **({"archive_status": download} if download is not None else {})}
 
     def configure_archive_module(conn: Connection, vendor: str, enabled: bool) -> None:
         if not conn.execute(text("""

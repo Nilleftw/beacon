@@ -1,0 +1,324 @@
+"""Isolated PostgreSQL replay and restricted automatic archive controls."""
+
+import hashlib
+import json
+import os
+from dataclasses import asdict
+from unittest.mock import Mock
+from zipfile import ZipFile
+
+import pytest
+from sqlalchemy import create_engine, insert, text
+from test_tenant_isolation import tenant_context  # noqa: F401
+
+from beacon.cve_archive import Snapshot
+from beacon.db import Advisory, AdvisoryRevision
+from beacon.vendor_modules import archive_download_status
+from tools import cve_archive_worker
+from tools.cvelist_selection import sync_auto_pending
+
+pytestmark = pytest.mark.integration
+OLD = "CVE-2026-989910"
+NEW = "CVE-2026-989911"
+JUNOS = "CVE-2026-989912"
+FORTI = "CVE-2026-989913"
+INVALID = "CVE-2026-989914"
+
+
+def record(cve, vendor, product, *, state="PUBLISHED", hour="00"):
+    value = {
+        "dataType": "CVE_RECORD",
+        "dataVersion": "5.2",
+        "cveMetadata": {
+            "cveId": cve,
+            "state": state,
+            "datePublished": "2026-12-01T10:00:00Z",
+            "dateUpdated": f"2026-12-28T{hour}:00:00Z",
+        },
+        "containers": {
+            "cna": {
+                "title": "Synthetic archive test",
+                "affected": [
+                    {
+                        "vendor": vendor,
+                        "product": product,
+                        "versions": [{"version": "0", "lessThan": "1.0", "status": "affected"}],
+                    }
+                ],
+            }
+        },
+    }
+    return json.dumps(value).encode()
+
+
+def create_zip(directory, entries, *, baseline):
+    target = directory / "temp.zip"
+    with ZipFile(target, "w") as archive:
+        for cve, data in entries.items():
+            name = f"cves/2026/989xxx/{cve}.json" if baseline else f"deltaCves/{cve}.json"
+            archive.writestr(name, data)
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    filename = directory / f"{'baseline' if baseline else 'delta'}-{digest}.zip"
+    target.replace(filename)
+    return digest, filename.stat().st_size
+
+
+def publish(directory, baseline, delta, *, tag):
+    snapshot = Snapshot(
+        tag, "2026-12-29T01:00:00Z", baseline[0], baseline[0], baseline[1], delta[0], delta[1]
+    )
+    (directory / "cache.lock").touch()
+    (directory / "manifest.json").write_text(json.dumps(asdict(snapshot)))
+    return snapshot
+
+
+def test_automatic_replay_only_reads_delta_and_keeps_native_evidence(tenant_context, tmp_path, monkeypatch):  # noqa: F811
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
+        pytest.skip("isolated archive database not configured")
+    owner, _, _, _, _, _ = tenant_context
+    source = create_engine(source_url)
+    try:
+        with owner.begin() as conn:
+            conn.execute(
+                text("""
+                UPDATE cve_selection SET enabled=false,ready=false,available=NULL,
+                    archive_baseline_sha256=NULL,archive_delta_sha256=NULL,
+                    archive_cutoff_year=NULL,archive_current_ids='[]',
+                    archive_baseline_failures=NULL,archive_delta_failures=NULL
+            """)
+            )
+            conn.execute(insert(Advisory).values(vendor="fortinet", vendor_advisory_id="native-fortinet"))
+            conn.execute(
+                insert(AdvisoryRevision).values(
+                    vendor="fortinet",
+                    vendor_advisory_id="native-fortinet",
+                    content_sha256="a" * 64,
+                    source_url="https://example.test/fortinet",
+                    raw_evidence=b"native",
+                    parse_status="INCOMPLETE",
+                    issues=[],
+                )
+            )
+        assert sync_auto_pending(source, tmp_path / "missing", cutoff=2024) is False
+        # A previous lab selection for Fortinet must not affect auto mode.
+        with owner.begin() as conn:
+            conn.execute(
+                text("UPDATE cve_selection SET enabled=true WHERE vendor IN ('palo_alto','fortinet')")
+            )
+        base = create_zip(
+            tmp_path,
+            {
+                OLD: record(OLD, "Palo Alto Networks", "PAN-OS"),
+                FORTI: record(FORTI, "Fortinet", "FortiOS"),
+                INVALID: b"not valid JSON",
+            },
+            baseline=True,
+        )
+        first = publish(tmp_path, base, create_zip(tmp_path, {}, baseline=False), tag="cve_2026-12-28_0000Z")
+        cve_archive_worker.state(source, "success", first)
+        assert sync_auto_pending(source, tmp_path, cutoff=2024)
+        assert not sync_auto_pending(source, tmp_path, cutoff=2024)
+        with owner.begin() as conn:
+            assert conn.execute(
+                text("""
+                SELECT available,archive_baseline_failures,archive_delta_failures,ready
+                FROM cve_selection WHERE vendor='palo_alto'
+            """)
+            ).one() == (1, 1, 0, True)
+        changed = create_zip(
+            tmp_path,
+            {
+                OLD: record(OLD, "Palo Alto Networks", "PAN-OS", state="REJECTED", hour="01"),
+                NEW: record(NEW, "Palo Alto Networks", "PAN-OS", hour="01"),
+                JUNOS: record(JUNOS, "Juniper Networks", "Junos OS", hour="01"),
+            },
+            baseline=False,
+        )
+        second = publish(tmp_path, base, changed, tag="cve_2026-12-28_0100Z")
+        cve_archive_worker.state(source, "success", second)
+        from tools import cvelist_selection
+
+        original = cvelist_selection.iter_records
+        reads = []
+
+        def observe(path, **kwargs):
+            reads.append((path.name, kwargs["expect_delta"]))
+            return original(path, **kwargs)
+
+        monkeypatch.setattr(cvelist_selection, "iter_records", observe)
+        assert sync_auto_pending(source, tmp_path, cutoff=2024)
+        assert reads == [(second.delta_name, True)]
+        with owner.begin() as conn:
+            assert conn.execute(
+                text("""
+                SELECT available,archive_baseline_failures,archive_delta_failures,ready
+                FROM cve_selection WHERE vendor='palo_alto'
+            """)
+            ).one() == (1, 1, 0, True)
+            status, count, details = conn.execute(
+                text("""
+                SELECT status,discovered,coverage_details FROM ingestion_runs
+                WHERE source='CVE_LIST_LAB' AND coverage_details->>'vendor'='palo_alto'
+                ORDER BY completed_at DESC LIMIT 1
+            """)
+            ).one()
+            assert (status, count, details["archive_kind"]) == ("PARTIAL", 3, "delta")
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions WHERE vendor='palo_alto'")) == 3
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false WHERE vendor='palo_alto'"))
+        assert sync_auto_pending(source, tmp_path / "missing", cutoff=2024) is False
+        with owner.begin() as conn:
+            conn.execute(
+                text("UPDATE cve_selection SET enabled=true WHERE vendor IN ('palo_alto','juniper')")
+            )
+        reads.clear()
+        assert sync_auto_pending(source, tmp_path, cutoff=2024)
+        # Re-enabled PAN-OS is already current; a newly selected Juniper
+        # gets both baseline and cumulative delta.
+        assert reads == [(second.baseline_name, False), (second.delta_name, True)]
+        assert not sync_auto_pending(source, tmp_path, cutoff=2024)
+        with owner.begin() as conn:
+            assert set(conn.execute(text("SELECT vendor,vendor_advisory_id FROM advisories")).all()) == {
+                ("palo_alto", OLD),
+                ("palo_alto", NEW),
+                ("juniper", JUNOS),
+                ("fortinet", "native-fortinet"),
+            }
+            assert (
+                conn.scalar(text("SELECT raw_evidence FROM advisory_revisions WHERE vendor='fortinet'"))
+                == b"native"
+            )
+            assert conn.scalar(text("SELECT count(*) FROM advisory_revisions WHERE vendor='palo_alto'")) == 3
+        monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
+        monkeypatch.setenv("BEACON_CVE_ARCHIVE_MODE", "auto")
+        with owner.begin() as conn:
+            assert archive_download_status(conn)["release_tag"] == second.tag
+    finally:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+        source.dispose()
+
+
+def test_download_failure_preserves_previous_snapshot_status(tenant_context, tmp_path, monkeypatch):  # noqa: F811
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
+        pytest.skip("isolated archive database not configured")
+    owner, _, _, _, _, _ = tenant_context
+    source = create_engine(source_url)
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
+    monkeypatch.setenv("BEACON_CVE_ARCHIVE_MODE", "auto")
+    try:
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false"))
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='palo_alto'"))
+        snap = Snapshot("cve_2026-12-28_0000Z", "2026-12-28T00:30:00Z", "a" * 64, "a" * 64, 60, "b" * 64, 22)
+        cve_archive_worker.state(source, "success", snap)
+        cache = Mock()
+        cache.refresh.side_effect = ValueError("synthetic signed URL must not leak")
+        assert cve_archive_worker.refresh_once(source, cache, Mock()) is None
+        with owner.begin() as conn:
+            status = archive_download_status(conn)
+            assert status["state"] == "failed" and status["release_tag"] == snap.tag
+            assert status["last_success_at"] is not None
+            conn.execute(text("UPDATE cve_selection SET enabled=false"))
+            assert archive_download_status(conn)["state"] == "paused"
+        cache.refresh.reset_mock()
+        assert cve_archive_worker.refresh_once(source, cache, Mock()) is None
+        cache.refresh.assert_not_called()
+    finally:
+        source.dispose()
+
+
+def test_archive_download_and_cursor_status_is_real_authenticated_api(tenant_context, monkeypatch):  # noqa: F811
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+
+    from beacon.api import ProductionApiSettings
+    from beacon.db import ManagedLocalAccount, MspGrant
+    from beacon.local_auth import LocalAuthSettings, hash_password
+    from beacon.production import create_production_app
+    from beacon.sessions import CSRF_COOKIE_NAME
+
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1":
+        pytest.skip("isolated archive database not configured")
+    owner, _, tenant, _, operator, _ = tenant_context
+    member = uuid4()
+    member_name = f"synthetic-archive-viewer-{member.hex}"
+    origin = "https://archive.example.test"
+    password = "synthetic-archive-password"
+    auth = LocalAuthSettings(
+        origin,
+        "synthetic-archive-session-key-for-test-only",
+        "operator-archive",
+        hash_password(password),
+        operator.id,
+        tenant,
+    )
+    settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
+    monkeypatch.setenv("BEACON_CVE_ARCHIVE_MODE", "auto")
+    monkeypatch.delenv("BEACON_CVE_LIST_LAB", raising=False)
+    with owner.begin() as conn:
+        conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+        conn.execute(
+            insert(ManagedLocalAccount).values(
+                principal_id=member,
+                username=member_name,
+                password_hash=auth.password_hash,
+                roles=["viewer"],
+            )
+        )
+        conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))
+        conn.execute(
+            text("""
+            UPDATE cve_selection SET enabled=true, ready=true, available=2,
+                archive_baseline_sha256=:old,archive_delta_sha256=:old,archive_current_ids='["CVE-2026-1234"]'
+            WHERE vendor='palo_alto'
+        """),
+            {"old": "a" * 64},
+        )
+    now = datetime.now(UTC)
+    latest = Snapshot(
+        now.strftime("cve_%Y-%m-%d_%H00Z"), now.isoformat(), "b" * 64, "b" * 64, 60, "c" * 64, 22
+    )
+    cve_archive_worker.state(owner, "success", latest)
+
+    def signin(client, username):
+        assert (
+            client.post(
+                "/auth/local/login",
+                headers={"Origin": origin},
+                json={"username": username, "password": password},
+            ).status_code
+            == 204
+        )
+        return {"Origin": origin, "X-CSRF-Token": client.cookies[CSRF_COOKIE_NAME]}
+
+    with (
+        TestClient(create_production_app(settings), base_url=origin) as admin,
+        TestClient(create_production_app(settings), base_url=origin) as viewer,
+    ):
+        headers = signin(admin, auth.username)
+        viewer_headers = signin(viewer, member_name)
+        path = "/api/vendor-modules"
+        result = admin.get(path).json()
+        assert result["archive_status"]["state"] == "success"
+        assert result["archive_status"]["release_tag"] == latest.tag
+        row = next(row for row in result["items"] if row["vendor"] == "palo_alto")
+        assert not row["ready"] and row["available"] == 2
+        assert "archive_current_ids" not in row
+        health = admin.get("/api/context").json()["source_health_by_vendor"]["cvelist"]
+        assert health["pending_modules"] == 1 and health["download"]["state"] == "success"
+        assert viewer.put(path + "/palo_alto/disabled", headers=viewer_headers).status_code == 403
+        assert admin.put(path + "/palo_alto/disabled", headers=headers).status_code == 200
+        assert admin.get(path).json()["archive_status"]["state"] == "paused"
+        assert admin.put(path + "/palo_alto/enabled", headers=headers).status_code == 200
+        with owner.begin() as conn:
+            conn.execute(
+                text("UPDATE cve_archive_download SET published_at=:old"), {"old": now - timedelta(hours=4)}
+            )
+        assert admin.get(path).json()["archive_status"]["state"] == "stale"
+    with owner.begin() as conn:
+        conn.execute(text("UPDATE cve_selection SET enabled=false,ready=false"))

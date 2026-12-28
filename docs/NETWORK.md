@@ -13,11 +13,10 @@ to customer equipment for CSV inventory import.
 | Authorized admin and technician networks or VPN | Beacon host private address | HTTPS TCP 19444 (prebuilt) or 8443 (source-built) by default, configurable via `BEACON_HTTPS_PORT` | Direct browser access. The default bind address is loopback. |
 | Authorized user networks | Optional reverse proxy | HTTPS TCP 443 or the approved listener | A proxy is deployed separately; no proxy is part of the stack. |
 | Optional reverse proxy | Beacon host private address | HTTPS TCP on the configured Beacon port | A proxy is used. Restrict backend access to the proxy and test authentication and origin handling. |
-| `web`, `setup`, `evaluator`, `recovery-cleanup`, `fortinet`, `fortinet-history`, `cisco`, `kev`, `checker-plan`, `smtp`, `msrc`, `recovery-mail` and prebuilt `backup`, `entra-sync`, `initial-password` and `recover` (last two host-admin only) | `db` on the internal Compose network | PostgreSQL TCP 5432 | Internal only. Do not publish this port. |
+| `web`, `setup`, `evaluator`, `recovery-cleanup`, `fortinet`, `fortinet-history`, `cisco`, `kev`, `checker-plan`, `smtp`, `msrc`, `recovery-mail`, `cvelist`, `vendor-catalog` and prebuilt `backup`, `entra-sync`, `initial-password` and `recover` (last two host-admin only) | `db` on the internal Compose network | PostgreSQL TCP 5432 | Internal only. Do not publish this port. |
 
 The web container listens on 8443 internally. The prebuilt initializer has
-no network. The catalog, lifecycle and Checker API workers have no database
-network. For a same-host proxy that can reach host loopback, retain the
+no network. The existing FortiOS catalog, Fortinet lifecycle and Checker API workers have no database network. The shared public vendor catalog uses only the restricted source database role; the CVE List importer has no egress. For a same-host proxy that can reach host loopback, retain the
 loopback bind. For a remote proxy, bind one private IPv4 address and allow
 only the proxy to reach it. Set [the local proxy origin](COMPOSE.md#local-sign-in-behind-a-reverse-proxy)
 to the browser's exact HTTPS origin. Verify the upstream certificate against
@@ -45,6 +44,10 @@ firewall policy. See [Networking in Compose](https://docs.docker.com/compose/how
 | `fortios-catalog` | `docs.fortinet.com` | HTTPS TCP 443 | FortiOS release metadata and the optional additional Fortinet product catalogs. No image downloads. |
 | `fortios-catalog` (optional Cisco ASA/FTD/ISE catalogs) | `www.cisco.com` | HTTPS TCP 443 | Public release and compatibility documentation. This rule applies to the catalog worker in addition to the Cisco advisory worker. |
 | `fortinet-lifecycle` | `support.fortinet.com` (`/rss/Hardware.xml`, `/rss/Software.xml`) | HTTPS TCP 443 | Fortinet model and firmware-branch support dates |
+| `vendor-catalog` (selected archive modules) | `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | HTTPS TCP 443 | Official CVEProject/cvelistV5 release metadata, daily baseline and cumulative hourly deltas. The database-only `cvelist` worker does not need external access. |
+| `vendor-catalog` (Palo Alto Networks) | `docs.paloaltonetworks.com`, `www.paloaltonetworks.com` | HTTPS TCP 443 | Public PAN-OS model, release and lifecycle metadata |
+| `vendor-catalog` (Ubiquiti) | `www.ui.com`, `ui.com` | HTTPS TCP 443 | Public model and release catalog metadata only |
+| `vendor-catalog` (Juniper) | `apps.juniper.net` | HTTPS TCP 443 | Public model and release compatibility matrix |
 | `msrc` (optional sync) | `api.msrc.microsoft.com`, `learn.microsoft.com` | HTTPS TCP 443 | Windows Server CVRF advisory revisions and published monthly build/KB catalog; no inbound listening port |
 | Docker host and container DNS forwarding | Approved DNS resolvers | UDP and TCP 53 | Name resolution |
 | Docker host | Approved time service | UDP 123 for NTP, if used | Host time; containers inherit the host clock |
@@ -53,7 +56,7 @@ With local accounts, the web app, evaluator and database do not require
 public Internet egress. Both online variants start Fortinet RSS, Cisco CSAF,
 CISA KEV, FortiOS catalog, Fortinet lifecycle and Fortinet historical PSIRT
 workers by default. The MSRC worker also starts in the online stack, but
-automatic synchronization is disabled until an Operator enables it. The
+automatic synchronization is disabled until an Operator enables it. The two shared archive/catalog workers start but do not access the Internet or index the archive unless an archive-backed vendor module is enabled. The
 matching offline overlay keeps all these jobs out of a normal startup on a
 fresh install and disables the Microsoft source controls. An offline overlay
 is not a network deny rule and does not stop already running services by

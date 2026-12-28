@@ -36,12 +36,12 @@ jobs:
           use_local_image compose.yaml
           trap 'docker compose --profile checker --profile smtp --profile recovery down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
           cp .env.example .env
-          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle; do
+          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle cvelist vendor-catalog; do
             docker compose config --services | grep -Fx "$service"
           done
           # The test runner must not hit public vendor feeds during the smoke test.
           cp compose.offline.yaml compose.override.yaml
-          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle; do
+          for service in fortinet fortinet-history cisco kev fortios-catalog fortinet-lifecycle cvelist vendor-catalog; do
             if docker compose config --services | grep -Fx "$service"; then
               echo "Offline install still includes $service"; exit 1
             fi

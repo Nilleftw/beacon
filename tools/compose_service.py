@@ -128,6 +128,7 @@ LOCK = 1198874301
 
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "SELECT, UPDATE(enabled, ready) ON cve_selection",
+    "SELECT ON cve_archive_download",
     "SELECT, UPDATE(enabled) ON native_vendor_modules",
     "SELECT ON vendor_catalog_snapshots",
     "SELECT, INSERT, UPDATE ON report_mail_jobs",
@@ -190,7 +191,10 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "DELETE ON sites, assets",
 )
 SOURCE_GRANTS = (
-    "SELECT, UPDATE(available, ready) ON cve_selection",
+    "SELECT, UPDATE(available, ready, archive_baseline_sha256, archive_delta_sha256, "
+    "archive_cutoff_year, archive_current_ids, archive_baseline_failures, archive_delta_failures) ON cve_selection",
+    "SELECT, UPDATE(state, checked_at, last_success_at, release_tag, published_at, "
+    "baseline_sha256, delta_sha256) ON cve_archive_download",
     "SELECT ON native_vendor_modules",
     "SELECT, INSERT, UPDATE ON vendor_catalog_snapshots",
     "EXECUTE ON FUNCTION public.seed_public_panos_models(jsonb)",

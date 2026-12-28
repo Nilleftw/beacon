@@ -4,6 +4,12 @@ services:
   web:
     environment:
       BEACON_CVE_LIST_LAB: "1"
+      BEACON_VENDOR_MODULES_ARCHIVE: "0"
+      BEACON_CVE_ARCHIVE_MODE: manual
+      BEACON_CVE_ARCHIVE_AVAILABLE: "1"
+  setup:
+    environment:
+      BEACON_VENDOR_MODULES_ARCHIVE: "0"
   cvelist:
     image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
     pull_policy: never
@@ -19,6 +25,8 @@ services:
         condition: service_completed_successfully
     environment:
       BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
+      BEACON_CVE_ARCHIVE_MODE: manual
+      BEACON_VENDOR_MODULES_ARCHIVE: "0"
     command: [python, -m, tools.compose_service, cvelist]
     volumes:
       - type: bind
@@ -42,4 +50,6 @@ services:
         condition: service_completed_successfully
     environment:
       BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
+      BEACON_CVE_ARCHIVE_MODE: manual
+      BEACON_VENDOR_MODULES_ARCHIVE: "0"
     command: [python, -m, tools.compose_service, vendor-catalog]

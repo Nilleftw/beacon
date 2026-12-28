@@ -176,7 +176,8 @@ def test_production_firewall_contract(directory, port):
     assert "smtp_heartbeat:/var/lib/beacon/smtp-heartbeat:ro" in services["web"]["volumes"]
     assert "smtp_heartbeat:/var/lib/beacon/smtp-heartbeat" in services["smtp"]["volumes"]
     assert "smtp_settings:/var/lib/beacon/smtp-settings:ro" in services["smtp"]["volumes"]
-    feeds = {"fortinet", "fortinet-history", "kev", "cisco", "fortios-catalog", "fortinet-lifecycle", "msrc"}
+    feeds = {"fortinet", "fortinet-history", "kev", "cisco", "fortios-catalog", "fortinet-lifecycle", "msrc",
+             "vendor-catalog", "cvelist"}
     assert offline["web"]["environment"]["BEACON_MSRC_SYNC_AVAILABLE"] == "0"
     assert set(services["msrc"]["networks"]) == {"database", "egress"}
     assert not services["msrc"].get("ports")
@@ -184,9 +185,13 @@ def test_production_firewall_contract(directory, port):
             if service.get("profiles") == ["enable-public-advisories"]} == feeds
     graph_workers = {"entra-sync"} if directory == QUICKSTART else set()
     assert {name for name, service in services.items()
-            if "egress" in service.get("networks", [])} == feeds | {
+            if "egress" in service.get("networks", [])} == (feeds - {"cvelist"}) | {
                 "checker", "smtp", "recovery-mail",
             } | graph_workers
+    assert services["cvelist"]["networks"] == ["database"]
+    assert "cvelist_cache:/var/lib/beacon/cvelist:ro" in services["cvelist"]["volumes"]
+    assert set(services["vendor-catalog"]["networks"]) == {"database", "egress"}
+    assert "cvelist_cache:/var/lib/beacon/cvelist" in services["vendor-catalog"]["volumes"]
     if graph_workers:
         assert offline["entra-sync"]["profiles"] == ["entra-sync"]
         assert offline["web"]["environment"]["BEACON_ENTRA_SYNC_AVAILABLE"] == "0"

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Accordion,AccordionItem,Button,InlineLoading,InlineNotification,Stack,Tag} from '@carbon/react';
 import {api} from './live-api.mjs';
 import {RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
+import {formatRegionalDateTime} from './display-datetime.mjs';
 
 const catalogVendors=new Set(['palo_alto','ubiquiti','juniper']);
 function coverage(vendor,native){
@@ -30,11 +31,13 @@ export function CveVendors({vendorName,onStatusChange,lab=false}){
     const next=await api(path,{signal:controller.signal});
     if(controller.signal.aborted)return;
     setData(next);
-    const selection=JSON.stringify(next.items.map(row=>[row.vendor,row.enabled,row.ready]));
+    const selection=JSON.stringify([next.items.map(row=>[row.vendor,row.enabled,row.ready]),next.archive_status?.state,next.archive_status?.release_tag]);
     if(selection!==lastSelection.current){lastSelection.current=selection;onStatusChange?.();}
     const checked=JSON.stringify(next.items.filter(row=>catalogVendors.has(row.vendor)).map(row=>row.catalog_success_at));
     if(checked&&checked!==lastCatalogSuccess.current){lastCatalogSuccess.current=checked;window.dispatchEvent(new Event('vendor-catalog-changed'));}
-    if(next.items.some(row=>row.enabled&&(!row.ready||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing'))))timer=setTimeout(load,4000);
+    const working=next.items.some(row=>row.enabled&&(!row.ready||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing')));
+    const activeArchive=next.archive_status&&next.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
+    if(working||activeArchive)timer=setTimeout(load,working||next.archive_status?.state==='syncing'?4000:30000);
    }catch{if(!controller.signal.aborted)setError('Could not load vendor modules.');}
   }
   load();
@@ -50,18 +53,31 @@ export function CveVendors({vendorName,onStatusChange,lab=false}){
  const rows=data?.items.map(row=>{
   const native=row.source_kind==='native';
   const name=vendorName(row.vendor),action=row.enabled?'Pause':'Enable';
-  const statusLabel=!row.enabled?'Off':row.deployment_available===false?'Unavailable':row.ready?'Enabled':'Backfill pending';
+  const statusLabel=!row.enabled?'Off':row.deployment_available===false?'Unavailable':row.ready?'Enabled':data.archive_status&&row.available!=null?'Sync pending':'Backfill pending';
   const status=<Tag size="sm" type={row.enabled?'blue':'gray'}>{statusLabel}</Tag>;
   const available=native?(row.vendor==='microsoft'?'MSRC':'PSIRT'):row.available==null?(row.enabled?'Index pending':'Not indexed'):row.available+(lab?'':' CVEs')+(!row.ready?' (last indexed)':'');
-  const catalog=native?row.vendor==='microsoft'?'Not applicable':!row.enabled?'Paused':row.deployment_available===false?'Unavailable':'Native catalogs':!catalogVendors.has(row.vendor)?'Not in CVE module':!row.enabled?'Paused':row.catalog_state==='syncing'?'Synchronizing':row.catalog_state==='failed'?'Refresh failed':row.catalog_state==='success'?'Synchronized':'Pending';
+  const catalog=native?row.vendor==='microsoft'?'Not applicable':!row.enabled?'Paused':row.deployment_available===false?'Unavailable':'Native catalogs':!catalogVendors.has(row.vendor)?'Not in CVE module':!row.enabled?'Paused':row.deployment_available===false?'Unavailable':row.catalog_state==='syncing'?'Synchronizing':row.catalog_state==='failed'?'Refresh failed':row.catalog_state==='success'?'Synchronized':'Pending';
   const button=data.can_manage&&<Button size="sm" kind="tertiary" disabled={busy} aria-label={action+' '+name} onClick={()=>toggle(row)}>{action}</Button>;
   return {id:row.vendor,entry:row,name:compact?<div className="system-record"><strong>{name}</strong><div>{status}</div><span>{row.retained} {native?'advisories':'CVEs'} retained</span><span>{native||available==='Not indexed'||available==='Index pending'?available:available+' available'}</span><span>Catalog: {catalog}</span>{button&&<div>{button}</div>}</div>:name,status,available,retained:row.retained,catalog,action:button,
    searchValues:[name,row.vendor,coverage(row.vendor,native)],sortValues:{name,status:statusLabel,available:row.available??-1}};
  });
+ const download=data?.archive_status;
+ const archiveMessage=download?({
+  disabled:'Archive sync is unavailable in this deployment.',
+  paused:'Archive sync is paused. No archive is downloaded while its modules are off.',
+  pending:'Waiting for the first archive refresh.',
+  syncing:'Checking or downloading the CVE archive. Previous evidence is retained.',
+  success:'Verified archive is available.',
+  failed:'Archive refresh failed. Any previously verified archive and findings are retained.',
+  stale:'The last verified archive is stale. Existing evidence is retained.',
+ })[download.state]:null;
  return <Accordion><AccordionItem title="Vendor modules">
   <Stack gap={5}>
    <p>Enable the vendors you use. Pausing stops new sync cycles and retains evidence, findings and remediation history. An active native sync may finish.</p>
    <p>{lab?"Available CVEs are based on the last indexed snapshot. Off modules are not indexed. Expand a row for coverage and catalog details.":"Native feeds retain advisories; archive modules retain CVEs and only index when enabled. Expand a row for coverage."}</p>
+   {archiveMessage&&<Stack gap={2}><p role="status">{archiveMessage}</p>
+    {download.release_tag&&download.published_at&&<p>Last verified snapshot: {formatRegionalDateTime(download.published_at)}.</p>}
+   </Stack>}
    {error&&<InlineNotification kind="error" title={error} hideCloseButton/>}
    {rows?<TableView id="vendor-modules" title="Vendor modules" rows={rows}
     headers={[[ 'name','Vendor'],['status','Status'],['available',lab?'Available CVEs':'Source coverage'],['retained',lab?'Retained CVEs':'Retained records'],['catalog','Catalog'],...(data.can_manage?[['action','Actions',false]]:[])]}

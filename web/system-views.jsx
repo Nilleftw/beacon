@@ -38,7 +38,10 @@ export function advisorySources(context,definitions,now=Date.now()){
   const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||run?.imported<run?.attempted);
   const age=lastSuccess?now-Date.parse(lastSuccess):null;
   const health=info?.module_enabled===false||info?.deployment_available===false||key==='cvelist'&&info?.enabled_modules===0?state.paused:
-   key==='cvelist'&&info?.pending_modules>0?state.pending:
+   key==='cvelist'&&info?.download?.state==='disabled'?state.paused:
+   key==='cvelist'&&info?.download?.state==='failed'?state.failed:
+   key==='cvelist'&&info?.download?.state==='stale'?state.overdue:
+   key==='cvelist'&&(info?.pending_modules>0||['pending','syncing'].includes(info?.download?.state))?state.pending:
    key==='cvelist'&&recorded===state.ok?state.ok:
    recorded===state.pending&&lastRun&&now-Date.parse(lastRun)>syncFreshnessMs?state.overdue:recorded!==state.ok?recorded:
    !lastRun||Date.parse(lastRun)>now||age===null||age<0?state.unknown:age>syncFreshnessMs?state.overdue:incomplete?state.limited:state.ok;
@@ -48,7 +51,7 @@ export function advisorySources(context,definitions,now=Date.now()){
   }:null);
   const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?health:
    history?.latest?runState(history.latest):history?state.unknown:null;
-  return {id:key,name,source,run,lastRun,lastSuccess,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
+  return {id:key,name,source,run,lastRun,lastSuccess,download:info?.download,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
 
  });
 }
@@ -78,6 +81,10 @@ export function sourceHistoryLabel(source){
 export function sourceRunDescription(source){
  const time=source.lastRun?' at '+displayTime(source.lastRun):'';
  if(source.health===state.paused)return 'Source paused; historical evidence is retained.';
+ if(source.download?.state==='failed')return 'Archive refresh failed. Previously verified evidence is retained.';
+ if(source.download?.state==='stale')return 'The last verified archive is stale.';
+ if(source.download?.state==='syncing')return 'Checking or downloading the CVE archive.';
+ if(source.download?.state==='pending')return 'Waiting for the first archive refresh.';
  if(source.health===state.failed)return 'The latest sync failed'+time+'.';
  if(source.health===state.partial)return 'Some advisories couldn’t be updated'+time+'.';
  if(source.health===state.overdue)return 'The latest sync is overdue.';

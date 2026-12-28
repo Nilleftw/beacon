@@ -23,6 +23,7 @@ from beacon.software_identity import inventory_product
 
 RECORD_PATH = re.compile(r"(?:(?:cves/)?[0-9]{4}/[0-9]+xxx/|deltaCves/)(CVE-[0-9]{4}-[0-9]{4,19})\.json")
 MAX_MEMBERS = 600_000
+MAX_UNCOMPRESSED_RECORDS = 12 * 1024**3
 
 
 def iter_records(path: Path, *, expect_delta: bool | None = None):
@@ -32,12 +33,14 @@ def iter_records(path: Path, *, expect_delta: bool | None = None):
         members = archive.infolist()
         if (
             expect_delta is not None
+            and not (expect_delta and not members)  # Midnight release: a valid empty cumulative delta.
             and any(member.filename.startswith("deltaCves/") for member in members) != expect_delta
         ):
             raise ValueError("Expected one baseline followed by ordered delta ZIPs")
         if len(members) > MAX_MEMBERS:
             raise ValueError("archive member limit exceeded")
         seen: set[str] = set()
+        total = 0
         for member in members:
             match = RECORD_PATH.fullmatch(member.filename)
             if not match:
@@ -45,6 +48,9 @@ def iter_records(path: Path, *, expect_delta: bool | None = None):
             if match[1] in seen or member.file_size > MAX_RECORD:
                 raise ValueError("duplicate or oversized CVE record")
             seen.add(match[1])
+            total += member.file_size
+            if total > MAX_UNCOMPRESSED_RECORDS:
+                raise ValueError("Archive uncompressed record size limit exceeded")
             with archive.open(member) as stream:
                 raw = stream.read(MAX_RECORD + 1)
             yield raw, match[1]
@@ -104,50 +110,48 @@ def import_one(
             .all()
         )
         prior = {row["vendor"]: row for row in previous}
-        if record.state == "REJECTED" or record.published.year >= cutoff:
-            for vendor in sorted((set(scope) | set(prior)) & vendors):
-                old = prior.get(vendor)
-                if old and (
-                    old["content_sha256"] == record.digest
-                    or parse(old["raw_evidence"]).updated >= record.updated
-                ):
-                    continue
-                conn.execute(
-                    insert(Advisory)
-                    .values(vendor=vendor, vendor_advisory_id=record.cve)
-                    .on_conflict_do_nothing()
+        for vendor in sorted((set(scope) | set(prior)) & vendors):
+            old = prior.get(vendor)
+            if record.state != "REJECTED" and record.published.year < cutoff and old is None:
+                continue
+            if old and (
+                old["content_sha256"] == record.digest or parse(old["raw_evidence"]).updated >= record.updated
+            ):
+                continue
+            conn.execute(
+                insert(Advisory).values(vendor=vendor, vendor_advisory_id=record.cve).on_conflict_do_nothing()
+            )
+            conn.execute(
+                insert(AdvisoryRevision)
+                .values(
+                    vendor=vendor,
+                    vendor_advisory_id=record.cve,
+                    content_sha256=record.digest,
+                    raw_evidence=raw,
+                    source_url=record.url,
+                    parse_status="INCOMPLETE",
+                    issues=["EXPERIMENTAL_CVE_LIST_ONLY"],
+                    published_date=record.published.date(),
+                    updated_date=record.updated.date(),
                 )
-                conn.execute(
-                    insert(AdvisoryRevision)
-                    .values(
-                        vendor=vendor,
-                        vendor_advisory_id=record.cve,
-                        content_sha256=record.digest,
-                        raw_evidence=raw,
-                        source_url=record.url,
-                        parse_status="INCOMPLETE",
-                        issues=["EXPERIMENTAL_CVE_LIST_ONLY"],
-                        published_date=record.published.date(),
-                        updated_date=record.updated.date(),
-                    )
-                    .on_conflict_do_nothing()
+                .on_conflict_do_nothing()
+            )
+            # Retain earlier product identities after a retraction or a
+            # revised scope so that previous findings are reassessed as
+            # unknown rather than silently disappearing.
+            identities = set(scope.get(vendor, ())) | set(old["products"] or [] if old else [])
+            conn.execute(
+                insert(AdvisoryProductScope)
+                .values(
+                    vendor=vendor,
+                    vendor_advisory_id=record.cve,
+                    revision_sha256=record.digest,
+                    products=sorted(identities),
+                    review_reason="CVE_LIST_EXPERIMENT",
                 )
-                # Retain earlier product identities after a retraction or a
-                # revised scope so that previous findings are reassessed as
-                # unknown rather than silently disappearing.
-                identities = set(scope.get(vendor, ())) | set(old["products"] or [] if old else [])
-                conn.execute(
-                    insert(AdvisoryProductScope)
-                    .values(
-                        vendor=vendor,
-                        vendor_advisory_id=record.cve,
-                        revision_sha256=record.digest,
-                        products=sorted(identities),
-                        review_reason="CVE_LIST_EXPERIMENT",
-                    )
-                    .on_conflict_do_nothing()
-                )
-                saved += 1
+                .on_conflict_do_nothing()
+            )
+            saved += 1
     return saved
 
 

@@ -29,37 +29,51 @@ Existing native modules default to enabled on migration from v0.1.3. New archive
 
 The public-only firmware and lifecycle workers, and the optional Cisco Checker, remain outside the database network. The existing web and offline evaluator publish an atomic, bounded projection of the three native on/off flags and a timestamp to a dedicated shared volume. Egress-only readers mount it read-only; it contains no credentials, inventory or customer identifiers. Missing/expired state fails closed. Native PSIRT and MSRC workers read the database directly. No additional worker per manufacturer is introduced.
 
-## Isolated hybrid candidate
+## Automatic archive downloads
 
-**Not a release, not verified on the live installation.** Use a fresh disposable project and synthetic or public evidence. The hybrid overlay combines the standard native services with the two shared archive/catalog workers. It does not disable native PSIRT or MSRC and excludes the legacy native manufacturers from the archive worker. The importer remains network-isolated.
+The standard source-built and prebuilt Compose configurations in this development candidate include all six modules. No archive is downloaded until at least one of the three archive-backed modules is enabled. The native vendor feeds remain authoritative for Fortinet, Cisco and Microsoft. The CVE importer is database-only and has no egress. The existing public catalog worker downloads the shared archive, so this does not add another service beyond the verified two shared workers.
 
-Use the verified archive preparation instructions in [CVE List experiment](CVE_LIST_EXPERIMENT.md). The root source Compose files support:
+The official [CVE List V5 releases](https://github.com/CVEProject/cvelistV5#releases) provide a daily baseline plus cumulative hourly deltas. Beacon checks release metadata every 15 minutes while selected modules are active. It downloads the baseline once for each new daily baseline digest (including after a missed day) and fetches only the cumulative delta when the baseline is unchanged. This avoids missing the final interval before midnight; relying on only yesterday's last hourly delta would not establish continuity.
+
+Downloads are streamed, limited in size, verified against the SHA-256 and exact sizes published by the official GitHub release API, and stored as a single immutable baseline and latest cumulative delta. Only the expected inner ZIP is extracted when the baseline is nested. Fixed HTTPS destinations and a bounded redirect allowlist are used. A failed transfer, unexpected asset or rollback never replaces the last verified snapshot. The database-only importer reads an atomic manifest under a shared lock; old cache files are pruned only after successful replacement.
+
+The baseline was approximately 752 MiB as the inner ZIP on disk (681 MiB network transfer for the nested archive) on December 28, 2026; the 15:00 delta was under 1 MiB. Plan for **approximately one baseline download per day** with an archive module active, plus the hourly deltas. The retained cache has one baseline and latest delta, but reserve free disk for the old baseline, downloaded outer ZIP and new inner ZIP during a rollover (roughly 2.2 GiB with the measured archive, plus normal application/database space). The size will grow with the CVE List. Do not select archive-backed modules if this transfer is unacceptable. Pausing all three stops checks and downloads; previously verified evidence and cache are retained. The public cache can be reconstructed and is excluded from online backups.
+
+An initial selection or a new baseline is indexed once for the selected vendors. With the same baseline, subsequent cumulative deltas are imported without reopening the baseline. Per-vendor cursors and current source counts are persisted in PostgreSQL. Rejected or corrected previously retained records are evaluated again, even if they precede the current history window. Partial parsing remains visible; new delta success does not erase baseline parsing failures. The history window uses the existing BEACON_ADVISORY_HISTORY_YEARS (1–3 calendar years, default 3); older retained evidence and work history are not deleted.
+
+Archive status, last verified release timestamp, downloaded state and failures are visible in System status. A failed or stale feed does not assert that devices are safe. The offline overlay prevents both public archive workers from starting by default.
+
+## Isolated development candidate
+
+**Not yet a release or a live installation.** Use a fresh project and synthetic or public evidence. With the standard source Compose configuration, no manual ZIP or additional overlay is required:
 
 ```sh
-export COMPOSE_PROJECT_NAME=beacon-hybrid-test
-export BEACON_IMAGE=beacon:hybrid-test
-export BEACON_INSTALL_ENV_FILE=.env.hybrid-test
-export COMPOSE_FILE="$PWD/compose.yaml:$PWD/compose.vendor-modules.yaml"
-export BEACON_CVE_LIST_ARCHIVE=/absolute/path/cves.zip
+export COMPOSE_PROJECT_NAME=beacon-auto-test
+export BEACON_IMAGE=beacon:auto-test
+export BEACON_INSTALL_ENV_FILE=.env.auto-test
 export BEACON_INITIAL_VENDOR_MODULES=none
 ./deploy/start.sh --configure-only --port 19461
-docker compose --env-file .env.hybrid-test up -d --no-build
+docker compose --env-file .env.auto-test up -d --no-build
 ```
 
-Open the module table, select native and archive modules independently and inspect state. If using the normal configuration without this overlay, only the three native modules are provisioned. The archive-backed modules require the retained baseline at present; a production automatic archive acquisition/update path is still outstanding. Do not copy the disposable lab override into an existing installation. The existing image release configuration is unchanged until an explicitly validated release.
+Open the module table, select native and archive modules independently and inspect state. The same initialization variable can be placed in the protected .env before the first Compose Up. It is ignored for existing installations.
+
+For deterministic, pinned archive testing only, the `compose.vendor-modules.yaml` override still accepts `BEACON_CVE_LIST_ARCHIVE=/absolute/path/cves.zip` and disables automatic downloading. The standalone CVE List lab also remains available for isolated experiments; do not combine it with a production database.
 
 ## Verified local candidate results
 
 On the pinned December 28, 2026 archive (454,611 records, two existing parse failures), an isolated PostgreSQL 16.2 hybrid replay imported exactly 837 new advisories: Juniper 471, Palo Alto Networks 227 and Ubiquiti 139. Three pre-existing synthetic native vendor revisions were retained byte-for-byte; no legacy CVE List revisions were imported. The run took 49.78 seconds and increased database size by 4.12 MiB before evaluation of real inventory. With all archive modules paused a missing archive was not opened. These are local process/database measurements, not Docker resource measurements.
 
+The automatic downloader was also exercised against the real December 28 official release API. The first verified download and nested ZIP extraction took 37.8 seconds; a repeat check took 2.03 seconds without downloading either payload again. A separate PostgreSQL replay indexed the 14:00 baseline and delta in 48.17 seconds and retained 837 vendor records. The actual 15:00 refresh reused the baseline, downloaded only the new cumulative delta in 5.86 seconds including cold-cache verification, and indexed only 569 delta records in 0.06 seconds, with no new matching vendor revisions or duplicates. Two known baseline parse failures remained visible. A synthetic changing delta separately verified changed, rejected and newly added records, counts, persisted cursors and native-source isolation.
+
 The v0.1.3 schema (0107) to candidate migration test preserved exact existing rows in inventory, advisories, revision evidence, findings, evaluation history, workflow, grants and audit history. All native modules defaulted enabled and archive modules off. Native sync workers, restricted source roles, real Operator/Viewer authentication and CSRF, public-only projection and module pause/resume were tested separately. The rendered Carbon interface was verified with synthetic test data; the offline pilot was not inspected.
 
-## Remaining Docker acceptance
+## Docker acceptance
 
-Run on a disposable beacon-dev project using the exact candidate image, not the pilot and not the current release volumes. Compare all-off, one native and one archive module enabled, and all six enabled:
+The manual hybrid candidate passed on beacon-dev at c1878ddd: 17 running containers in all three measured configurations, no duplicates, and preserved v0.1.3 upgrade data. The measured idle RAM increased from 936 MiB to 1,173 MiB with all six selected, excluding the shared archive and image layers; native history was not complete. This does not verify the new automatic cache. Test the automatic candidate using a fresh disposable beacon-dev project, not the pilot or release volumes:
 
 - Confirm no extra per-vendor service, correct egress boundaries and no archive indexing with all archive-backed modules off.
 - Measure container count, peak and idle RSS, startup time, catalog requests, source archive disk use and PostgreSQL growth.
 - Simulate a normal v0.1.3 → candidate upgrade after a verified backup, with only synthetic data: preserve the database, user preferences, existing findings, work and audit history. Confirm the three prior native sources are enabled by default.
 - Toggle each module, restart and verify saved state, history, source health, and matching. Verify egress-only catalog workers have no database credentials; CISA KEV and assessment of retained evidence continue independently.
-- Verify actual Docker source mounts and the standalone lab still work. Complete the production archive acquisition/update design before general release.
+- Verify automatic first download and same-baseline delta replay against official asset sizes and digests, restart without redownloading unchanged files, retain old evidence after a failed transfer, wait for a scheduled check while all archive modules are paused, and validate both Compose flavors and offline override. The standalone lab remains manual.

@@ -1,12 +1,15 @@
-# Six-vendor hybrid candidate. Combine with compose.yaml on a disposable project.
+# Optional pinned archive override for reproducible isolated hybrid tests.
 # Native feeds remain authoritative; import CVE List records ONLY for the three new vendors.
 services:
   web:
     environment:
       BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: manual
+      BEACON_CVE_ARCHIVE_AVAILABLE: "1"
   setup:
     environment:
       BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: manual
   cvelist:
     image: ${BEACON_IMAGE:-${BEACON_RUNTIME_IMAGE:-beacon:local}}
     pull_policy: never
@@ -23,6 +26,7 @@ services:
     environment:
       BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
       BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_CVE_ARCHIVE_MODE: manual
     command: [python, -m, tools.compose_service, cvelist]
     volumes:
       - type: bind
@@ -45,5 +49,6 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_CVE_ARCHIVE_MODE: manual
       BEACON_RUNTIME_SOURCE_DB_PASSWORD: ${BEACON_SOURCE_DB_PASSWORD:-${BEACON_RUNTIME_SOURCE_DB_PASSWORD:-}}
     command: [python, -m, tools.compose_service, vendor-catalog]

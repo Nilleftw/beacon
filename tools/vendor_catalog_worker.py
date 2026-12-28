@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from sqlalchemy import Engine, text
 from beacon import juniper_catalog, ubiquiti
 from beacon.importer import engine_from_env
 from beacon.vendor_catalog import MAX_BYTES, PAN_URLS, build_panos
+from tools.cve_archive_worker import start as start_archive_worker
 from tools.cvelist_lab import SourcePaused
 
 INTERVAL = 24 * 3600
@@ -173,6 +175,8 @@ def synchronize(
 
 def main() -> None:
     engine = engine_from_env()
+    stop = threading.Event()
+    archive_thread = None
     # Only one active catalog worker may take the lease. Public metadata only;
     # no customer inventory or tenant credential is passed to the HTTP client.
     try:
@@ -190,11 +194,15 @@ def main() -> None:
                         "WHERE c.vendor=s.vendor AND c.state='syncing'"
                     )
                 )
+            archive_thread = start_archive_worker(engine, stop)
             while True:
                 for vendor in VENDORS:
                     synchronize(engine, vendor=vendor)
                 time.sleep(10)
     finally:
+        stop.set()
+        if archive_thread is not None:
+            archive_thread.join(timeout=1)
         engine.dispose()
 
 

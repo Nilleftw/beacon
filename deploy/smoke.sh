@@ -49,7 +49,7 @@ db_container=$(container_id db)
 web_container=$(container_id web)
 setup_container=$(container_id setup)
 test -n "$db_container" && test -n "$web_container"
-for service in fortinet cisco kev fortios-catalog fortinet-lifecycle fortinet-history checker checker-plan; do
+for service in fortinet cisco kev fortios-catalog fortinet-lifecycle fortinet-history checker checker-plan cvelist vendor-catalog; do
   test -z "$(container_id "$service")"
 done
 if [[ -n $("${engine[@]}" port "$db_container") ]]; then
