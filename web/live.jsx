@@ -297,7 +297,7 @@ function advisorySource(a){
  return a.referenceSources?.map(safeHref).find(url=>url===canonical)??canonical;
 }
 const mapAdvisory=v=>({id:v.vendor+':'+v.advisory_id,key:v.advisory_id,title:v.title||v.advisory_id,vendor:vendorName(v.vendor),vendorKey:v.vendor,
- severity:v.advisory_severity?label(v.advisory_severity):'Unscored',cvssBaseScore:v.advisory_cvss_base_score,product:(v.affected_products??[]).join(', ')||'—',cves:v.cves??[],
+ severity:v.advisory_severity?label(v.advisory_severity):'Unscored',cvssBaseScore:v.advisory_cvss_base_score,cvssRating:v.advisory_cvss_rating,product:(v.affected_products??[]).join(', ')||'—',cves:v.cves??[],
  published:v.published_date,updated:v.updated_date,source:safeHref(v.source_url),summary:v.vendor_summary||v.advisory_description?.text||v.source_descriptions?.[0]?.text,
  kev:v.cisa_kev===true,kevAvailable:typeof v.cisa_kev==='boolean',
  productScopeNeedsReview:v.product_scope_needs_review===true,
@@ -483,6 +483,7 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
     </div>
     <div className="advisory-identities">
      <span className="advisory-severity-inline" aria-label="Severity"><AdvisorySeverity advisory={a}/></span>
+     {a.cvssRating?.kind==='CVSS-BT'&&<p>CVSS 4.0 Base + Threat</p>}
      {listed&&<span className="advisory-kev-inline" aria-label="Known exploitation">
       <KevTag affected={affected}/></span>}
      {a.published&&<p>Published <time dateTime={a.published}>{formatRegionalDateTime(a.published)}</time></p>}
@@ -580,6 +581,11 @@ function AdvisoryGuidance({advisory,revision}){
   const solutions=revision.value.cvelist_solutions??[];
   return <Stack gap={4}>
    <h3>CVE List evidence</h3>
+   {revision.value.advisory_cvss_rating&&<dl className="record-facts" aria-label="Vendor CVSS rating">
+    <dt>Vendor CVSS {revision.value.advisory_cvss_rating.cvss_version} {revision.value.advisory_cvss_rating.kind}</dt>
+    <dd>{revision.value.advisory_cvss_rating.score.toFixed(1)} ({label(revision.value.advisory_cvss_rating.severity)})</dd>
+    {revision.value.advisory_cvss_rating.vector&&<><dt>CVSS vector</dt><dd>{revision.value.advisory_cvss_rating.vector}</dd></>}
+   </dl>}
    <p>Source-declared versions only. Hardware compatibility and configuration exposure are not verified.</p>
    {groups.length?<dl className="record-facts">{groups.map((group,index)=><div key={index}><dt>{group.product}</dt><dd>{group.versions.join(', ')}{(group.conditions??[]).map((condition,i)=><div key={i}>{condition}</div>)}</dd></div>)}</dl>:<p>No affected version list is recorded.</p>}
    {revision.value.cvelist_evidence_truncated&&<p>Some entries are omitted here. See the original CVE record for the complete evidence.</p>}

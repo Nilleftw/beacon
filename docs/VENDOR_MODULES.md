@@ -17,6 +17,8 @@ Generic experimental CVE List identities are **not** presented as fully supporte
 
 Existing native modules default to enabled on migration from v0.1.3. New archive-backed modules default to off. Module state is stored in PostgreSQL and included in normal database backups. On a new installation, optionally set `BEACON_INITIAL_VENDOR_MODULES` to a comma-separated list such as `fortinet,cisco,microsoft` or `none`. The three archive-backed vendor identifiers are also accepted: `palo_alto,ubiquiti,juniper`. This setting is applied only during initial setup and never overrides saved selections on a restart or upgrade.
 
+General CNA CVSS ratings (including the explicit GENERAL scenario) retain their published score, grade, version, vector when supplied and evidence pointer. A single unambiguous CVSS 4.0 Base + Threat (CVSS-BT) rating is identified as such and never stored as a Base score. Conflicting or scenario-only ratings are not promoted to a global score. Third-party ADP ratings do not replace CNA evidence. See [FIRST CVSS 4.0](https://www.first.org/cvss/v4.0/specification-document).
+
 ## Behavior
 
 - An Operator can enable or pause each module; other authenticated roles can view status. Mutating requests use existing CSRF protections; completed state changes are recorded in the installation audit log.

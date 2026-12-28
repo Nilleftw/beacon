@@ -337,6 +337,8 @@ html.cds--white {color-scheme:light;}
 .scenario-table-scroll th { white-space:nowrap; }
 .scenario-table-scroll td { overflow-wrap:normal; }
 .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > :is(td, th) { white-space:nowrap; }
+// Vendor names must not overlap adjacent product cells at fixed table widths.
+.cds--data-table[data-beacon-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > td[data-table-column="vendor"] {white-space:normal;overflow-wrap:anywhere;}
 .cds--data-table[data-beacon-table="vendor-remediation"]:not(.cds--data-table--xl) {
  :is(thead, tbody) tr:not([data-child-row]) > :is(td, th) { white-space:normal; overflow-wrap:anywhere; }
 }

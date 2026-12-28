@@ -726,13 +726,15 @@ def list_findings(
                               matched_cves=[record.cve] if current else [],
                               source_descriptions=[], matched_impacts=[], matched_cvss_scores=[])
                 if current:
-                    if info["advisory_cvss_base_score"] is not None and info["advisory_severity"]:
-                        result["matched_cvss_scores"] = [{"cve": record.cve,
-                            "severity": info["advisory_severity"],
-                            "cvss_version": "4.0" if info["cvelist_cvss_v4"] else "3.1",
+                    rating = info["advisory_cvss_rating"]
+                    if rating:
+                        result["matched_cvss_scores"] = [{
+                            "cve": record.cve, "severity": rating["severity"],
+                            "cvss_version": rating["cvss_version"], "cvss_kind": rating["kind"],
+                            # Consumers of base scores must not mistake CVSS-BT for base.
                             "score": info["advisory_cvss_base_score"],
-                            "source_pointer": (info["cvelist_cvss_v4"][0]["source"]
-                                               if info["cvelist_cvss_v4"] else "/containers/cna/metrics")}]
+                            "vendor_score": rating["score"], "source_pointer": rating["source_pointer"],
+                        }]
                     outcome = cvelist.evaluate(record, key[0], AssetSoftware(
                         cast(str, result["product"]), cast(str, result["version"]),
                         cast(str | None, result["platform"]), cast(str | None, result["edition"]),

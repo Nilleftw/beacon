@@ -18,13 +18,13 @@ const severityTypes = { Critical: "red", High: "gray", Medium: "gray", Low: "gra
 const hasScore = (score: number | null | undefined): score is number =>
   typeof score === "number" && Number.isFinite(score) && score >= 0 && score <= 10;
 
-export function SeverityTag({ severity, score, accessibleLabel }: {
-  severity: string; score?: number | null; accessibleLabel?: string;
+export function SeverityTag({ severity, score, accessibleLabel, title }: {
+  severity: string; score?: number | null; accessibleLabel?: string; title?: string;
 }) {
   const label = severity.charAt(0).toUpperCase() + severity.slice(1).toLowerCase();
   const type = severityTypes[label as keyof typeof severityTypes] ?? "gray";
   const tone = label === "High" ? " severity-pill-high" : "";
   return <Tag type={type} size="md" className={"advisory-severity severity-pill" + tone} aria-label={accessibleLabel}>
-    <span>{label}{hasScore(score) && <>{" "}<span className="advisory-cvss-score"><span className="cds--assistive-text advisory-tag-assistive">CVSS </span>{score.toFixed(1)}</span></>}</span>
+    <span title={title}>{label}{hasScore(score) && <>{" "}<span className="advisory-cvss-score"><span className="cds--assistive-text advisory-tag-assistive">CVSS </span>{score.toFixed(1)}</span></>}</span>
   </Tag>;
 }

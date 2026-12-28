@@ -393,6 +393,45 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
     )
 
 
+def _general_scenario(scenarios: object) -> bool:
+    """The CNA GENERAL label is a global rating, not a deployment-specific scenario."""
+    return scenarios == [] or (
+        isinstance(scenarios, list) and bool(scenarios)
+        and all(isinstance(item, dict) and isinstance(item.get("value"), str)
+                and item["value"].strip().casefold() == "general" for item in scenarios)
+    )
+
+
+def _general_rating(cna: dict[str, Any], v4: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Select a uniquely supported general CNA rating without mixing score kinds."""
+    ratings = []
+    for metric in v4:
+        if (metric["kind"] in {"CVSS-B", "CVSS-BT"} and metric["severity"]
+                and _general_scenario(metric["scenarios"])):
+            ratings.append({
+                "cvss_version": "4.0", "kind": metric["kind"], "severity": metric["severity"],
+                "score": metric["score"], "vector": metric["vector"], "source_pointer": metric["source"],
+            })
+    for index, metric in enumerate(cna.get("metrics", [])):
+        if not isinstance(metric, dict) or not _general_scenario(metric.get("scenarios", [])):
+            continue
+        cvss = metric.get("cvssV3_1")
+        if not isinstance(cvss, dict):
+            continue
+        grade, score = cvss.get("baseSeverity"), cvss.get("baseScore")
+        if (cvss.get("version") == "3.1" and grade in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"}
+                and isinstance(score, (int, float)) and not isinstance(score, bool) and 0 <= score <= 10):
+            ratings.append({
+                "cvss_version": "3.1", "kind": "CVSS-B", "severity": grade, "score": float(score),
+                "vector": _text(cvss.get("vectorString"), 512),
+                "source_pointer": f"/containers/cna/metrics/{index}/cvssV3_1",
+            })
+    # Copies of the same rating are harmless; distinct versions, kinds, values or
+    # vectors remain ambiguous even when the numeric score happens to agree.
+    keys = {(r["cvss_version"], r["kind"], r["severity"], r["score"], r["vector"]) for r in ratings}
+    return ratings[0] if len(keys) == 1 else None
+
+
 def metadata(record: Record, vendor: str) -> dict[str, Any]:
     rows = scoped_rows(record, vendor)
     summary = next(
@@ -456,25 +495,9 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
             groups.append({"product": row["product"], "versions": versions[:160], "conditions": conditions})
         omitted |= len(versions) > 160
     omitted |= len(groups) > 64
-    scores = set()
-    for metric in record.cna.get("metrics", []):
-        cvss = metric.get("cvssV3_1") if isinstance(metric, dict) else None
-        if isinstance(cvss, dict) and not metric.get("scenarios"):
-            grade, score = cvss.get("baseSeverity"), cvss.get("baseScore")
-            if (
-                grade in {"CRITICAL", "HIGH", "MEDIUM", "LOW", "NONE"}
-                and isinstance(score, (int, float))
-                and not isinstance(score, bool)
-                and 0 <= score <= 10
-            ):
-                scores.add((grade, float(score)))
-    if metrics:
-        scores = (
-            {(m["severity"], m["score"]) for m in metrics if m["kind"] == "CVSS-B" and not m["scenarios"]}
-            if len(metrics) == 1
-            else set()
-        )
-    grade, score = next(iter(scores)) if len(scores) == 1 else (None, None)
+    rating = _general_rating(record.cna, metrics) if record.state == "PUBLISHED" else None
+    grade = rating["severity"] if rating else None
+    score = rating["score"] if rating and rating["kind"] == "CVSS-B" else None
     return {
         "title": _text(record.cna.get("title"), 253) or record.cve,
         "cves": [record.cve],
@@ -485,6 +508,7 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
         "cvelist_cvss_v4": metrics,
         "advisory_severity": grade,
         "advisory_cvss_base_score": score,
+        "advisory_cvss_rating": rating,
         "source_incomplete": record.state != "PUBLISHED" or not rows,
         "source_format": "CVE_LIST",
     }

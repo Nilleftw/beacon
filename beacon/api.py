@@ -1727,6 +1727,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 item["affected_products"] = summary.get("affected_products", [])
                 item["advisory_severity"] = summary.get("advisory_severity")
                 item["advisory_cvss_base_score"] = summary.get("advisory_cvss_base_score")
+                if "advisory_cvss_rating" in summary:
+                    item["advisory_cvss_rating"] = summary["advisory_cvss_rating"]
                 item["source_incomplete"] = summary.get("source_incomplete", False)
             rating_keys = {
                 ("fortinet", cast(str, item["advisory_id"]),

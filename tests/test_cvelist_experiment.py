@@ -331,3 +331,44 @@ def test_selector_can_cancel_in_progress_index(tmp_path):
         archive_file.writestr(f"cves/2026/999xxx/{ID}.json", raw())
     with pytest.raises(SourcePaused):
         index(archive, set(), {"fortinet"}, keep_going=lambda: False)
+
+@pytest.mark.parametrize("vendor,product", [("Ubiquiti Inc", "UniFi Network Application"),
+                                             ("Juniper Networks", "Junos OS")])
+def test_general_cna_v31_rating(vendor, product):
+    record = parse(raw(product, vendor))
+    record.cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "GENERAL"}]
+    data = metadata(record, next(iter(products(record))))
+    assert data["advisory_severity"] == "HIGH"
+    assert data["advisory_cvss_base_score"] == 7.5
+    assert data["advisory_cvss_rating"]["cvss_version"] == "3.1"
+    assert data["advisory_cvss_rating"]["source_pointer"] == "/containers/cna/metrics/0/cvssV3_1"
+
+
+def test_general_threat_rating_not_a_base_score():
+    record = parse(raw("PAN-OS", "Palo Alto Networks"))
+    metric = dict(version="4.0", baseScore=5.2, baseSeverity="MEDIUM",
+                  vectorString="CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U")
+    record.cna["metrics"] = [dict(cvssV4_0=metric, scenarios=[{"lang": "en", "value": "GENERAL"}])]
+    data = metadata(record, "palo_alto")
+    assert data["advisory_severity"] == "MEDIUM"
+    assert data["advisory_cvss_base_score"] is None
+    assert data["advisory_cvss_rating"] == {
+        "cvss_version": "4.0", "kind": "CVSS-BT", "severity": "MEDIUM", "score": 5.2,
+        "vector": metric["vectorString"], "source_pointer": "/containers/cna/metrics/0/cvssV4_0",
+    }
+    # Specific alternative scores do not override the sole general rating.
+    record.cna["metrics"].append(dict(cvssV4_0={**metric, "baseScore": 8.6, "baseSeverity": "HIGH"},
+                                     scenarios=[{"lang": "en", "value": "Specific installation"}]))
+    assert metadata(record, "palo_alto")["advisory_cvss_rating"] == data["advisory_cvss_rating"]
+    record.cna["metrics"][-1]["scenarios"] = [{"lang": "en", "value": "GENERAL"}]
+    assert metadata(record, "palo_alto")["advisory_cvss_rating"] is None
+
+
+@pytest.mark.parametrize("scenarios", [[{"lang": "en", "value": "Appliance only"}],
+                                       [{"lang": "en", "value": "GENERAL"}, {"value": "Specific"}], None])
+def test_scenario_specific_or_malformed_v31_is_not_global(scenarios):
+    record = parse(raw("UniFi Network Application", "Ubiquiti"))
+    record.cna["metrics"][0]["scenarios"] = scenarios
+    data = metadata(record, "ubiquiti")
+    assert data["advisory_cvss_rating"] is None
+    assert data["advisory_severity"] is None
