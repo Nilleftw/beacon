@@ -581,6 +581,14 @@ function AdvisoryGuidance({advisory,revision}){
   const solutions=revision.value.cvelist_solutions??[];
   return <Stack gap={4}>
    <h3>CVE List evidence</h3>
+   {revision.value.advisory_title_source==='cna_problem_type'&&<p>Display title derived from the CNA affected products and problem type.</p>}
+   {revision.value.advisory_title_source==='cna_description'&&<p>Display title derived from the CNA description.</p>}
+   {(revision.value.cvelist_vendor_references??[]).length>0&&<Stack gap={2}>
+    <h3>Vendor references</h3>
+    {revision.value.cvelist_vendor_references.filter(ref=>safeHref(ref.url)).map(ref=><div key={ref.url}>
+     <ExternalLink href={safeHref(ref.url)}>{ref.label}</ExternalLink>
+    </div>)}
+   </Stack>}
    {revision.value.advisory_cvss_rating&&<dl className="record-facts" aria-label="Vendor CVSS rating">
     <dt>Vendor CVSS {revision.value.advisory_cvss_rating.cvss_version} {revision.value.advisory_cvss_rating.kind}</dt>
     <dd>{revision.value.advisory_cvss_rating.score.toFixed(1)} ({label(revision.value.advisory_cvss_rating.severity)})</dd>

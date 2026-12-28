@@ -28,6 +28,7 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
               vectorString="CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"),
          "CVSS-B", 7.2),
     ]
+    bulletin = "https://community.ui.com/releases/Security-Advisory-Bulletin-074/01234567-1234-1234-1234-0123456789ab"
     digests = {}
     with owner.begin() as conn:
         for vendor, name, product, cve, key, metric, _, _ in cases:
@@ -36,7 +37,10 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
                 "cveMetadata": {"cveId": cve, "state": "PUBLISHED",
                                 "datePublished": "2026-12-01T10:00:00Z",
                                 "dateUpdated": "2026-12-01T10:00:00Z"},
-                "containers": {"cna": {"title": "Synthetic rating", "affected": [
+                "containers": {"cna": {"title": "Synthetic rating" if vendor == "palo_alto" else "",
+                    "problemTypes": [{"descriptions": [{"lang": "en", "cweId": "CWE-78",
+                        "description": "CWE-78 OS command injection"}]}],
+                    "references": [{"url": bulletin}], "affected": [
                     {"vendor": name, "product": product, "versions": [
                         {"version": "0", "lessThan": "1.0", "status": "affected"}]}],
                     "metrics": [{key: metric, "scenarios": [{"lang": "en", "value": "GENERAL"}]}]}},
@@ -62,3 +66,10 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
                 assert record["advisory_severity"] == metric["baseSeverity"]
                 assert record["advisory_cvss_base_score"] == base
                 assert record["advisory_cvss_rating"] == rating
+                assert record["title"] == ("Synthetic rating" if vendor == "palo_alto"
+                                           else "UniFi Network Application: OS command injection")
+                assert record["advisory_title_source"] == ("cna_title" if vendor == "palo_alto"
+                                                           else "cna_problem_type")
+            if vendor == "ubiquiti":
+                assert detail.json()["cvelist_vendor_references"] == [
+                    {"label": "Security Advisory Bulletin 074", "url": bulletin}]

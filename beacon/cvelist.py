@@ -432,6 +432,105 @@ def _general_rating(cna: dict[str, Any], v4: list[dict[str, Any]]) -> dict[str, 
     return ratings[0] if len(keys) == 1 else None
 
 
+# Common CWE names as documented by MITRE. Keep the CNA's original problem
+# description for other types, rather than trying to infer an attack or impact.
+CWE_SHORT_NAMES = {
+    "CWE-78": "OS command injection",
+    "CWE-79": "Cross-site scripting",
+    "CWE-89": "SQL injection",
+}
+DESCRIPTION_PROBLEMS = (
+    "command injection", "local privilege escalation", "improper access control",
+    "improper certificate validation", "unverified password change", "misconfiguration",
+    "server-side request forgery", "cross-site scripting", "heap-based buffer overflow",
+)
+
+
+def _problem_name(cna: dict[str, Any]) -> str | None:
+    problems: dict[str, str] = {}
+    types = cna.get("problemTypes")
+    if not isinstance(types, list):
+        return None
+    for problem in types[:128]:
+        if not isinstance(problem, dict) or not isinstance(problem.get("descriptions"), list):
+            continue
+        for item in problem["descriptions"][:64]:
+            if not isinstance(item, dict) or item.get("lang") != "en":
+                continue
+            description = _text(item.get("description"), 160)
+            cwe = _text(item.get("cweId"), 20).upper()
+            described_cwe = re.match(r"^CWE-[0-9]+", description, re.I)
+            if cwe and described_cwe and described_cwe[0].upper() != cwe:
+                return None
+            name = CWE_SHORT_NAMES.get(cwe) or re.sub(r"^CWE-[0-9]+[ :\-]*", "", description, flags=re.I)
+            name = " ".join(name.split())
+            if not name or name.casefold() in {"n/a", "other", "unknown", "not specified"}:
+                continue
+            problems.setdefault(name.casefold(), name)
+    return next(iter(problems.values())) if len(problems) == 1 else None
+
+
+def _bounded_title(value: str, limit: int = 180) -> str:
+    value = " ".join(value.split())
+    if len(value) <= limit:
+        return value
+    shortened = value[:limit - 1].rsplit(" ", 1)[0].strip()
+    return (shortened or value[:limit - 1]) + "…"
+
+
+def _display_title(record: Record, labels: list[str], description: str | None) -> tuple[str, str]:
+    title = _text(record.cna.get("title"), 253)
+    if title:
+        return title, "cna_title"
+    if record.state != "PUBLISHED":
+        return record.cve, "cve_id"
+    # The scoped products are the CNA's actual affected-product labels.
+    product = ", ".join(labels)
+    if len(product) > 110 or len(labels) > 3:
+        product = f"{labels[0]} and {len(labels) - 1} other products" if len(labels) > 1 else labels[0]
+    problem = _problem_name(record.cna)
+    if problem and product:
+        return _bounded_title(f"{product}: {problem}"), "cna_problem_type"
+    if description:
+        first = re.split(r"(?<=[.!?])\s+|\n\s*\n", description, maxsplit=1)[0]
+        explicit = [name for name in DESCRIPTION_PROBLEMS
+                    if re.search(r"\b" + re.escape(name) + r"\b", first, re.I)]
+        if len(explicit) == 1 and product:
+            return _bounded_title(f"{product}: {explicit[0]}"), "cna_description"
+        # A plain excerpt is preferable to an invented classification.
+        if first.strip():
+            return _bounded_title(first), "cna_description"
+    return record.cve, "cve_id"
+
+
+def _vendor_references(cna: dict[str, Any], vendor: str) -> list[dict[str, str]]:
+    """Only show known, direct Ubiquiti community release links from the CNA."""
+    if vendor != "ubiquiti":
+        return []
+    result = []
+    seen = set()
+    refs = cna.get("references")
+    if not isinstance(refs, list):
+        return []
+    for ref in refs[:256]:
+        url = ref.get("url") if isinstance(ref, dict) else None
+        if not isinstance(url, str) or url in seen:
+            continue
+        match = re.fullmatch(
+            r"https://(?:community|uisp\.community)\.ui\.com/releases/([A-Za-z0-9._-]{1,160})/"
+            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?", url,
+        )
+        if not match:
+            continue
+        bulletin = re.fullmatch(r"Security-Advisory-Bulletin-([0-9]+)(?:-\1)?", match[1], re.I)
+        label = f"Security Advisory Bulletin {bulletin[1]}" if bulletin else "Ubiquiti release notes"
+        result.append({"label": label, "url": url})
+        seen.add(url)
+        if len(result) == 8:
+            break
+    return result
+
+
 def metadata(record: Record, vendor: str) -> dict[str, Any]:
     rows = scoped_rows(record, vendor)
     summary = next(
@@ -442,6 +541,7 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
         ),
         None,
     )
+    description = summary
     metrics = panos.scores(record.cna)
     if metrics:
         lines = []
@@ -457,6 +557,7 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
             )
         summary = "\n\n".join([summary or "", *lines]).strip()
     labels = sorted({str(row["product"]) for _, row, _, _ in rows})
+    title, title_source = _display_title(record, labels, description)
     groups = []
     omitted = False
     for _, row, _, _ in rows:
@@ -499,7 +600,9 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
     grade = rating["severity"] if rating else None
     score = rating["score"] if rating and rating["kind"] == "CVSS-B" else None
     return {
-        "title": _text(record.cna.get("title"), 253) or record.cve,
+        "title": title,
+        "advisory_title_source": title_source,
+        "cvelist_vendor_references": _vendor_references(record.cna, vendor),
         "cves": [record.cve],
         "affected_products": labels,
         "affected_version_groups": groups[:64],

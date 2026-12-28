@@ -4,7 +4,9 @@ const vector='CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:
 const pan={vendor:'palo_alto',advisory_id:'CVE-2099-111111',title:'Synthetic gateway assessment',
  affected_products:['PAN-OS long product label'],advisory_severity:'MEDIUM',advisory_cvss_base_score:null,
  advisory_cvss_rating:{cvss_version:'4.0',kind:'CVSS-BT',severity:'MEDIUM',score:5.2,vector,source_pointer:'/containers/cna/metrics/0/cvssV4_0'}};
-const unifi={vendor:'ubiquiti',advisory_id:'CVE-2099-111112',title:'Synthetic wireless assessment',
+const bulletin='https://community.ui.com/releases/Security-Advisory-Bulletin-074/01234567-1234-1234-1234-0123456789ab';
+const unifi={vendor:'ubiquiti',advisory_id:'CVE-2099-111112',title:'UniFi Mobile Router: OS command injection',advisory_title_source:'cna_problem_type',
+ cvelist_vendor_references:[{label:'Security Advisory Bulletin 074',url:bulletin}],
  affected_products:['UniFi Mobile Router'],advisory_severity:'HIGH',advisory_cvss_base_score:7.2,
  advisory_cvss_rating:{cvss_version:'3.1',kind:'CVSS-B',severity:'HIGH',score:7.2,vector:'CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H',source_pointer:'/containers/cna/metrics/0/cvssV3_1'}};
 const cases=[pan,unifi,{vendor:'ubiquiti',advisory_id:'CVE-2099-111113',title:'Synthetic unscored record',
@@ -18,7 +20,8 @@ for(const width of [1512,1065,390,320])test('archive severity and vendor names a
   const {pathname}=new URL(route.request().url());
   if(pathname==='/auth/session')return route.fulfill({json:{authenticated:true}});
   if(pathname==='/api/advisories')return route.fulfill({json:{items:cases,has_more:false}});
-  if(pathname.includes(cases[0].content_sha256))return route.fulfill({json:{...cases[0],affected_version_groups:[],cvelist_solutions:[]}});
+  const revision=cases.find(item=>pathname.includes(item.content_sha256));
+  if(revision)return route.fulfill({json:{...revision,affected_version_groups:[],cvelist_solutions:[]}});
   return route.fulfill({json:{items:[],has_more:false}});
  });
  await page.goto('/#/advisories');
@@ -51,4 +54,11 @@ for(const width of [1512,1065,390,320])test('archive severity and vendor names a
  await expect(dialog.getByText('CVSS vector',{exact:true})).toBeVisible();
  await expect(dialog.getByText(vector,{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('archive-rating-details.png'),animations:'disabled'});
+ await page.goto('/#/advisories/'+encodeURIComponent('ubiquiti:'+unifi.advisory_id));
+ await expect(page.getByRole('heading',{name:unifi.title,exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
+ await expect(dialog.getByText('Display title derived from the CNA affected products and problem type.')).toBeVisible();
+ await expect(dialog.getByRole('link',{name:'Security Advisory Bulletin 074'})).toHaveAttribute('href',bulletin);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('unifi-title-details.png'),animations:'disabled'});
 });

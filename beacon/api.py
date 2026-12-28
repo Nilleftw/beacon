@@ -1718,6 +1718,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             for item in items:
                 summary = summaries.get((item["vendor"], item["advisory_id"], item["content_sha256"]), {})
                 item["title"] = summary.get("title")
+                if "advisory_title_source" in summary:
+                    item["advisory_title_source"] = summary["advisory_title_source"]
                 item["vendor_summary"] = summary.get("vendor_summary")
                 item["cves"] = summary.get("cves", [])
                 kev_cves = cast(list[str], summary.get("kev_cves", item["cves"]))

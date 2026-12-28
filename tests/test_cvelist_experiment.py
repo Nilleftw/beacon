@@ -372,3 +372,55 @@ def test_scenario_specific_or_malformed_v31_is_not_global(scenarios):
     data = metadata(record, "ubiquiti")
     assert data["advisory_cvss_rating"] is None
     assert data["advisory_severity"] is None
+
+def test_titles_preserve_cna_title_and_derive_missing_from_scope_and_problem_type():
+    record = parse(raw("UniFi Mobile Routers", "Ubiquiti Inc"))
+    assert metadata(record, "ubiquiti")["title"] == "Synthetic CVE List record"
+    assert metadata(record, "ubiquiti")["advisory_title_source"] == "cna_title"
+    before = evaluate(record, "ubiquiti", AssetSoftware("unifi mobile routers", "7.4.8"))
+    del record.cna["title"]
+    record.cna["problemTypes"] = [{"descriptions": [{
+        "lang": "en", "cweId": "CWE-78",
+        "description": "CWE-78: Improper Neutralization of Special Elements used in an OS Command",
+    }]}]
+    meta = metadata(record, "ubiquiti")
+    assert meta["title"] == "UniFi Mobile Routers: OS command injection"
+    assert meta["advisory_title_source"] == "cna_problem_type"
+    assert meta["vendor_summary"] == "Synthetic vulnerability for testing."
+    # The generated title does not alter version matching.
+    assert evaluate(record, "ubiquiti", AssetSoftware("unifi mobile routers", "7.4.8")) == before
+
+
+def test_title_from_explicit_description_or_excerpt_without_inventing_type():
+    record = parse(raw("UniFi Network Application", "Ubiquiti"))
+    record.cna["title"] = ""
+    record.cna["descriptions"] = [{"lang": "en", "value": "A Command Injection vulnerability was reported."}]
+    record.cna["problemTypes"] = None
+    data = metadata(record, "ubiquiti")
+    assert data["title"] == "UniFi Network Application: command injection"
+    assert data["advisory_title_source"] == "cna_description"
+    record.cna["descriptions"] = [{
+        "lang": "en", "value": "A malformed packet can interrupt discovery. Further context.",
+    }]
+    assert metadata(record, "ubiquiti")["title"] == "A malformed packet can interrupt discovery."
+    record.cna["descriptions"] = []
+    result = metadata(record, "ubiquiti")
+    assert (result["title"], result["advisory_title_source"]) == (ID, "cve_id")
+
+
+def test_vendor_bulletins_are_direct_cna_links_not_title_claims():
+    record = parse(raw("UniFi Network Application", "Ubiquiti"))
+    bulletin = "https://community.ui.com/releases/Security-Advisory-bulletin-039-039/01234567-1234-1234-1234-0123456789ab"
+    release = "https://uisp.community.ui.com/releases/Synthetic-Release/01234567-1234-1234-1234-0123456789ab"
+    record.cna["references"] = [
+        {"url": bulletin}, {"url": bulletin}, {"url": release},
+        {"url": bulletin.replace("community.ui.com", "community.ui.com.example.test")},
+        {"url": bulletin.replace("https:", "http:")}, {"url": bulletin + "?redirect=example.test"},
+    ]
+    assert metadata(record, "ubiquiti")["cvelist_vendor_references"] == [
+        {"label": "Security Advisory Bulletin 039", "url": bulletin},
+        {"label": "Ubiquiti release notes", "url": release},
+    ]
+    assert metadata(record, "palo_alto")["cvelist_vendor_references"] == []
+    record.cna["references"] = None
+    assert metadata(record, "ubiquiti")["cvelist_vendor_references"] == []
