@@ -96,7 +96,6 @@ html.cds--white {color-scheme:light;}
  min-inline-size:0;
  padding:0;
 }
-[data-beacon-table="model-catalogue"] td[data-table-column="action"] {padding-inline-start:0;}
 :is([data-beacon-table="model-catalogue"],[data-beacon-table="firmware-catalog"]) td[data-table-column="lifecycle"] {padding-block:s.$spacing-03;}
 .model-lifecycle-fact,.model-firmware-fact {grid-column:1 / -1;}
 .app .model-firmware-evidence small {display:inline;margin-block-start:0;}
@@ -169,9 +168,11 @@ html.cds--white {color-scheme:light;}
 }
 .directory-workspace-heading h2 {margin:0;}
 .directory-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
-// Shared trailing overflow column: fit its full label plus both Carbon gutters.
-.cds--data-table:is([data-beacon-table="customer-sites"],[data-beacon-table="megatable-devices"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) {
+// Shared overflow column: fit its full label plus both Carbon gutters.
+.cds--data-table:is([data-beacon-table="customer-sites"],[data-beacon-table="megatable-devices"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="model-catalogue"]) {
  th.beacon-column-action {inline-size:s.$spacing-12;white-space:nowrap;overflow-wrap:normal;}
+}
+.cds--data-table:is([data-beacon-table="customer-sites"],[data-beacon-table="megatable-devices"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) {
  th.beacon-column-action .cds--table-header-label {text-align:end;}
  td[data-table-column="action"] > .cds--overflow-menu__wrapper {
   display:block;

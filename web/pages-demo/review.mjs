@@ -131,7 +131,7 @@ try{
   await snapshot('models');
   const modelAction=modelRow('FortiGate 60F').getByRole('button',{name:'Actions for FortiGate 60F',exact:true});
   await modelAction.press('Enter');
-  await page.getByRole('menuitem',{name:'View model evidence',exact:true}).press('Enter');
+  await page.getByRole('menuitem',{name:'View evidence',exact:true}).press('Enter');
   const evidence=page.getByRole('dialog',{name:'FortiGate 60F',exact:true});
   await expect(evidence.getByRole('region',{name:'Lifecycle',exact:true})).toContainText('2032-01-13');
   await expect(evidence.getByRole('region',{name:'Firmware compatibility',exact:true})).toContainText('8.0.1');

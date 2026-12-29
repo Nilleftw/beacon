@@ -237,13 +237,13 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  const resultLabel=countLabels?.[filtered.length===1?0:1]??'items';
  const countText=countLabels&&[
   hasFilteredCount
-   ?tableCountFormat.format(filtered.length)+' matching '+resultLabel+' · '+tableCountFormat.format(totalCount)+' total'
+   ?tableCountFormat.format(filtered.length)+' matching '+resultLabel+' ('+tableCountFormat.format(totalCount)+' total)'
    :tableCountFormat.format(totalCount)+' '+resultLabel,
   countContext,
  ].filter(Boolean).join(' ');
  const paginationRange=(first,last,total)=>
   tableCountFormat.format(first)+'–'+tableCountFormat.format(last)+' of '+tableCountFormat.format(total)+
-  (hasFilteredCount?' · '+tableCountFormat.format(totalCount)+' total':'');
+  (hasFilteredCount?' ('+tableCountFormat.format(totalCount)+' total)':'');
  const sorted=sortTableRows(filtered,sort);
  const safePage=pager?Math.max(1,Math.min(page,Math.ceil(sorted.length/size))):1;
  const visible=pager?sorted.slice((safePage-1)*size,safePage*size):sorted;

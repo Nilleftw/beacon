@@ -43,7 +43,7 @@ for(const width of [1512,390,320])test('FortiGate lifecycle evidence at '+width+
  const evidence=async model=>{
   const trigger=table.getByRole('button',{name:'Actions for '+model,exact:true});
   await trigger.press('Enter');
-  const action=page.getByRole('menuitem',{name:'View model evidence',exact:true});
+  const action=page.getByRole('menuitem',{name:'View evidence',exact:true});
   await expect(action).toBeFocused();
   await action.press('Enter');
   const panel=page.getByRole('dialog');

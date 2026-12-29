@@ -265,3 +265,34 @@ for(const width of [1512,390,320])test('all help guides share layout and languag
  await expect(article.getByRole('combobox',{name:'Språk'})).toHaveValue('sv');
  expect(writes).toEqual([]);
 });
+
+for(const width of [1512,320])test('Help navigation stays at the same position in both languages at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
+ const writes=await fixture(page,baseURL);
+ await page.goto('/#/help/general');
+ const article=page.locator('article');
+ const picker=article.locator('#help-language');
+ for(const language of ['en','sv']){
+  await picker.selectOption(language);
+  const names=language==='sv'?['Allmänt','Om']:['General','About'];
+  const nav=article.getByRole('navigation',{name:language==='sv'?'Hjälpguider':'Help guides',exact:true});
+  await nav.getByRole('link',{name:names[0],exact:true}).press('Enter');
+  await expect(nav.getByRole('link',{name:names[0],exact:true})).toHaveAttribute('aria-current','page');
+  await expect(article.getByRole('link',{name:language==='sv'?'Tillbaka till Overview':'Back to Overview',exact:true})).toBeVisible();
+  const bounds=()=>nav.getByRole('link').evaluateAll(nodes=>nodes.map(el=>{
+   const {x,y,width,height}=el.getBoundingClientRect();return [x,y,width,height];
+  }));
+  const baseline=await bounds();
+  if(width===320)expect(baseline.every(rect=>rect[3]>=44)).toBe(true);
+  await page.screenshot({path:info.outputPath(language+'-general.png'),animations:'disabled'});
+  await nav.getByRole('link',{name:names[1],exact:true}).click();
+  await expect(nav.getByRole('link',{name:names[1],exact:true})).toHaveAttribute('aria-current','page');
+  await expect(article.getByRole('link',{name:language==='sv'?'Tillbaka till Hjälp':'Back to Help',exact:true})).toBeVisible();
+  await expect(article.getByRole('heading',{name:language==='sv'?'Om Beacon':'About Beacon',level:1,exact:true})).toBeVisible();
+  const after=await bounds();
+  after.forEach((rect,index)=>rect.forEach((value,k)=>expect(Math.abs(value-baseline[index][k])).toBeLessThan(1)));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await page.screenshot({path:info.outputPath(language+'-about.png'),animations:'disabled'});
+ }
+ expect(writes).toEqual([]);
+});

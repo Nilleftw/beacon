@@ -37,7 +37,7 @@ for(const width of [1512,390])test('Overview cards keep advisory count and team 
  const tableFilter=page.getByRole('button',{name:'Filter advisories',exact:true});
  await page.goto('/#/advisories');
  await expect(rows).toHaveCount(3);
- await expect(resultCount).toHaveText('3 matching advisories · 5 total');
+ await expect(resultCount).toHaveText('3 matching advisories (5 total)');
  const badgeSignature=async locator=>locator.evaluate(el=>({variant:el.className,text:el.querySelector('.cds--tag__label span:not(.cds--assistive-text)').textContent,hasIcon:!!el.querySelector('svg')}));
  const listBadge=await badgeSignature(rows.filter({hasText:titles[0]}).locator('.advisory-kev-tag'));
  await expect(rows.filter({hasText:titles[0]}).locator('.severity-pill.cds--tag--red')).toBeVisible();
@@ -61,7 +61,7 @@ for(const width of [1512,390])test('Overview cards keep advisory count and team 
  await page.goto('/#/advisories/overview/kev');
  await tableFilter.click();
  await expect(choice(/^(Open KEV matches|KEV work remaining)$/)).toBeChecked();
- await expect(resultCount).toHaveText('1 matching advisory · 5 total');
+ await expect(resultCount).toHaveText('1 matching advisory (5 total)');
  await expect(rows).toHaveCount(1);
  await expect(table).toContainText(titles[0]);
  await choose('Unresolved');
@@ -77,11 +77,11 @@ for(const width of [1512,390])test('Overview cards keep advisory count and team 
  await page.getByRole('link',{name:'Back to Advisories',exact:true}).click();
  await tableFilter.click();
  await expect(choice(/^(Open KEV matches|KEV work remaining)$/)).toBeChecked();
- await expect(resultCount).toHaveText('1 matching advisory · 5 total');
+ await expect(resultCount).toHaveText('1 matching advisory (5 total)');
  await expect(rows).toHaveCount(1);
  await work.locator(':checked').first().press('Escape');
  await page.getByRole('searchbox').fill('does not match');
- await expect(resultCount).toHaveText('0 matching advisories · 5 total');
+ await expect(resultCount).toHaveText('0 matching advisories (5 total)');
  await page.getByRole('searchbox').fill('');
  await page.goto('/#/');
  await page.goto('/#/advisories/overview/kev');
@@ -95,18 +95,18 @@ for(const width of [1512,390])test('Overview cards keep advisory count and team 
  await expect(choice('Needs review')).toBeChecked();
  await work.locator(':checked').first().press('Escape');
  await expect(rows).toHaveCount(3);
- await expect(resultCount).toHaveText('3 matching advisories · 5 total');
+ await expect(resultCount).toHaveText('3 matching advisories (5 total)');
  for(const title of titles.slice(0,3))await expect(table).toContainText(title);
  await expect(table).not.toContainText(titles[4]);
  expect(scopeReads.every(scope=>scope==='East')).toBe(true);
  await page.goto('/#/advisories');
  await expect(page.getByRole('searchbox')).toHaveValue('Review pending');
  await expect(rows).toHaveCount(1);
- await expect(resultCount).toHaveText('1 matching advisory · 5 total');
+ await expect(resultCount).toHaveText('1 matching advisory (5 total)');
  await page.getByRole('searchbox').fill('');
  await tableFilter.click();
  await expect(work.locator(':checked')).toHaveCount(0);
- await expect(resultCount).toHaveText('3 matching advisories · 5 total');
+ await expect(resultCount).toHaveText('3 matching advisories (5 total)');
 });
 
 test('Approved severity and gray KEV palette in both Carbon themes',async({page,baseURL},testInfo)=>{

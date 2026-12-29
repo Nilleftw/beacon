@@ -398,7 +398,7 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  const emptyMessage=page.getByText('No advisories match these filters.',{exact:true});
  const widen=page.getByRole('button',{name:'Search all advisories',exact:true});
  const zero=page.getByRole('status',{name:'Advisories result count'});
- await expect(zero).toHaveText(/^0 matching advisories · \d+ total$/);
+ await expect(zero).toHaveText(/^0 matching advisories \(\d+ total\)$/);
  await expect(widen).toBeVisible();
  const [messageBox,actionBox,countBox]=await Promise.all([emptyMessage.boundingBox(),widen.boundingBox(),zero.boundingBox()]);
  expect(actionBox.y).toBeGreaterThan(messageBox.y+messageBox.height);

@@ -41,7 +41,7 @@ for(const width of [1512,390]){
   await expect(page.getByText('Firmware: Missing',{exact:true})).toBeVisible();
   const inventory=page.getByRole('table',{name:'Devices',exact:true});
   await expect(inventory.locator('tbody>tr')).toHaveCount(2);
-  await expect(page.getByRole('status',{name:'Devices result count',exact:true})).toHaveText('2 matching devices · 3 total');
+  await expect(page.getByRole('status',{name:'Devices result count',exact:true})).toHaveText('2 matching devices (3 total)');
   await expect(inventory).toContainText('east-unknown.example.test');
   await expect(inventory).toContainText('east-no-version.example.test');
   await expect(inventory).not.toContainText('east-known.example.test');
@@ -89,7 +89,7 @@ for(const width of [1512,1065,390,320])test('Inventory count footer preserves in
  await page.unrouteAll({behavior:'wait'});
  await fixture(page,baseURL);
  await page.reload();
- await expect(footer).toHaveText('3 matching devices · 4 total');
+ await expect(footer).toHaveText('3 matching devices (4 total)');
  await checkInsets();
  await page.screenshot({path:info.outputPath('populated-dark.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Light mode',exact:true}).click();

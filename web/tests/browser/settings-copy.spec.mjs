@@ -116,7 +116,7 @@ const categories={
  Integrations:['Sources','SMTP','Notifications'],
  Operations:['Maintenance','System status','Audit log','Region settings'],
 };
-for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1512,true]])test('Settings links stay above every heading and within categories at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+for(const [width,light] of [[1512,false],[1065,false],[390,false],[356,false],[355,false],[320,false],[1512,true]])test('Settings links stay above every heading and within categories at '+width+' '+(light?'light':'dark'),async({page},info)=>{
  await page.setViewportSize({width,height:900});
  await settingsFixture(page);
  await page.goto('/#/settings');
@@ -129,7 +129,7 @@ for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1
  for(const [category,links] of Object.entries(categories)){
   await hub.getByRole('link',{name:links[0],exact:true}).press('Enter');
   const nav=main.getByRole('navigation',{name:'Settings navigation: '+category,exact:true});
-  let groupHeight;
+  let groupHeight,groupLinkBounds;
   for(const name of links){
    const destination=nav.getByRole('link',{name,exact:true});
    const heading=main.getByRole('heading',{name,level:1,exact:true});
@@ -144,6 +144,12 @@ for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1
    const [navBox,headingBox,backBox]=await Promise.all([nav.boundingBox(),heading.boundingBox(),back.boundingBox()]);
    baselineY??=navBox.y;
    groupHeight??=navBox.height;
+   const linkBounds=await nav.getByRole('link').evaluateAll(nodes=>nodes.map(el=>{
+    const {x,y,width,height}=el.getBoundingClientRect();return [x,y,width,height];
+   }));
+   groupLinkBounds??=linkBounds;
+   linkBounds.forEach((rect,index)=>rect.forEach((value,k)=>expect(Math.abs(value-groupLinkBounds[index][k])).toBeLessThan(1)));
+   if(width<672)expect(linkBounds.every(rect=>rect[3]>=44)).toBe(true);
    expect(Math.abs(navBox.y-baselineY)).toBeLessThan(1);
    expect(Math.abs(navBox.height-groupHeight)).toBeLessThan(1);
    expect(navBox.y).toBeGreaterThan(backBox.y+backBox.height-1);

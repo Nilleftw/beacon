@@ -42,7 +42,7 @@ async function prepare(page,{operator=true,empty=false}={}){
  return writes;
 }
 const main=page=>page.getByRole('main');
-const widths=[1440,390];
+const widths=[1512,1440,1065,390,320];
 async function shot(page,info,name,width){
  await page.evaluate(()=>document.fonts.ready);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -93,6 +93,20 @@ for(const width of widths)test('Inventory catalog uses actual lists, evidence an
   return parseFloat(style.marginBlockStart)>0&&parseFloat(style.paddingBlockEnd)===parseFloat(style.marginBlockStart);
  })).toBe(true);
  await expect(modelsTable.getByRole('link',{name:'4 devices using ASA 5506-X'})).toBeVisible();
+ if(width>=1065){
+  const column=modelsTable.getByRole('columnheader',{name:'Actions',exact:true});
+  await expect(column).toBeVisible();
+  expect(await column.evaluate(th=>{
+   const range=document.createRange(),label=th.querySelector('.cds--table-header-label');range.selectNodeContents(label);
+   const header=th.getBoundingClientRect(),text=range.getBoundingClientRect();
+   const td=th.closest('table').querySelector('tbody td[data-table-column=action]');
+   const button=td.querySelector('button').getBoundingClientRect();
+   const inset=parseFloat(getComputedStyle(th).paddingInlineEnd);
+   const center=rectangle=>(rectangle.left+rectangle.right)/2;
+   return header.right-text.right>=inset-1&&text.left-header.left>=inset-1&&
+    Math.abs(center(header)-center(button))<1&&Math.abs(center(header)-center(text))<1;
+  })).toBe(true);
+ }
  await shot(page,info,'05-model-catalog',width);
  const filter=main(page).getByRole('button',{name:'Filter models',exact:true});
  await filter.press('Enter');
@@ -105,12 +119,26 @@ for(const width of widths)test('Inventory catalog uses actual lists, evidence an
  const modelAction=modelsTable.getByRole('button',{name:'Actions for ASA 5506-X',exact:true});
  await modelAction.press('Enter');
  await expect(page.getByRole('menuitem',{name:'Edit model',exact:true})).toBeVisible();
+ const evidence=page.getByRole('menuitem',{name:'View evidence',exact:true});
+ await expect(evidence).toBeVisible();
+ expect(await evidence.evaluate(element=>{
+  const label=element.querySelector('.cds--overflow-menu-options__option-content')??element;
+  return label.scrollWidth<=label.clientWidth+1;
+ })).toBe(true);
  await shot(page,info,'07-model-actions',width);
  await page.getByRole('menuitem',{name:'Replace model',exact:true}).press('Enter');
  const replace=page.getByRole('dialog',{name:'Replace model',exact:true});
  await expect(replace).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(modelAction).toBeFocused();
+ if(width===1512){
+  await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await shot(page,info,'08-model-catalog-light',width);
+  await modelAction.click();
+  await expect(page.getByRole('menuitem',{name:'View evidence',exact:true})).toBeVisible();
+  await shot(page,info,'09-model-actions-light',width);
+  await page.keyboard.press('Escape');
+ }
  expect(writes).toEqual([]);
 });
 

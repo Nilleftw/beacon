@@ -48,8 +48,20 @@
   padding-block:s.$spacing-03;
   border-block-end:1px solid var(--cds-border-subtle-01);
  }
- .cds--link {display:inline-flex;align-items:center;gap:s.$spacing-02;}
+ // Reserve the current (semibold) label width for every destination so
+ // switching pages cannot move adjacent links or change a wrapped row.
+ .cds--link {
+  display:inline-grid;
+  grid-template-areas:'label';
+  align-items:center;
+  > span, &::after {grid-area:label;}
+  &::after {content:attr(data-nav-label);font-weight:600;visibility:hidden;}
+ }
  .cds--link[aria-current] {color:var(--cds-text-primary);font-weight:600;}
+ @include b.breakpoint-down(md) {
+  > ul {row-gap:s.$spacing-02;padding-block:s.$spacing-02;}
+  .cds--link {min-block-size:s.$spacing-09;}
+ }
 }
 
 .entra-draft-actions {

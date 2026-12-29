@@ -41,7 +41,7 @@ import {collectColumnOptions,matchesColumnFilters} from './column-filters.jsx';
 import {ColumnChooser,useTableColumns} from './column-chooser.jsx';
 import {visibleFilters} from './column-layout.mjs';
 import {fixAvailability,fixAvailabilityKey,fixAvailabilityOptions} from './fix-availability.mjs';
-import {advisoryCompactQuery,CompletedCount,OpenAdvisory,StatusCount,VulnerabilityOverview,VulnerabilityOverviewLoading} from './live-overview.jsx';
+import {advisoryCompactQuery,CompletedCount,formatAdvisoryCount,OpenAdvisory,StatusCount,VulnerabilityOverview,VulnerabilityOverviewLoading} from './live-overview.jsx';
 import {FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker} from './device-model-picker.jsx';
 import {deviceCmdbIdLabel} from './device-fields.mjs';
@@ -307,7 +307,7 @@ const impactToCheck=i=>(i.unresolved_assets??0)+(i.pending_recheck??0)
  +(i.no_product_status_assets??0)+(i.workflow_review_assets??0);
 const impactOpen=i=>Math.max(0,(i.open_decisions??i.affected_assets??0)-(i.workflow_review_assets??0));
 function AdvisoryCount({value}){
- return <span className={value>0?'advisory-remaining-positive':'advisory-count-secondary'}>{value??'–'}</span>;
+ return <span className={value>0?'advisory-remaining-positive':'advisory-count-secondary'}>{value==null?'–':formatAdvisoryCount(value)}</span>;
 }
 function AdvisoryCountStatus({status}){
  if(status==='No assessment results')return <Tooltip description="No assessment results" align="top">

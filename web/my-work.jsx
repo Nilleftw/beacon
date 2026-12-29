@@ -82,7 +82,7 @@ export function MyWork({Page,workspaces=[]}){
     <InlineNotification lowContrast hideCloseButton kind="error" title="My work could not be loaded."/>
     <Button kind="ghost" size="sm" onClick={()=>setRetry(value=>value+1)}>Retry</Button>
    </div>:current?.data?<>
-    <p role="status">Work remaining: {counts.format(current.data.total)} · Needs review: {counts.format(current.data.needs_review)}</p>
+    <p role="status">Work remaining: {counts.format(current.data.total)}, Needs review: {counts.format(current.data.needs_review)}</p>
     <TableView id="my-work-findings" title="My work findings" rowHeader="finding" showToolbar={false}
      pager={false} headers={headers} compactControls={false} compactColumns={['finding']} rows={rows}
      emptyMessage="No open findings are assigned to you."/>

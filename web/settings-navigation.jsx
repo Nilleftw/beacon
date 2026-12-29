@@ -37,9 +37,9 @@ export function focusSettingsPage(){
 export function SectionNavigation({label,items,current,onNavigate}){
  return <nav className="settings-local-nav" aria-label={label}>
   <ul>{items.map(([label,href])=><li key={href}>
-   <Link href={href} aria-current={href===current?'page':undefined} onClick={onNavigate?event=>{
+   <Link href={href} data-nav-label={label} aria-current={href===current?'page':undefined} onClick={onNavigate?event=>{
      if(event.button===0&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey)onNavigate();
-    }:undefined}>{label}</Link>
+    }:undefined}><span>{label}</span></Link>
   </li>)}</ul>
  </nav>;
 }

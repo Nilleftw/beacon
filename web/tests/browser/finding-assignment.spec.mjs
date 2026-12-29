@@ -129,7 +129,7 @@ for(const width of [1512,390])test('assign and show My work, then reassign and u
  await expect(page.getByRole('link',{name:'My work: 1 open finding, 1 needs review',exact:true})).toHaveText('My work (1)');
  await page.getByRole('link',{name:'My work: 1 open finding, 1 needs review',exact:true}).press('Enter');
  await expect(page.getByRole('heading',{name:'My work',exact:true})).toBeVisible();
- await expect(page.getByRole('status').filter({hasText:'Work remaining: 1'})).toContainText('Needs review: 1');
+ await expect(page.getByRole('status').filter({hasText:'Work remaining: 1'})).toContainText('Work remaining: 1, Needs review: 1');
  const personalTable=page.getByRole('table',{name:'My work findings'});
  if(width===1512)await expect(personalTable.getByRole('columnheader',{name:'Last change'})).toBeVisible();
  const lastChange=personalTable.locator('time[datetime="2026-12-10T10:00:00Z"]');

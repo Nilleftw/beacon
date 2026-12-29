@@ -13,7 +13,7 @@ function ModelActions({row,compact,launcher,onEvidence,onEdit,onRemove,canManage
  const name='Actions for '+row.name;
  const launch=handler=>{launcher.current=trigger.current;handler();};
  return <RowOverflowMenu ref={trigger} size={compact?'md':'sm'} aria-label={name} iconDescription={name}>
-  <OverflowMenuItem itemText="View model evidence" onClick={()=>launch(onEvidence)}/>
+  <OverflowMenuItem itemText="View evidence" onClick={()=>launch(onEvidence)}/>
   {canManage&&<OverflowMenuItem itemText="Edit model" onClick={()=>launch(onEdit)}/>}
   {canManage&&<OverflowMenuItem itemText={row.devices?'Replace model':'Delete model'} hasDivider isDelete onClick={()=>launch(onRemove)}/>}
  </RowOverflowMenu>;

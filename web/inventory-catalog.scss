@@ -15,11 +15,10 @@
  td[data-table-column="source"] a {white-space:nowrap;}
 }
 [data-beacon-table="model-catalogue"] {
- .beacon-column-action {inline-size:s.$spacing-09 + s.$spacing-05;}
  td[data-table-column="action"],.beacon-column-action {
-  padding-inline:0;text-align:center;vertical-align:middle;
+  text-align:center;vertical-align:middle;
  }
- .beacon-column-action .cds--table-header-label {padding-inline:0;text-align:center;}
+ .beacon-column-action .cds--table-header-label {text-align:center;}
 }
 
 .model-lifecycle-summary {

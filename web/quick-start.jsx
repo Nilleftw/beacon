@@ -49,7 +49,7 @@ export function QuickStart({Page,section,useLoad}) {
     onChange={changeLanguage} size="sm">
     <SelectItem value="sv" text="Svenska" lang="sv"/>
     <SelectItem value="en" text="English" lang="en"/>
-   </Select>} afterHeading={<SectionNavigation label={language==='sv'?'Hjälpguider':'Help guides'} items={names.map((name,index)=>[name,'#/help/'+routes[index]])} current={'#/help/'+routes[selected]}/>}>
+   </Select>} beforeHeading={<SectionNavigation label={language==='sv'?'Hjälpguider':'Help guides'} items={names.map((name,index)=>[name,'#/help/'+routes[index]])} current={'#/help/'+routes[selected]}/>}>
    <section aria-label={names[selected]}>{panels[selected]}</section>
   </Page>
  </article>;

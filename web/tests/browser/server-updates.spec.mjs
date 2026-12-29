@@ -62,6 +62,10 @@ for(const width of [1512,390,320])test('grouped Windows updates and exact Overvi
  await expect(count).toContainText('19.2K');
  await expect(page.locator('.overview-metric').filter({has:page.getByText(/^My work$/)}).locator('.overview-metric-value')).toHaveText('999');
  await expect(metric.locator('[role=tooltip]')).toHaveAttribute('aria-hidden','true');
+ const priority=page.getByRole('table',{name:'Priority advisories',exact:true});
+ if(width>=1065)await expect(priority.locator('[data-table-column="work"]')).toHaveText('19,234');
+ else await expect(priority).toContainText('Work remaining: 19,234');
+ await expect(priority.locator('.advisory-progress-visual')).toHaveText('0/19,234');
  await page.screenshot({path:info.outputPath('overview-compact-closed.png'),animations:'disabled'});
  if(width===1512){
   await count.hover();
@@ -73,6 +77,10 @@ for(const width of [1512,390,320])test('grouped Windows updates and exact Overvi
   await expect(count).toBeFocused();
   await expect(page.getByRole('tooltip',{name:'19,234'})).toBeVisible();
   await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await expect(priority.locator('[data-table-column="work"]')).toHaveText('19,234');
+  await page.screenshot({path:info.outputPath('overview-large-count-light.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'Dark mode',exact:true}).click();
  }
  await page.getByRole('link',{name:'View server updates'}).click();
  const table=page.getByRole('table',{name:'Server update groups',exact:true});
@@ -149,6 +157,11 @@ for(const width of [1512,390,320])test('grouped Windows updates and exact Overvi
  await page.screenshot({path:info.outputPath('server-update-unverified.png'),animations:'disabled'});
  await page.getByRole('searchbox',{name:'Search server, customer, product, build or KB'}).fill('no results');
  await expect(page.getByText('No server updates match this search.')).toBeVisible();
+ await page.goto('/?area=servers#/advisories');
+ const advisories=page.getByRole('table',{name:'Advisories',exact:true});
+ await expect(advisories.locator('.advisory-remaining-positive')).toHaveText('19,234');
+ await expect(advisories.locator('.advisory-progress-visual')).toHaveText('0/19,234');
+ await page.screenshot({path:info.outputPath('advisory-large-count.png'),animations:'disabled'});
  expect(writes).toBe(0);
 });
 

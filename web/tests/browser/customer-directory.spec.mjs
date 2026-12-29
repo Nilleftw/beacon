@@ -112,15 +112,15 @@ for(const width of [1512,1065,390]){
   await button(page,'Reset filters').click();
   await expect(rows(page,'Customers')).toHaveCount(25);
   await customerSearch.fill('Synthetic customer');
-  await expect(range).toHaveText('1–25 of 32 · 34 total');
+  await expect(range).toHaveText('1–25 of 32 (34 total)');
   await expect(customerCount).toHaveCount(0);
   await customerSearch.fill('nothing-matches');
-  await expect(customerCount).toHaveText('0 matching customers · 34 total');
+  await expect(customerCount).toHaveText('0 matching customers (34 total)');
   await expect(page.getByText('No records match this view.')).toBeVisible();
   await customerSearch.fill('CMDB-SYN-009');
   await expect(page.getByText('No records match this view.')).toBeVisible();
   await customerSearch.fill('LOCAL00');
-  await expect(customerCount).toHaveText('1 matching customer · 34 total');
+  await expect(customerCount).toHaveText('1 matching customer (34 total)');
   await expect(rows(page,'Customers')).toHaveCount(1);
   expect(await customerCount.evaluate(el=>Boolean(el.previousElementSibling?.querySelector('table')))).toBe(true);
   await customerSearch.fill('LOCAL');

@@ -16,7 +16,7 @@ export function OpenAdvisory({advisory,href}){
 }
 
 const formatNumber=new Intl.NumberFormat('en');
-const count=value=>formatNumber.format(value);
+export const formatAdvisoryCount=value=>formatNumber.format(value);
 function AdvisoryProgressCount({value,other,completed=false}){
  const valid=n=>Number.isSafeInteger(n)&&n>=0;
  const total=valid(value)&&valid(other)?value+other:null;
@@ -26,10 +26,10 @@ function AdvisoryProgressCount({value,other,completed=false}){
  return <span className="advisory-list-progress">
   <span aria-hidden="true" className="advisory-progress-visual">
    <strong className={completed?'advisory-completed-count':'overview-open-work'}
-    data-count-positive={completed&&value>0&&other===0||undefined}>{count(value)}</strong>
-   {total!==null&&<span className="advisory-list-total">{completed?'/':' of '}{count(total)}</span>}
+    data-count-positive={completed&&value>0&&other===0||undefined}>{formatAdvisoryCount(value)}</strong>
+   {total!==null&&<span className="advisory-list-total">{completed?'/':' of '}{formatAdvisoryCount(total)}</span>}
   </span>
-  <span className="cds--visually-hidden">{count(value)}{total!==null?' of '+count(total):''} {label}</span>
+  <span className="cds--visually-hidden">{formatAdvisoryCount(value)}{total!==null?' of '+formatAdvisoryCount(total):''} {label}</span>
  </span>;
 }
 export function CompletedCount({value,remaining}){
@@ -106,15 +106,15 @@ export function VulnerabilityOverview({statusAction,active,Page,team,detailLink,
   const title=advisoryTitle(a),products=advisoryProductLabels(a);
   const kev=<AdvisoryKevStatus listed={a.kev} available={a.kevAvailable} affected={stats.kevMatch}/>;
   const severity=<AdvisorySeverityCell advisory={a}/>;
-  return {id:a.id,href,sortValues:{advisory:title,cve:a.cves[0],product:a.product,severity:['Unscored','Low','Medium','High','Critical'].indexOf(a.severity),completed:stats.completed},
+  return {id:a.id,href,sortValues:{advisory:title,cve:a.cves[0],product:a.product,severity:['Unscored','Low','Medium','High','Critical'].indexOf(a.severity),work,completed:stats.completed},
    searchValues:[...a.cves,a.key,a.title,title,a.vendor,a.product,...products,a.severity],
    advisory:compact?<div className="priority-advisory-title">
     <div className="priority-advisory-meta"><AdvisoryCves advisory={a}/><span>{a.vendor}</span></div>
     <strong title={a.title}>{title}</strong><div className="overview-row-badges">{severity}{kev}</div>
-    <StatusCount label="Work remaining">{work}</StatusCount>
+    <StatusCount label="Work remaining">{formatAdvisoryCount(work)}</StatusCount>
     <StatusCount label="Completed"><CompletedCount value={stats.completed} remaining={work}/></StatusCount>
    </div>:<span className="overview-priority-label" title={a.title}>{title}</span>,
-   cve:<AdvisoryCves advisory={a}/>,vendor:a.vendor,product:<span title={a.product}>{advisoryProductPreview(a)||'—'}</span>,productOptions:advisoryProductOptions(a,{group:true}),severity,kev,work,
+   cve:<AdvisoryCves advisory={a}/>,vendor:a.vendor,product:<span title={a.product}>{advisoryProductPreview(a)||'—'}</span>,productOptions:advisoryProductOptions(a,{group:true}),severity,kev,work:formatAdvisoryCount(work),
    completed:<CompletedCount value={stats.completed} remaining={work}/>,
    action:<OpenAdvisory advisory={a} href={href}/>,
   };
