@@ -201,7 +201,7 @@ try{
   await page.keyboard.press('Escape');
 
   await page.goto(base+'#/settings/teams');
-  await expect(main.getByRole('heading',{name:'Teams',exact:true})).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Teams',exact:true,level:1})).toBeVisible();
   await expect(main.getByText('North',{exact:true}).first()).toBeVisible();
   await snapshot('teams');
   await page.goto(base+'#/settings/sso');
