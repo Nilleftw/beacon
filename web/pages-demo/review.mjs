@@ -171,6 +171,7 @@ try{
   await snapshot('security');
   await page.reload();
   await expect(main.getByLabel('Failed attempts',{exact:true})).toHaveValue('5');
+  await main.getByRole('link',{name:'Back to Settings',exact:true}).click();
   await main.getByRole('link',{name:'SMTP',exact:true}).click();
   await expect(main).toContainText('SMTP settings are unavailable.');
   await expect(main.getByRole('button',{name:'Send test email',exact:true})).toHaveCount(0);
