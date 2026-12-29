@@ -1,0 +1,125 @@
+name: Publish Beacon v0.1.5 release record
+on:
+  push:
+    branches: [release-task/v0.1.5]
+permissions: {}
+concurrency:
+  group: beacon-v015-release-record
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Nilleftw/beacon' && github.ref == 'refs/heads/release-task/v0.1.5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SOURCE_REV: ebce69a3ab6c119c2dfe79cd91041255b5bab6ac
+      TAG: v0.1.5
+      IMAGE: ghcr.io/nilleftw/beacon-app
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ebce69a3ab6c119c2dfe79cd91041255b5bab6ac
+          persist-credentials: false
+      - name: Require exact green release gates and verify public image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(git rev-parse HEAD)" = "$SOURCE_REV"
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_REV"
+          ci=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$SOURCE_REV&event=push" --jq '.workflow_runs | sort_by(.id) | last | select(.conclusion=="success") | .id')
+          test -n "$ci"
+          pub=$(gh api "repos/$repo/actions/workflows/publish-image.yml/runs?head_sha=$SOURCE_REV&event=workflow_run" --jq '.workflow_runs | sort_by(.id) | last | select(.conclusion=="success") | .id')
+          test -n "$pub"
+          gh api "repos/$repo/actions/runs/$pub/jobs" --jq '.jobs[] | .steps[] | select(.name=="Promote verified candidate to the new stable channel") | .conclusion' | grep -Fx success
+          candidate="$IMAGE:sha-${SOURCE_REV:0:12}"
+          stable="$IMAGE:stable-v2"
+          # No registry login: both pulls must work anonymously.
+          docker pull "$candidate"
+          docker pull "$stable"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$candidate")
+          [[ "$digest" =~ ^ghcr\.io/nilleftw/beacon-app@sha256:[0-9a-f]{64}$ ]]
+          test "$digest" = "$(docker image inspect --format '{{index .RepoDigests 0}}' "$stable")"
+          test "$(docker run --rm --network none "$digest" python -c 'from beacon.build_info import running_version; print(running_version())')" = "0.1.5"
+          test "$(docker run --rm --network none "$digest" python -c 'from beacon.build_info import running_revision; print(running_revision())')" = "$SOURCE_REV"
+          printf 'CI_RUN=%s\nPUBLISH_RUN=%s\nIMAGE_DIGEST=%s\n' "$ci" "$pub" "$digest" >> "$GITHUB_ENV"
+      - name: Package exact release files and upload verified draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_REV"
+          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it."
+            exit 1
+          fi
+          out="$RUNNER_TEMP/beacon-release"
+          mkdir "$out" "$out/downloaded"
+          cp deploy/compose/compose.yaml "$out/compose.yaml"
+          cp tools/backup_installation.py "$out/backup_installation.py"
+          python3 - "$out" <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          import sys
+          out = Path(sys.argv[1])
+          names = ("compose.yaml", "compose.entra.yaml", "compose.offline.yaml", ".env.example")
+          with ZipFile(out / "beacon-compose.zip", "w", ZIP_DEFLATED) as z:
+              for name in names:
+                  z.write(Path("deploy/compose") / name, name)
+          with ZipFile(out / "beacon-compose.zip") as z:
+              assert z.namelist() == list(names)
+              assert all(z.read(name) == (Path("deploy/compose") / name).read_bytes() for name in names)
+          PY
+          python3 - "$out" <<'PY'
+          import datetime
+          import os
+          import sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          source = os.environ["SOURCE_REV"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          version = os.environ["TAG"]
+          ci = os.environ["CI_RUN"]
+          pub = os.environ["PUBLISH_RUN"]
+          digest = os.environ["IMAGE_DIGEST"]
+          notes = Path("docs/releases/v0.1.5.md").read_text()
+          header = f"# Beacon {version}\n\nReleased {datetime.datetime.now(datetime.UTC).date().isoformat()}.\n\n- Source: `{source}`\n- Verified image: `{digest}`\n- [CI](https://github.com/{repo}/actions/runs/{ci}) and [image publication](https://github.com/{repo}/actions/runs/{pub}) passed.\n- [PR CI](https://github.com/{repo}/actions/runs/52508174244) passed.\n- Exact candidate Docker acceptance: fresh prebuilt offline installation, source and prebuilt Compose validation, direct upgrade from the official v0.1.4 image (schema 0118 unchanged), separately restored backup and all 17 checked table row hashes identical before and after upgrade. Existing inventory, affected finding, investigating workflow, grants, preferences, credential and TLS fingerprint retained. Synthetic verification; extended live feeds and full cold-volume disaster recovery were not repeated. The exact built static demo passed fixture, base, expanded and count-consistency review.\n- [Demo](https://nilleftw.github.io/beacon/)\n"
+          assert notes.startswith(f"# Beacon {version}\n")
+          notes = header + notes.split("\n", 1)[1]
+          notes = notes.replace("](../", f"](https://github.com/{repo}/blob/{version}/docs/")
+          (out / "notes.md").write_text(notes)
+          PY
+          cd "$out"
+          gh release create "$TAG" compose.yaml backup_installation.py beacon-compose.zip --repo "$repo" --target "$SOURCE_REV" --title "Beacon $TAG" --notes-file notes.md --draft
+          gh release view "$TAG" --repo "$repo" --json isDraft,targetCommitish --jq 'select(.isDraft==true) | .targetCommitish' | grep -Fx "$SOURCE_REV"
+          gh release download "$TAG" --repo "$repo" --dir downloaded --pattern '*'
+          for asset in compose.yaml backup_installation.py beacon-compose.zip; do
+            cmp "$asset" "downloaded/$asset"
+            sha256sum "$asset"
+          done
+      - name: Publish only the verified draft and verify immutable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE_REV"
+          gh release edit "$TAG" --repo "$repo" --draft=false --latest
+          test "$(gh api "repos/$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE_REV"
+          gh release view "$TAG" --repo "$repo" --json isDraft,tagName,url --jq 'select(.isDraft==false and .tagName=="v0.1.5") | .url' | grep -Fx "https://github.com/$repo/releases/tag/$TAG"
+          test "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" = "$TAG"
+          out="$RUNNER_TEMP/beacon-release"
+          mkdir "$out/public"
+          for asset in compose.yaml backup_installation.py beacon-compose.zip; do
+            curl -fsSL --retry 2 "https://github.com/$repo/releases/download/$TAG/$asset" -o "$out/public/$asset"
+            cmp "$out/$asset" "$out/public/$asset"
+          done
+          echo "Verified release: https://github.com/$repo/releases/tag/$TAG"
