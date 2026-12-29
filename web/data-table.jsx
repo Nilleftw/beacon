@@ -193,7 +193,7 @@ function SelectionReset({scope,selectable,active,cancel}){
  return null;
 }
 
-export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=false,title,children,pager=true,pageSizes=tablePageSizes,controlledSelection,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,emptyAction,emptyMessage="No records match this view."}){
+export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=true,title,children,pager=true,pageSizes=tablePageSizes,controlledSelection,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,emptyAction,emptyMessage="No records match this view."}){
  const compact=useCompactLayout(compactQuery);
  const compactView=compact&&Boolean(compactColumns);
  const displayedHeaders=compactView?headers.filter(([key])=>compactColumns.includes(key)):
@@ -202,6 +202,10 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  const batchActions=Array.isArray(batchAction)?batchAction:batchAction?[batchAction]:[];
  const selectable=batchActions.length>0;
  const [localPage,setLocalPage]=useState(1),[localSize,setLocalSize]=useState(pageSizes[0]);
+ const [localExpansion,setLocalExpansion]=useState({id,expanded:[]});
+ const expandedRows=setListPosition?listPosition?.expanded??[]:localExpansion.id===id?localExpansion.expanded:[];
+ const setExpansion=change=>setListPosition?setListPosition(old=>({...old,expanded:change(old.expanded??[])})):
+  setLocalExpansion(old=>({id,expanded:change(old.id===id?old.expanded:[])}));
  const page=listPosition?.page??localPage,size=listPosition?.size??localSize;
  const setPage=next=>setListPosition?setListPosition(old=>({...old,page:next})):setLocalPage(next);
  const sidebar=useTableFilters(title+' filters','Filter '+(title||id).toLowerCase(),id+'-filter');
@@ -266,17 +270,16 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   });
  }
  const visibleById=new Map(visible.map(row=>[row.id,row]));
- const canBulkExpand=expand&&bulkExpand&&setListPosition&&visible.length>0;
+ const canBulkExpand=expand&&bulkExpand&&visible.length>0;
  const visibleIds=canBulkExpand?new Set(visible.map(row=>row.id)):null;
- const expandedOnPage=visibleIds?(listPosition?.expanded??[]).filter(rowId=>visibleIds.has(rowId)):[];
+ const expandedOnPage=visibleIds?expandedRows.filter(rowId=>visibleIds.has(rowId)):[];
  const collapsePage=expandedOnPage.length>0;
  const expandLabel=collapsePage?'Collapse all':'Expand all';
  const BulkIcon=collapsePage?ChevronUp:ChevronDown;
  function toggleVisibleExpansion(){
-  setListPosition(old=>{
-   const expanded=old.expanded??[];
+  setExpansion(expanded=>{
    const retained=expanded.filter(rowId=>!visibleIds.has(rowId));
-   return {...old,expanded:retained.length!==expanded.length?retained:[...retained,...visibleIds]};
+   return retained.length!==expanded.length?retained:[...retained,...visibleIds];
   });
  }
  return <DataTable key={id} rows={visible} headers={displayedHeaders.map(([key,header,isSortable=key!=='action'])=>({key,header,isSortable}))} size={tableSize}>
@@ -380,11 +383,8 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
    ?React.cloneElement(cell.value,{disabled:true}):cell.value;
   return <TableCell key={cell.id} data-table-column={cell.info.header} className={headers.some(([key,label])=>key===cell.info.header&&label==='Open')?'beacon-open-column':undefined} {...(cell.info.header===rowHeader?{as:"th",scope:"row"}:{})}>{value}</TableCell>;
  })}</>;
- const isExpanded=setListPosition?(listPosition?.expanded??[]).includes(row.id):row.isExpanded;
- const onExpand=setListPosition?()=>setListPosition(old=>{
-  const ids=old.expanded??[];
-  return {...old,expanded:ids.includes(row.id)?ids.filter(value=>value!==row.id):[...ids,row.id]};
- }):props.onExpand;
+ const isExpanded=expandedRows.includes(row.id);
+ const onExpand=()=>setExpansion(ids=>ids.includes(row.id)?ids.filter(value=>value!==row.id):[...ids,row.id]);
  const navigationHref=compactView?(data.compactHref??data.href):data.href;
  return expand?<Fragment key={key}><TableExpandRow {...props} isExpanded={isExpanded} onExpand={onExpand} className="navigable-row" onClick={event=>{if(navigationHref)followRow(event,navigationHref);else if(isRowShortcut(event))onExpand(event);}} aria-label={expandedLabel(data)} expandIconDescription={expandHint?.(isExpanded)} aria-controls={id+'-row-'+row.id}>{cells}</TableExpandRow>{isExpanded&&<TableExpandedRow id={id+'-row-'+row.id} colSpan={hs.length+1+Number(selectable)}>{expand(data,{batchActive})}</TableExpandedRow>}</Fragment>:<TableRow key={key} {...props} {...(controlledSelection?{isSelected:controlledSelection.isSelected(data)}:{})} className={navigationHref?'navigable-row':undefined} onClick={navigationHref?event=>followRow(event,navigationHref):undefined}>{cells}</TableRow>;
  })}</TableBody></Table></div></TableContainer>

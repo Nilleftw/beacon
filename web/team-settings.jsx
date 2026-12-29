@@ -2,36 +2,16 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Button,IconButton,Link,InlineLoading,InlineNotification,Modal,Stack,TextInput} from '@carbon/react';
 import {Add,ChevronRight,TrashCan} from '@carbon/react/icons';
 import {api} from './live-api.mjs';
+import {visibleSettingsGroups} from './settings-navigation.jsx';
 
 import './settings-hub.scss';
 
-const settingsGroups=[
- ['access','Access',[
-  ['teams','Teams','Create teams and review members and responsibilities.','#/settings/teams',true],
-  ['users','Users & roles','Manage accounts, roles and team membership.','#/system/users',true],
-  ['security','Security','Set lockout times for failed local sign-ins.','#/settings/security','security'],
-  ['sso','Single sign-on','Set up and test Microsoft Entra ID sign-in.','#/settings/sso','sso'],
- ]],
- ['integrations','Integrations',[
-  ['sources','Sources','Manage vendor modules, advisory enrichment and firmware catalogs.','#/settings/sources'],
-  ['smtp','SMTP','Set up an email relay and send a test message.','#/settings/smtp'],
-  ['notifications','Notifications','Manage personal notification preferences and recipients.','#/settings/notifications'],
- ]],
- ['operations','Operations',[
-  ['maintenance','Maintenance','Download an encrypted Beacon backup.','#/settings/maintenance',true],
-  ['status','System status','Check advisory sync, assessment jobs and notification delivery.','#/system'],
-  ['audit','Audit log','Review recorded actions and changes in this workspace.','#/system/audit','audit'],
-  ['region','Region settings','Choose a display time zone, date format and clock format.','#/settings/region'],
- ]],
-];
 const settingsBack=['#/settings','Settings'];
 
 export function SettingsHub({Page,operator,securityOperator=operator,ssoOperator=operator,auditAllowed=true,onNavigate}){
  return <Page title="Settings" description="Manage access and integrations, and check system status.">
   <div className="settings-directory">
-   {settingsGroups.map(([group,title,links])=>{
-    const visible=links.filter(([, , , ,restricted])=>restricted==='security'?securityOperator:restricted==='sso'?ssoOperator:restricted==='audit'?auditAllowed:!restricted||operator);
-    if(!visible.length)return null;
+   {visibleSettingsGroups({operator,securityOperator,ssoOperator,auditAllowed}).map(([group,title,visible])=>{
     return <section key={group} aria-labelledby={'settings-group-'+group}>
      <h2 id={'settings-group-'+group}>{title}</h2>
      <ul>{visible.map(([id,label,description,href])=>

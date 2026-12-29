@@ -19,7 +19,7 @@ import {advisorySources,advisorySyncSummary,sourceHistoryLabel,sourceRunDescript
 import {QuickStart} from './quick-start.jsx';
 import {ManagedAccounts} from './managed-accounts.jsx';
 import {SettingsHub,TeamSettings} from './team-settings.jsx';
-import {SettingsNavigation} from './settings-navigation.jsx';
+import {SettingsNavigation,focusSettingsPage} from './settings-navigation.jsx';
 import {HeaderDisclosurePanel} from './header-disclosure.jsx';
 import {SourceSettings,microsoftMonthLabel} from './source-settings.jsx';
 import {SmtpSettings} from './smtp-settings.jsx';
@@ -126,7 +126,7 @@ function markWorkspaceEntry(previousUrl){
   previous:previous&&isWorkspaceLocation(previous)?previous.hash||'#/':null,
  }},'');
 }
-function Page({title,returnLink,returnThroughHistory=false,actions,description,afterHeading,children,className,contentColumns={sm:4,md:8,lg:16}}){
+function Page({title,returnLink,returnThroughHistory=false,actions,description,beforeHeading,afterHeading,children,className,contentColumns={sm:4,md:8,lg:16}}){
  const previous=returnThroughHistory&&history.state?.[workspaceHistoryKey]?.previous;
  const handleBack=previous?event=>{
   if(event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -137,6 +137,7 @@ function Page({title,returnLink,returnThroughHistory=false,actions,description,a
   {returnLink&&<div className="crumb"><Link href={previous||returnLink[0]} onClick={handleBack}>
    <BackLabel>{previous?'Back':returnLink[2]??('Back to '+returnLink[1])}</BackLabel>
   </Link></div>}
+  {beforeHeading}
   {(title||description||actions)&&<PageHeading title={title} description={description} actions={actions}/>}
   {afterHeading}
   {children}
@@ -151,7 +152,7 @@ function SettingsPage(props){
  const securityOperator=React.useContext(SettingsSecurityOperator);
  const ssoOperator=React.useContext(SettingsSsoOperator);
  const auditAllowed=React.useContext(SettingsAudit);
- return <Page {...props} contentColumns={{sm:4,md:8,lg:16}} returnLink={props.returnLink??['#/settings','Settings']} afterHeading={<SettingsNavigation securityOperator={securityOperator} operator={operator} ssoOperator={ssoOperator} auditAllowed={auditAllowed} current={location.hash}/>}/>;
+ return <Page {...props} contentColumns={{sm:4,md:8,lg:16}} returnLink={props.returnLink??['#/settings','Settings']} beforeHeading={<SettingsNavigation securityOperator={securityOperator} operator={operator} ssoOperator={ssoOperator} auditAllowed={auditAllowed} current={location.hash}/>}/>;
 }
 const OverviewPage=Page;
 function Notice({message,kind='error'}){return message&&<InlineNotification lowContrast hideCloseButton kind={kind} title={message}/>;}
@@ -2743,7 +2744,7 @@ function App(){
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:
-   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={()=>requestAnimationFrame(()=>main.current?.focus())}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageModels&&readArea('settings')}/>}</Load>}</Load>:
+   <SettingsHub Page={Page} securityOperator={securityOperator} auditAllowed={auditAllowed} operator={session.value?.can_manage_accounts===true} ssoOperator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true} onNavigate={focusSettingsPage}/>):view==='system'?(id==='audit'?<AuditPage/>:id==='users'?<ManagedAccounts Page={SettingsPage}/>:<SystemPage/>):view==='customers'?<CustomerDirectory key={teamKey} customerId={id} siteId={severity} siteView={locationRoute[3]} deviceId={locationRoute[4]} refresh={refresh} onSiteCreated={reload} team={team} teams={teamCatalog.value?.items} workspaces={workspaces}/>:view==='assets'&&id==='import'?<ImportPage onImported={reload} fromCustomers={importFromCustomers}/>:view==='assets'&&id==='models'&&!canViewModels?<Page title="Model catalog"><Notice message="Only Operators can manage models."/></Page>:view==='assets'?<Load result={workspaceCatalog} pending={inventoryPending} onRetry={reload} standalone>{()=> <Load result={locations} pending={inventoryPending} onRetry={reload} standalone>{({items})=><Inventory key={teamKey} sites={items} refresh={refresh} subroute={id} siteId={id==='firmware'?undefined:severity} firmwarePath={id==='firmware'?locationRoute.slice(2,5):undefined} team={customerInventory?null:team} teams={teamCatalog.value?.items} workspaces={workspaces} canManageModels={canManageModels} canViewModels={canViewModels} canViewFirmware={canViewFirmware} canManageSources={canManageModels&&readArea('settings')}/>}</Load>}</Load>:
    <Load result={view==='advisories'&&!isAdvisoryDetails?{value:true}:workspaceCatalog} pending={workspacePending} onRetry={reload} standalone>{()=> <Load result={catalog} pending={workspacePending} onRetry={reload} standalone>{cases=>{
     if(isAdvisoryDetails){
      const item=cases.find(a=>a.id===id);

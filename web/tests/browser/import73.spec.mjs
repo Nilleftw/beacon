@@ -53,6 +53,15 @@ for(const width of [1512,1065,390,320])test('CMDB fields and partial import at '
  expect(await table.evaluate(t=>t.offsetWidth<=t.parentElement.clientWidth)).toBe(true);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await expect(table).toContainText(/Vendor.*Software family/s);
+ const expandAll=table.getByRole('button',{name:'Expand all',exact:true});
+ const collapseAll=table.getByRole('button',{name:'Collapse all',exact:true});
+ const visibleCount=await table.locator('tbody tr[data-parent-row=true]').count();
+ await expandAll.press('Enter');
+ await expect(table.locator('[id^="directory-csv-rows-row-"]')).toHaveCount(visibleCount);
+ await expect(collapseAll).toBeFocused();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await collapseAll.press('Space');
+ await expect(table.locator('[id^="directory-csv-rows-row-"]')).toHaveCount(0);
  const expand=page.getByRole('button',{name:'CSV fields for row 2',exact:true});
  await expand.press('Enter');
  await expect(table).toContainText('REF2');

@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Select,SelectItem,Stack,TextInput,Tile,Toggle} from '@carbon/react';
+import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Link,Select,SelectItem,Stack,TextInput,Tile,Toggle} from '@carbon/react';
 import {CveVendors} from './cvelist-vendors.jsx';
 import {SourceControlRow,SourceState,SourceRunTimes} from './source-control-row.jsx';
 import {api} from './live-api.mjs';
@@ -88,7 +88,7 @@ export function SourceSettings({Page,useLoad,vendorName}){
  const vendorDetails=useCallback(row=>row.vendor==='microsoft'?
   <ul className="settings-source-list"><MicrosoftSource key={String(row.enabled)}/></ul>:null,[]);
  const modules=context.value?.vendor_modules===true;
- return <Page className="settings-subpage" title="Sources" description="Manage vendor modules, advisory enrichment and firmware catalogs. Check vendor advisory sync in System status."
+ return <Page className="settings-subpage" title="Sources" description={<>Manage vendor modules, advisory enrichment and firmware catalogs. Check vendor advisory sync in <Link href="#/system">System status</Link>.</>}
   returnLink={['#/settings','Settings']}>
   <Stack gap={6}>
    {context.value?.vendor_modules&&<AdvisoryHistory onSaved={()=>setHistoryRevision(value=>value+1)}/>}

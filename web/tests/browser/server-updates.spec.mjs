@@ -94,6 +94,18 @@ for(const width of [1512,390,320])test('grouped Windows updates and exact Overvi
  }
 
  await page.screenshot({path:info.outputPath('server-update-groups.png'),animations:'disabled'});
+ const expandAll=table.getByRole('button',{name:'Expand all',exact:true});
+ const collapseAll=table.getByRole('button',{name:'Collapse all',exact:true});
+ await expandAll.press('Enter');
+ await expect(table.getByRole('region',{name:'CVE findings'})).toHaveCount(2);
+ await expect(table.getByRole('link',{name:'CVE-2025-91004',exact:true})).toBeVisible();
+ await expect(collapseAll).toBeFocused();
+ expect(memberReads).toBe(2);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await collapseAll.press('Space');
+ await expect(table.getByRole('region',{name:'CVE findings'})).toHaveCount(0);
+ await expect(expandAll).toBeFocused();
+ memberReads=0;
  const expand=table.getByRole('button',{name:'CVEs for '+host+', KB9999999',exact:true});
  if(width===1512){
   await expand.focus();

@@ -52,6 +52,20 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   await expect(table.getByText('Syncing',{exact:true})).toBeVisible();
   await expect(table.getByText('Waiting for first sync',{exact:true})).toBeVisible();
   await expect(page.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toHaveCount(0);
+  const expandAll=table.getByRole('button',{name:'Expand all',exact:true});
+  const collapseAll=table.getByRole('button',{name:'Collapse all',exact:true});
+  const expanded=table.locator('[id^="vendor-modules-row-"]');
+  await expect(expandAll).toHaveAttribute('aria-expanded','false');
+  await expandAll.press('Enter');
+  await expect(expanded).toHaveCount(6);
+  await expect(collapseAll).toBeFocused();
+  await expect(collapseAll).toHaveAttribute('aria-expanded','true');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await table.getByRole('button',{name:'Collapse all',exact:true}).scrollIntoViewIfNeeded();
+  await page.screenshot({path:testInfo.outputPath('vendor-expanded.png'),animations:'disabled'});
+  await collapseAll.press('Space');
+  await expect(expanded).toHaveCount(0);
+  await expect(expandAll).toBeFocused();
   const historyWindow=page.getByLabel('History window');
   if(operator)await expect(historyWindow).toHaveValue('3');
   else await expect(page.getByLabel('Advisory history settings').getByText('3 calendar years',{exact:true})).toBeVisible();
@@ -95,6 +109,10 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   await page.screenshot({path:testInfo.outputPath('six-vendors.png'),animations:'disabled'});
   await table.screenshot({path:testInfo.outputPath('module-table.png'),animations:'disabled'});
   await search.fill('Fortinet');
+  await expandAll.click();
+  await expect(expanded).toHaveCount(1);
+  await collapseAll.click();
+  await expect(expanded).toHaveCount(0);
   await expect(table.getByText(/600/)).toBeVisible();
   await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
   await expect(table.getByText(/Fortinet PSIRT current and historical advisories/)).toBeVisible();
@@ -106,7 +124,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await expect(table.getByText(/600/)).toBeVisible();
    await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toHaveCount(0);
    await expect(table.locator('tr[data-parent-row=true]').filter({hasText:'Fortinet'})).toContainText('Paused');
-   await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
+   await page.locator('.page-description').getByRole('link',{name:'System status',exact:true}).click();
    const sources=page.getByRole('table',{name:'Advisory sources'});
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('Paused');
    await expect(page.getByRole('table',{name:'Vendor modules'})).toHaveCount(0);
@@ -120,7 +138,7 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
    await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toHaveCount(0);
    await expect(table.locator('tr[data-parent-row=true]').filter({hasText:'Fortinet'})).toContainText('Synced');
-   await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
+   await page.locator('.page-description').getByRole('link',{name:'System status',exact:true}).click();
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');
    expect(calls).toEqual([['microsoft','disabled'],['microsoft','enabled'],['fortinet','disabled'],['fortinet','enabled']]);
 

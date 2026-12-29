@@ -12,13 +12,13 @@ const sections=[
  ['Region settings','These preferences apply to this browser'],
 ];
 
-async function settingsFixture(page,operator=true,authMode="local"){
+async function settingsFixture(page,operator=true,authMode="local",sessionFields={}){
  await page.route(/\/(?:api|auth)\//,route=>{
   const request=route.request(),{pathname}=new URL(request.url());
   if(request.method()!=='GET')return route.abort();
   const items=rows=>route.fulfill({json:{items:rows,has_more:false,total:rows.length}});
   switch(pathname){
-   case '/auth/session':return route.fulfill({json:{authenticated:true,auth_mode:authMode,can_manage_accounts:operator,can_manage_sso:operator}});
+   case '/auth/session':return route.fulfill({json:{authenticated:true,auth_mode:authMode,can_manage_accounts:operator,can_manage_sso:operator,...sessionFields}});
    case '/api/settings/teams':return route.fulfill({json:{items:['Synthetic network operations'],counts:{'Synthetic network operations':{customers:2,devices:3,retained_customers:1,retained_devices:0}}}});
    case '/api/system/accounts':return items([{id:'synthetic-viewer',username:'synthetic.viewer',roles:['viewer'],status:'Active',comment:'Synthetic account'}]);
    case '/api/system/team-memberships':return route.fulfill({json:{items:[{id:'synthetic-entra',provider:'entra',name:'Synthetic Microsoft user',handle:'synthetic@example.test',role:'Viewer',team:null}],teams:[]}});
@@ -105,6 +105,89 @@ test('read-only SMTP and denied audit do not imply access or delivery state',asy
  await expect(main.getByRole('button',{name:'Save SMTP settings',exact:true})).toHaveCount(0);
  await expect(main.getByRole('button',{name:'Send test email',exact:true})).toHaveCount(0);
  await expect(main).not.toContainText('SMTP delivery is off.');
- await main.getByRole('link',{name:'Audit log',exact:true}).click();
+ await main.getByRole('link',{name:'Back to Settings',exact:true}).click();
+ await main.locator('.settings-directory').getByRole('link',{name:'Audit log',exact:true}).click();
  await expect(main).toContainText('Your account cannot view the audit log.');
+});
+
+const categories={
+ Access:['Teams','Users & roles','Security','Single sign-on'],
+ Integrations:['Sources','SMTP','Notifications'],
+ Operations:['Maintenance','System status','Audit log','Region settings'],
+};
+for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1512,true]])test('Settings links stay above every heading and within categories at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ await settingsFixture(page);
+ await page.goto('/#/settings');
+ const main=page.getByRole('main');
+ const hub=main.locator('.settings-directory');
+ const back=main.getByRole('link',{name:'Back to Settings',exact:true});
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
+ let baselineY;
+ for(const [category,links] of Object.entries(categories)){
+  await hub.getByRole('link',{name:links[0],exact:true}).press('Enter');
+  const nav=main.getByRole('navigation',{name:'Settings navigation: '+category,exact:true});
+  let groupHeight;
+  for(const name of links){
+   const destination=nav.getByRole('link',{name,exact:true});
+   const heading=main.getByRole('heading',{name,level:1,exact:true});
+   if(name!==links[0]){
+    if(width>=1065)await destination.press('Enter');else await destination.click();
+   }
+   await expect(heading).toBeVisible();
+   await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+   await expect(main).toBeFocused();
+   await expect(nav.getByRole('link')).toHaveText(links);
+   await expect(nav.locator('[aria-current=page]')).toHaveText(name);
+   const [navBox,headingBox,backBox]=await Promise.all([nav.boundingBox(),heading.boundingBox(),back.boundingBox()]);
+   baselineY??=navBox.y;
+   groupHeight??=navBox.height;
+   expect(Math.abs(navBox.y-baselineY)).toBeLessThan(1);
+   expect(Math.abs(navBox.height-groupHeight)).toBeLessThan(1);
+   expect(navBox.y).toBeGreaterThan(backBox.y+backBox.height-1);
+   expect(headingBox.y).toBeGreaterThan(navBox.y+navBox.height);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+   await page.screenshot({path:info.outputPath(name.replaceAll(/[^a-zA-Z0-9]+/g,'-')+'.png'),animations:'disabled'});
+   if(name===links[0]&&width===1512){
+    await back.focus();
+    await page.keyboard.press('Tab');
+    await expect(nav.getByRole('link').first()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(nav.getByRole('link').nth(1)).toBeFocused();
+   }
+  }
+  await back.click();
+  await expect(hub).toBeVisible();
+ }
+ // Contextual links cross groups deliberately; the category navigation remains local.
+ await hub.getByRole('link',{name:'Sources',exact:true}).click();
+ await main.locator('.page-description').getByRole('link',{name:'System status',exact:true}).click();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Operations'}).locator('[aria-current=page]')).toHaveText('System status');
+ await main.getByRole('link',{name:'Settings → Sources',exact:true}).press('Enter');
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).locator('[aria-current=page]')).toHaveText('Sources');
+ // Same-document history restores the prior category and active destination.
+ await page.goBack();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Operations'}).locator('[aria-current=page]')).toHaveText('System status');
+ await page.goForward();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).locator('[aria-current=page]')).toHaveText('Sources');
+ await main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link',{name:'Notifications',exact:true}).click();
+ await main.getByRole('navigation',{name:'Notification settings',exact:true}).getByRole('link',{name:'Recipients',exact:true}).click();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).locator('[aria-current=page]')).toHaveText('Notifications');
+ await page.reload();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).locator('[aria-current=page]')).toHaveText('Notifications');
+ await expect(main.getByRole('navigation',{name:'Notification settings',exact:true}).locator('[aria-current=page]')).toHaveText('Recipients');
+});
+for(const role of ['viewer','technician','custom-without-audit'])test('Settings categories enforce '+role+' permission visibility',async({page})=>{
+ const custom=role==='custom-without-audit';
+ await settingsFixture(page,false,'local',{role,...(custom?{restricted_features:true,feature_permissions:['settings_read']}:{} )});
+ await page.goto('/#/settings');
+ const main=page.getByRole('main'),hub=main.locator('.settings-directory');
+ await expect(hub.getByRole('heading',{level:2})).toHaveText(['Integrations','Operations']);
+ const operations=['System status',...(!custom?['Audit log']:[]),'Region settings'];
+ await hub.getByRole('link',{name:'System status',exact:true}).click();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Operations'}).getByRole('link')).toHaveText(operations);
+ await main.getByRole('link',{name:'Settings → Sources',exact:true}).click();
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link')).toHaveText(categories.Integrations);
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Access'})).toHaveCount(0);
 });
