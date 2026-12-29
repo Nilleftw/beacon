@@ -727,7 +727,9 @@ def list_findings(
                               source_descriptions=[], matched_impacts=[], matched_cvss_scores=[])
                 if current:
                     rating = info["advisory_cvss_rating"]
-                    if rating:
+                    # A published scenario is useful for advisory triage but not
+                    # evidence of an installed device configuration or matched severity.
+                    if rating and rating.get("scope") != "scenario":
                         result["matched_cvss_scores"] = [{
                             "cve": record.cve, "severity": rating["severity"],
                             "cvss_version": rating["cvss_version"], "cvss_kind": rating["kind"],

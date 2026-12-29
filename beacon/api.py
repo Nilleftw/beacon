@@ -23,7 +23,12 @@ from starlette.middleware.base import RequestResponseEndpoint
 from beacon import cvelist
 from beacon.action_notices import action_notices
 from beacon.advisory_display import affected_ranges_by_vulnerability, catalog_kev_matches
-from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity, affected_product_names
+from beacon.advisory_metadata import (
+    advisory_cvss_base_score,
+    advisory_severity,
+    affected_product_names,
+    common_cvss_rating,
+)
 from beacon.advisory_revisions import advisory_revision_order
 from beacon.advisory_status import CatalogIndices, CveIndex, advisory_status, workspace_teams
 from beacon.audit import list_audit
@@ -1914,6 +1919,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         cves = sorted({cast(str, entry["cve"]) for entry in entries
                                        if isinstance(entry.get("cve"), str)})
                         severity = advisory_severity(entries)
+                        common = common_cvss_rating(entries, severity)
                         catalog_indices.put(key, CveIndex.csaf(entries))
                         summaries[key] = {
                             "title": parsed["title"], "cves": cves,
@@ -1924,6 +1930,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             "affected_products": affected_product_names(source["raw_evidence"], entries),
                             "advisory_severity": severity,
                             "advisory_cvss_base_score": advisory_cvss_base_score(entries, severity),
+                            "advisory_cvss_rating": common,
+                            "ambiguous_base_score": bool(len({entry.get("cve") for entry in entries}) > 1
+                                                         and not common),
                             "source_incomplete": not entries,
                         }
                     except (ValueError, TypeError, UnicodeError, RecursionError):
@@ -2105,6 +2114,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         parsed, categories=("workaround", "mitigation"),
                     )
                     result["advisory_facts"] = advisory_facts(entries)
+                    common = common_cvss_rating(entries, advisory_severity(entries))
+                    if common:
+                        result["advisory_cvss_rating"] = common
                     result["fortinet_affected_ranges"] = affected_ranges_by_vulnerability(entries)
                 except (ValueError, TypeError, UnicodeError, RecursionError):
                     result["current_parser"] = {

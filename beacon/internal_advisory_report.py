@@ -11,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy import Engine, func, literal, select
 
-from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity
+from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity, common_cvss_rating
 from beacon.advisory_revisions import advisory_revision_order
 from beacon.cisco_matching import cisco_catalog_ratings, cisco_finding_metadata
 from beacon.csaf import normalize_csaf
@@ -254,6 +254,8 @@ def internal_advisory_report(
                     cves = [cve for entry in entries if isinstance(cve := entry.get("cve"), str)]
                     severity = advisory_severity(entries)
                     score = advisory_cvss_base_score(entries, severity)
+                    ambiguous_score = (len({entry.get("cve") for entry in entries}) > 1
+                                       and common_cvss_rating(entries, severity) is None)
                 key = (vendor, advisory_id, source.content_sha256)
                 description = ratings_for_revisions(connection, {key}).get(key)
                 severity, score = complete_vendor_ratings(

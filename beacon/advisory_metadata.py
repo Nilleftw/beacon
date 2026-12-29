@@ -51,15 +51,49 @@ def advisory_severity(entries: list[dict[str, object]]) -> str | None:
     return max(severities, key=lambda value: SEVERITY_RANK[value]) if severities else None
 
 
+def common_cvss_rating(entries: list[dict[str, object]], severity: str | None) -> dict[str, object] | None:
+    """Common explicit CVSS 3.1 base score across every entry of a multi-CVE advisory."""
+    cve_values = [entry.get("cve") for entry in entries]
+    if severity not in SEVERITY_RANK or any(not isinstance(cve, str) or not cve for cve in cve_values):
+        return None
+    cves = set(cve_values)
+    if len(cves) < 2:
+        return None
+    values: set[float] = set()
+    for entry in entries:
+        scores = entry.get("scores")
+        if not isinstance(scores, list) or not scores:
+            return None
+        for score in scores:
+            metric = score.get("cvss_v3") if isinstance(score, dict) else None
+            if (not isinstance(metric, dict) or metric.get("version") != "3.1"
+                    or metric.get("baseSeverity") != severity):
+                return None
+            base = metric.get("baseScore")
+            if (isinstance(base, bool) or not isinstance(base, (int, float)) or not 0 <= base <= 10
+                    or round(base, 1) != base):
+                return None
+            grade = ("NONE" if base == 0 else "LOW" if base < 4 else "MEDIUM" if base < 7
+                     else "HIGH" if base < 9 else "CRITICAL")
+            if grade != severity:
+                return None
+            values.add(float(base))
+    if len(values) != 1:
+        return None
+    return {"scope": "common", "cvss_version": "3.1", "kind": "CVSS-B", "score": next(iter(values)),
+            "severity": severity, "cve_count": len(cves)}
+
+
 def advisory_cvss_base_score(
     entries: list[dict[str, object]], severity: str | None,
 ) -> float | None:
-    """Return a single vendor CVSS 3.1 base score for the listed severity and CVE."""
+    """Return a single-CVE score or an explicit common score for all represented CVEs."""
     if severity not in SEVERITY_RANK or not entries:
         return None
     cve = entries[0].get("cve")
     if not isinstance(cve, str) or not cve or any(entry.get("cve") != cve for entry in entries):
-        return None
+        common = common_cvss_rating(entries, severity)
+        return cast(float, common["score"]) if common else None
     values: set[float] = set()
     for entry in entries:
         scores = entry.get("scores")

@@ -49,7 +49,7 @@ import {isFortios,loadFortios,loadProductReleases,loadVendorCatalogs,installedFi
 import {asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {findingExplanation,verifiedFirmwareFix} from './finding-explanation.mjs';
 import {canWriteDevice,canRetireDevice,DeviceRecord,LiveDevices,NewLiveDevice} from './live-devices.jsx';
-import {AdvisorySeverity,AdvisorySeverityCell} from './advisory-severity.jsx';
+import {AdvisorySeverity,AdvisorySeverityCell,commonScoreLabel,scenarioScoreLabel} from './advisory-severity.jsx';
 import {AdvisoryKevStatus,KevTag} from './vulnerability-ui.jsx';
 import {SummaryMetric} from './summary-metric.jsx';
 import {advisoryRemediation} from './advisory-remediation.mjs';
@@ -490,6 +490,8 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
     </div>
     <div className="advisory-identities">
      <span className="advisory-severity-inline" aria-label="Severity"><AdvisorySeverity advisory={a}/></span>
+     {scenarioScoreLabel(a.cvssRating)&&<p>{scenarioScoreLabel(a.cvssRating)}</p>}
+     {commonScoreLabel(a.cvssRating)&&<p>{commonScoreLabel(a.cvssRating)}</p>}
      {a.cvssRating?.kind==='CVSS-BT'&&<p>CVSS 4.0 Base + Threat</p>}
      {listed&&<span className="advisory-kev-inline" aria-label="Known exploitation">
       <KevTag affected={affected}/></span>}
@@ -580,6 +582,27 @@ function AdvisoryOverview({advisory:a,counts,affected=false,canReport=false,repo
  </section>;
 }
 
+function VendorCvssRating({rating}){
+ const scenario=scenarioScoreLabel(rating);
+ const scenarios=Array.isArray(rating.scenarios)?rating.scenarios.filter(item=>typeof item?.value==='string'&&item.value.trim()):[];
+ const facts=<dl className="record-facts" aria-label={scenario?undefined:'Vendor CVSS rating'}>
+  <dt>Vendor CVSS {rating.cvss_version} {rating.kind}</dt>
+  <dd>{rating.score.toFixed(1)} ({label(rating.severity)})</dd>
+  {scenario&&<><dt>Score scope</dt><dd>{scenario}; not a general rating.</dd>
+   <dt>Published scenario scores</dt><dd>{rating.scenario_count}</dd>
+  </>}
+  {rating.vector&&<><dt>CVSS vector</dt><dd>{rating.vector}</dd></>}
+ </dl>;
+ if(!scenario)return facts;
+ return <Stack as="section" aria-label="Vendor CVSS rating" gap={3}>
+  {facts}
+  {scenarios.length>0&&<Stack gap={2}>
+   <h3>{scenarios.length===1?'Selected scenario':'Selected scenarios'}</h3>
+   {scenarios.map((item,index)=><p key={index} lang={typeof item.lang==='string'?item.lang:undefined}>{item.value}</p>)}
+  </Stack>}
+ </Stack>;
+}
+
 function AdvisoryGuidance({advisory,revision}){
  if(hasCveListEvidence(advisory)){
   if(revision.error)return <p role="status">CVE List evidence could not be loaded.</p>;
@@ -596,11 +619,7 @@ function AdvisoryGuidance({advisory,revision}){
      <ExternalLink href={safeHref(ref.url)}>{ref.label}</ExternalLink>
     </div>)}
    </Stack>}
-   {revision.value.advisory_cvss_rating&&<dl className="record-facts" aria-label="Vendor CVSS rating">
-    <dt>Vendor CVSS {revision.value.advisory_cvss_rating.cvss_version} {revision.value.advisory_cvss_rating.kind}</dt>
-    <dd>{revision.value.advisory_cvss_rating.score.toFixed(1)} ({label(revision.value.advisory_cvss_rating.severity)})</dd>
-    {revision.value.advisory_cvss_rating.vector&&<><dt>CVSS vector</dt><dd>{revision.value.advisory_cvss_rating.vector}</dd></>}
-   </dl>}
+   {revision.value.advisory_cvss_rating&&<VendorCvssRating rating={revision.value.advisory_cvss_rating}/>}
    <p>Source-declared versions only. Hardware compatibility and configuration exposure are not verified.</p>
    {groups.length?<dl className="record-facts">{groups.map((group,index)=><div key={index}><dt>{group.product}</dt><dd>{group.versions.join(', ')}{(group.conditions??[]).map((condition,i)=><div key={i}>{condition}</div>)}</dd></div>)}</dl>:<p>No affected version list is recorded.</p>}
    {revision.value.cvelist_evidence_truncated&&<p>Some entries are omitted here. See the original CVE record for the complete evidence.</p>}

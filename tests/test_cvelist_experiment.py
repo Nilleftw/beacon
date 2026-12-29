@@ -452,3 +452,94 @@ def test_vendor_bulletins_are_direct_cna_links_not_title_claims():
     assert metadata(record, "palo_alto")["cvelist_vendor_references"] == []
     record.cna["references"] = None
     assert metadata(record, "ubiquiti")["cvelist_vendor_references"] == []
+
+
+def _scenario_metric(score=8.6, *, value="Public management interface", threat="A", access="N"):
+    return {"cvssV4_0": {
+        "version": "4.0", "baseScore": score,
+        "baseSeverity": "HIGH" if score >= 7 else "MEDIUM",
+        "vectorString": f"CVSS:4.0/AV:{access}/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:{threat}",
+    }, "scenarios": [{"lang": "en", "value": value}]}
+
+
+@pytest.mark.parametrize("metrics", [
+    [_scenario_metric(4.5, threat="U")],
+    [_scenario_metric(8.5, value="Restricted jump box", access="A"), _scenario_metric()],
+    [_scenario_metric(5.7, value="Restricted jump box", access="A", threat="X"),
+     _scenario_metric(6.1, threat="X")],
+])
+def test_explicit_cna_scenarios_choose_highest_without_global_base(metrics):
+    record = parse(raw("PAN-OS", "Palo Alto Networks"))
+    record.cna["metrics"] = metrics
+    before = evaluate(record, "palo_alto", AssetSoftware("pan-os", "7.4.8"))
+    data = metadata(record, "palo_alto")
+    highest = max(metrics, key=lambda m: m["cvssV4_0"]["baseScore"])
+    rating = data["advisory_cvss_rating"]
+    assert rating["scope"] == "scenario"
+    assert rating["scenario_count"] == len(metrics)
+    assert rating["scenarios"] == highest["scenarios"]
+    assert rating["score"] == highest["cvssV4_0"]["baseScore"]
+    assert rating["kind"] == ("CVSS-B" if highest["cvssV4_0"]["vectorString"].endswith("E:X") else "CVSS-BT")
+    assert data["advisory_severity"] == highest["cvssV4_0"]["baseSeverity"]
+    assert data["advisory_cvss_base_score"] is None
+    assert len(data["cvelist_cvss_v4"]) == len(metrics)
+    assert evaluate(record, "palo_alto", AssetSoftware("pan-os", "7.4.8")) == before
+    assert rating["source_pointer"] == f"/containers/cna/metrics/{metrics.index(highest)}/cvssV4_0"
+    record.cna["metrics"] = list(reversed(metrics))
+    rerated = metadata(record, "palo_alto")["advisory_cvss_rating"]
+    assert {k: v for k, v in rerated.items() if k != "source_pointer"} == {
+        k: v for k, v in rating.items() if k != "source_pointer"
+    }
+
+
+@pytest.mark.parametrize("other", [
+    _scenario_metric(8.5, access="A"),  # Identical scenario text, conflicting rating.
+    _scenario_metric(8.5, value="Another scenario"),  # Identical scoring vector, conflicting score.
+    {**_scenario_metric(8.5, access="A"), "scenarios": [{"lang": "en", "value": "GENERAL"}]},
+    {**_scenario_metric(8.5, access="A"), "scenarios": [{"lang": "en", "value": "GENERAL"},
+                                                       {"lang": "en", "value": "Restricted"}]},
+    {**_scenario_metric(8.5, access="A"), "scenarios": None},
+    {**_scenario_metric(8.5, access="A"), "scenarios": [{"lang": "en", "value": "  "}]},
+    {"cvssV4_0": {"version": "4.0"}, "scenarios": [{"lang": "en", "value": "Another scenario"}]},
+    _scenario_metric(8.5, access="Q", value="Invalid vector"),
+])
+def test_scenario_conflicts_and_malformed_metrics_fail_closed(other):
+    record = parse(raw("PAN-OS", "Palo Alto Networks"))
+    # The explicit general case is malformed too, not a valid general score.
+    if other.get("scenarios") == [{"lang": "en", "value": "GENERAL"}]:
+        other["cvssV4_0"]["baseSeverity"] = None
+    record.cna["metrics"] = [_scenario_metric(), other]
+    assert metadata(record, "palo_alto")["advisory_cvss_rating"] is None
+
+
+def test_scenario_grade_mismatch_and_adp_are_not_promoted():
+    record = parse(raw("PAN-OS", "Palo Alto Networks"))
+    metric = _scenario_metric(4.5, threat="U")
+    metric["cvssV4_0"]["baseSeverity"] = "HIGH"
+    record.cna["metrics"] = [metric]
+    assert metadata(record, "palo_alto")["advisory_cvss_rating"] is None
+    doc = json.loads(raw("UniFi Network Application", "Ubiquiti"))
+    doc["containers"]["cna"]["metrics"] = []
+    # The metadata projection accepts only CNA metrics, not ADP evidence.
+    doc["containers"]["adp"] = [{"metrics": [_scenario_metric()]}]
+    assert metadata(parse(json.dumps(doc).encode()), "ubiquiti")["advisory_cvss_rating"] is None
+
+
+def test_display_affected_products_excludes_only_unequivocal_unaffected_rows():
+    record = parse(raw("PAN-OS", "Palo Alto Networks"))
+    for name in ("Prisma Access", "Cloud NGFW"):
+        record.cna["affected"].append({
+            "vendor": "Palo Alto Networks", "product": name, "defaultStatus": "unaffected",
+            "versions": [{"version": "All", "versionType": "custom", "status": "unaffected"}],
+        })
+    before_products = products(record)
+    before_evaluation = evaluate(record, "palo_alto", AssetSoftware("pan-os", "7.4.8"))
+    data = metadata(record, "palo_alto")
+    assert data["affected_products"] == ["PAN-OS"]
+    expected = {"PAN-OS", "Prisma Access", "Cloud NGFW"}
+    assert {g["product"] for g in data["affected_version_groups"]} == expected
+    assert products(record) == before_products
+    assert evaluate(record, "palo_alto", AssetSoftware("pan-os", "7.4.8")) == before_evaluation
+    record.cna["affected"][1]["defaultStatus"] = "unknown"
+    record.cna["affected"][2]["versions"][0]["changes"] = [{"at": "1.0", "status": "affected"}]
+    assert set(metadata(record, "palo_alto")["affected_products"]) == expected

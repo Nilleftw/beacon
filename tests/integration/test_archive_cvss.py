@@ -83,3 +83,50 @@ def test_catalog_and_revision_expose_general_cna_rating(tenant_context, monkeypa
             if vendor == "ubiquiti":
                 assert detail.json()["cvelist_vendor_references"] == [
                     {"label": "Security Advisory Bulletin 074", "url": bulletin}]
+
+
+def test_fortinet_common_multi_cve_rating_and_ambiguous_entries(tenant_context):  # noqa: F811
+    import copy
+
+    from test_tenant_isolation import CSAF_RAW, CSAF_URL
+
+    from beacon.importer import import_csaf
+
+    owner, _, tenant, _, principal, _ = tenant_context
+    expected = {"scope": "common", "cvss_version": "3.1", "kind": "CVSS-B", "score": 8.1,
+                "severity": "HIGH", "cve_count": 2}
+    cases = {}
+    for i, variant in enumerate(("common", "mixed", "missing", "conflict")):
+        doc = json.loads(CSAF_RAW)
+        advisory = f"FG-IR-26-9{i:02}"
+        doc["document"]["tracking"]["id"] = advisory
+        entry = doc["vulnerabilities"][0]
+        metric = {"version": "3.1", "baseScore": 8.1, "baseSeverity": "HIGH", "temporalScore": 7.7,
+                  "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"}
+        entry["scores"][0]["cvss_v3"] = metric
+        entries = [copy.deepcopy(entry) for _ in range(7)]
+        for idx, vuln in enumerate(entries):
+            vuln["cve"] = "CVE-2099-126176" if idx < 4 else "CVE-2099-126177"
+        if variant == "mixed":
+            entries[-1]["scores"][0]["cvss_v3"]["baseScore"] = 8.0
+        elif variant == "missing":
+            entries[-1]["scores"] = []
+        elif variant == "conflict":
+            entries[-1]["scores"].append({
+                "cvss_v3": {**metric, "baseScore": 9.1, "baseSeverity": "CRITICAL"},
+            })
+        doc["vulnerabilities"] = entries
+        raw = json.dumps(doc).encode()
+        result = import_csaf(owner, raw, CSAF_URL.replace("26-247", advisory.removeprefix("FG-IR-").lower()))
+        cases[advisory] = (variant, result["content_sha256"])
+    with TestClient(create_app(ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
+                                          tenant, principal.id))) as client:
+        response = client.get("/api/advisories")
+        assert response.status_code == 200
+        items = {item["advisory_id"]: item for item in response.json()["items"]}
+        for advisory, (variant, digest) in cases.items():
+            detail = client.get(f"/api/advisories/fortinet/{advisory}/revisions/{digest}")
+            assert detail.status_code == 200
+            assert items[advisory]["advisory_cvss_base_score"] == (8.1 if variant == "common" else None)
+            assert items[advisory].get("advisory_cvss_rating") == (expected if variant == "common" else None)
+            assert detail.json().get("advisory_cvss_rating") == (expected if variant == "common" else None)

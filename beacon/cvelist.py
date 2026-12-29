@@ -436,6 +436,70 @@ def _general_rating(cna: dict[str, Any], v4: list[dict[str, Any]]) -> dict[str, 
     return preferred[0] if len(keys) == 1 else None
 
 
+def _scenario_rating(cna: dict[str, Any], v4: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Highest explicit CNA scenario score, never a deployment or global rating.
+
+    Require every published v4 rating to be interpretable. A conflicting or
+    malformed general rating must not be hidden by choosing a scenario instead.
+    Keep the original metric pointer and scenario records; the raw revision and
+    full metric evidence remain unchanged.
+    """
+    originals = [m for m in cna.get("metrics", []) if isinstance(m, dict)]
+    if any(_general_scenario(m.get("scenarios", []))
+           and ("cvssV4_0" in m or "cvssV3_1" in m) for m in originals):
+        return None
+    if not v4 or len(v4) != sum("cvssV4_0" in m for m in originals):
+        return None
+    # FIRST v4 metric domains. Environmental scores are intentionally outside
+    # the supported display kinds; optional supplemental metrics do not score.
+    domains = {
+        "AV": "NALP", "AC": "LH", "AT": "NP", "PR": "NLH", "UI": "NPA",
+        "VC": "HLN", "VI": "HLN", "VA": "HLN", "SC": "HLN", "SI": "HLN", "SA": "HLN",
+        "E": "XAPU", "CR": "XHML", "IR": "XHML", "AR": "XHML",
+        "MAV": "XNALP", "MAC": "XLH", "MAT": "XNP", "MPR": "XNLH", "MUI": "XNPA",
+        "MVC": "XHLN", "MVI": "XHLN", "MVA": "XHLN", "MSC": "XHLN", "MSI": "XSHLN", "MSA": "XSHLN",
+        "S": "XNP", "AU": "XNY", "R": "XAUI", "V": "XDC", "RE": "XLMH",
+        "U": ("X", "Clear", "Green", "Amber", "Red"),
+    }
+    by_scenario: dict[tuple[str, str], tuple[Any, ...]] = {}
+    by_vector: dict[str, float] = {}
+    for metric in v4:
+        scenarios = metric["scenarios"]
+        score = metric["score"]
+        grade = ("NONE" if score == 0 else "LOW" if score < 4 else "MEDIUM" if score < 7
+                 else "HIGH" if score < 9 else "CRITICAL")
+        if (metric["kind"] not in {"CVSS-B", "CVSS-BT"} or metric["severity"] != grade
+                or round(score, 1) != score
+                or not isinstance(scenarios, list) or not scenarios):
+            return None
+        vector = dict(f.split(":") for f in metric["vector"].split("/")[1:])
+        if any(k not in domains or v not in domains[k]
+               or (isinstance(domains[k], str) and len(v) != 1) for k, v in vector.items()):
+            return None
+        # Identical scoring metrics cannot support conflicting numeric values.
+        scoring_vector = "/".join(f"{k}:{v}" for k, v in sorted(vector.items())
+                                  if k not in {"S", "AU", "R", "V", "RE", "U"} and v != "X")
+        if scoring_vector in by_vector and by_vector[scoring_vector] != score:
+            return None
+        by_vector[scoring_vector] = score
+        key = (metric["kind"], grade, score, scoring_vector)
+        for scenario in scenarios:
+            if (not isinstance(scenario, dict) or not isinstance(scenario.get("value"), str)
+                    or not scenario["value"].strip() or scenario["value"].strip().casefold() == "general"
+                    or not isinstance(scenario.get("lang"), str) or not scenario["lang"].strip()):
+                return None
+            name = (scenario["lang"].casefold(), " ".join(scenario["value"].split()).casefold())
+            if name in by_scenario and by_scenario[name] != key:
+                return None
+            by_scenario[name] = key
+    selected = min(v4, key=lambda m: (-m["score"], m["kind"], m["vector"], m["source"]))
+    return {
+        "cvss_version": "4.0", "kind": selected["kind"], "severity": selected["severity"],
+        "score": selected["score"], "vector": selected["vector"], "source_pointer": selected["source"],
+        "scope": "scenario", "scenario_count": len(v4), "scenarios": selected["scenarios"],
+    }
+
+
 # Common CWE names as documented by MITRE. Keep the CNA's original problem
 # description for other types, rather than trying to infer an attack or impact.
 CWE_SHORT_NAMES = {
@@ -535,6 +599,25 @@ def _vendor_references(cna: dict[str, Any], vendor: str) -> list[dict[str, str]]
     return result
 
 
+def _explicitly_unaffected(row: dict[str, Any]) -> bool:
+    """Presentation only: exclude solely unaffected products, not unknowns.
+
+    A CNA 'affected' array contains status declarations, including explicit
+    non-impact. Keep all rows for evaluation, import selection and details.
+    """
+    versions = row.get("versions")
+    if row.get("defaultStatus") != "unaffected" or not isinstance(versions, list) or not versions:
+        return False
+    return all(
+        isinstance(v, dict) and v.get("status") == "unaffected"
+        and isinstance(v.get("version"), str) and bool(v["version"].strip())
+        and isinstance(v.get("changes", []), list)
+        and all(isinstance(change, dict) and change.get("status") == "unaffected"
+                for change in v.get("changes", []))
+        for v in versions
+    )
+
+
 def metadata(record: Record, vendor: str) -> dict[str, Any]:
     rows = scoped_rows(record, vendor)
     summary = next(
@@ -560,7 +643,7 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
                 f"{metric['severity'] or 'severity unavailable'} ({metric['source']}) {scenarios}"
             )
         summary = "\n\n".join([summary or "", *lines]).strip()
-    labels = sorted({str(row["product"]) for _, row, _, _ in rows})
+    labels = sorted({str(row["product"]) for _, row, _, _ in rows if not _explicitly_unaffected(row)})
     title, title_source = _display_title(record, labels, description)
     groups = []
     omitted = False
@@ -600,9 +683,11 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
             groups.append({"product": row["product"], "versions": versions[:160], "conditions": conditions})
         omitted |= len(versions) > 160
     omitted |= len(groups) > 64
-    rating = _general_rating(record.cna, metrics) if record.state == "PUBLISHED" else None
+    rating = (_general_rating(record.cna, metrics) or _scenario_rating(record.cna, metrics)
+              if record.state == "PUBLISHED" else None)
     grade = rating["severity"] if rating else None
-    score = rating["score"] if rating and rating["kind"] == "CVSS-B" else None
+    score = (rating["score"] if rating and rating["kind"] == "CVSS-B"
+             and rating.get("scope") != "scenario" else None)
     return {
         "title": title,
         "advisory_title_source": title_source,

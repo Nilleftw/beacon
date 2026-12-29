@@ -85,6 +85,17 @@ def seed_archive_advisories(owner):
                           'containers': {'cna': {'title': 'Synthetic regression', 'affected': [
                               {'vendor': display, 'product': product,
                                'versions': [{'version': version, 'status': 'affected'}]}]}}}).encode()
+        if vendor == 'palo_alto':
+            data = json.loads(raw)
+            data['containers']['cna']['metrics'] = [
+                {'cvssV4_0': {'version': '4.0', 'baseScore': score, 'baseSeverity': 'HIGH',
+                   'vectorString': f'CVSS:4.0/AV:{access}/AC:L/AT:P/PR:N/UI:N/'
+                                   'VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A'},
+                 'scenarios': [{'lang': 'en', 'value': scenario}]}
+                for score, access, scenario in [
+                    (8.5, 'A', 'Restricted jump box'), (8.6, 'N', 'External access')]
+            ]
+            raw = json.dumps(data).encode()
         assert import_one(owner, parse(raw), raw, {vendor}, 2024) == 1
 
 
@@ -133,6 +144,27 @@ def test_ordinary_archive_csv_aliases_scope_and_queued_evaluation(tenant_context
         """), {'id': own}).all()
         assert {row.hostname for row in findings} == {
             'device-0.example.test', 'device-4.example.test', 'device-8.example.test'}
+    # Real catalogue and revision expose the conditional rating irrespective
+    # of matched and unknown devices. Customer-specific scores remain absent.
+    cve = 'CVE-2026-989991'
+    with client(own, operator) as api:
+        res = api.get('/api/advisories')
+        assert res.status_code == 200
+        item = next(i for i in res.json()['items'] if i['advisory_id'] == cve)
+        assert item['advisory_severity'] == 'HIGH' and item['advisory_cvss_base_score'] is None
+        rating = item['advisory_cvss_rating']
+        assert rating['score'] == 8.6 and rating['scope'] == 'scenario' and rating['scenario_count'] == 2
+        assert rating['scenarios'] == [{'lang': 'en', 'value': 'External access'}]
+        detail = api.get(f'/api/advisories/palo_alto/{cve}/revisions/{item["content_sha256"]}')
+        assert detail.status_code == 200
+        assert detail.json()['advisory_cvss_rating'] == rating
+        assert len(detail.json()['cvelist_cvss_v4']) == 2
+        results = api.get(f'/api/findings?vendor=palo_alto&advisory_id={cve}')
+        assert results.status_code == 200
+        results = results.json()['items']
+        assert {'AFFECTED', 'UNKNOWN'} <= {r['match_state'] for r in results}
+        assert all(not r['matched_cvss_scores'] for r in results)
+
 
 
 def test_archive_cmdb_reconcile_valid_versions_and_stale_preview(tenant_context):  # noqa: F811
