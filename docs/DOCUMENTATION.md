@@ -22,6 +22,7 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [README](../README.md) | Guide | Installing or evaluating the app. Update when the main entry points or supported scope change. |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Current rule | Preparing a change or review. Update the shared workflow, not individual task notes. |
 | [Release notes](releases/README.md) | Index | Find published notes and pending versions. Update for every release and patch. |
+| [Beacon v0.1.5](releases/v0.1.5.md) | Release notes | Microsoft source status clarification and synthetic demo updates. |
 | [Beacon v0.1.4](releases/v0.1.4.md) | Release notes | Six opt-in vendor modules, automatic CVE archive, migration and verification. |
 | [Beacon v0.1.3](releases/v0.1.3.md) | Release notes | Inventory CSV, local password confirmation, About and verification. |
 | [Beacon v0.1.2](releases/v0.1.2.md) | Release notes | Python package rename and compatibility. |

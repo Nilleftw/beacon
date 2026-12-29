@@ -15,13 +15,31 @@ The bundled license and notices remain readable without contacting another site.
 
 The build uses relative asset URLs so it works from a local server or any GitHub Pages project path. Preview it locally with `python3 -m http.server 4188 --bind 127.0.0.1 --directory pages-dist` and open `http://127.0.0.1:4188/`. Before publishing, verify that `.nojekyll` exists at the generated site root. Publish only that directory as the site artifact. The main Beacon image and deployment are unaffected. Review the intended released revision and all bundled notices before updating Pages.
 
-Verify the static build with `node pages-demo/review.mjs` from `web`. The review
-uses a temporary loopback HTTP server, checks desktop and mobile layouts,
-keyboard assignment, status changes, reload reset, models and lifecycle,
-read-only Maintenance (no Create backup action), workspace Help,
-notification preference previews, server inventory/builds/
-reports, disabled real integrations, and rejects
-any request outside the static Pages path. No production service is touched.
+### Required local prepublish check
+
+From `web`, after installing the locked dependencies and Chromium
+(`pnpm exec playwright install chromium`), run this **single command** on the
+exact clean release checkout before updating Pages:
+
+```sh
+node pages-demo/prepublish.mjs
+```
+
+This command rebuilds `pages-dist`, verifies the required artifact files, runs
+the synthetic fixture/API tests and all three existing browser reviews
+(`review.mjs`, `review-expanded.mjs`, and `review-counts.mjs`) on that same
+artifact. The reviews use temporary loopback HTTP servers with the actual
+`/beacon/` project entry path, cover desktop Dark Mode, keyboard and mouse,
+mobile layouts, all six vendors, synthetic workflow changes and reset,
+advisory/assessment/report count parity, source evidence, inventory, About
+revision, and disabled real integrations. They reject external requests or
+page errors. The prepublish command stops on any failed check, refuses an
+unrecorded source revision, and verifies that the artifact did not change.
+It prints the verified source revision, artifact digest and separate temporary
+screenshot directories. No production service, CI workflow or publication
+is triggered. Review the rendered screenshots and inspect the resulting
+artifact before publishing it; do not rebuild between verification and
+publication.
 
 ## Publish after public-release approval
 

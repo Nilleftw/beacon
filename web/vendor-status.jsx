@@ -10,9 +10,12 @@ const status={
  pending:{kind:'not-started',label:'Pending'},
  synced:{kind:'succeeded',label:'Synced'},
 };
-export function catalogOverview(row){
+export function catalogOverview(row,msrcStatus){
  const enabled=row.module_enabled??row.enabled;
- if(row.vendor==='microsoft'||row.id==='microsoft')return {status:null,label:'No firmware catalog'};
+ if(row.vendor==='microsoft'||row.id==='microsoft')return {
+  status:msrcStatus??null,label:'Windows build data (MSRC)',subtitle:msrcStatus?'Windows build data (MSRC)':null,
+  detail:'Same advisory sync',
+ };
  if(Array.isArray(row.catalogs)){
   const relevant=row.catalogs.filter(c=>c.selected);
   const releases=row.catalogs.reduce((sum,c)=>sum+c.release_count,0);
@@ -38,8 +41,9 @@ export function catalogOverview(row){
  return {status:null,label:'No catalog status recorded'};
 }
 
-export function CatalogOverview({row}){
- const summary=catalogOverview(row);
+export function CatalogOverview({row,msrcStatus}){
+ const summary=catalogOverview(row,msrcStatus);
  return <Stack gap={2}>{summary.status?<IconIndicator kind={summary.status.kind} label={summary.status.label}/>:<span>{summary.label}</span>}
+  {summary.subtitle&&<span>{summary.subtitle}</span>}
   {summary.counts&&<span>{summary.counts}</span>}{summary.detail&&<span>{summary.detail}</span>}</Stack>;
 }

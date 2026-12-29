@@ -48,9 +48,10 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
   const table=page.getByRole('table',{name:'Vendor modules'});
   await expect(table).toBeVisible();
   for(const name of ['Fortinet','Cisco','Microsoft','Palo Alto Networks','Ubiquiti','Juniper'])await expect(table.getByText(name,{exact:true})).toBeVisible();
-  await expect(table.getByText(/No firmware catalog/)).toBeVisible();
+  await expect(table.getByText('Windows build data (MSRC)',{exact:true})).toBeVisible();
+  await expect(table.getByText('Same advisory sync',{exact:true})).toBeVisible();
   await expect(table.getByText('Syncing',{exact:true})).toBeVisible();
-  await expect(table.getByText('Waiting for first sync',{exact:true})).toBeVisible();
+  await expect(table.getByText('Waiting for first sync',{exact:true})).toHaveCount(2);
   await expect(page.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toHaveCount(0);
   const expandAll=table.getByRole('button',{name:'Expand all',exact:true});
   const collapseAll=table.getByRole('button',{name:'Collapse all',exact:true});
@@ -199,4 +200,86 @@ test('module state changes have readable audit context',async({page},testInfo)=>
  await expect(page.getByText('Fortinet',{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(1512);
  await page.screenshot({path:testInfo.outputPath('module-audit.png'),animations:'disabled'});
+});
+
+for(const width of [1512,1065,390,320])test('Microsoft build data mirrors one MSRC advisory source at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ await page.clock.install({time:new Date('2026-12-28T15:10:00Z')});
+ let row={vendor:'microsoft',source_kind:'native',enabled:true,ready:true,retained:100,deployment_available:true,
+  selected_products:null,product_generation:0,products:[{id:'11923',name:'Windows Server 2022',catalog:false,catalog_kind:'none'}]};
+ let state={available:true,automatic_enabled:true,module_paused:false,can_manage:true};
+ let writes=[];
+ const complete={status:'COMPLETE',completed_at:timestamp,discovered:10,attempted:10,imported:10,pending_count:0};
+ const details=()=>({module_enabled:row.enabled,deployment_available:row.deployment_available,retained:row.retained,
+  latest_run:state.status?{...complete,status:state.status==='INCOMPLETE'?'PARTIAL':state.status}:null,last_complete_sync:state.success,
+  index_failed:state.index_status==='FAILED',history:{mode:'msrc',known_months:state.known_months??0,confirmed_months:state.confirmed_months??0}});
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const request=route.request(),url=new URL(request.url());
+  switch(url.pathname){
+   case '/auth/session':return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+   case '/api/context':return route.fulfill({json:{vendor_modules:true,archive_modules:true,source_details_by_vendor:{microsoft:details()}}});
+   case '/api/sources/history':return route.fulfill({json:{years:3,cutoff_year:2024,can_manage:true}});
+   case '/api/vendor-modules':return route.fulfill({json:{items:[row],can_manage:true}});
+   case '/api/sources/msrc':return route.fulfill({json:state});
+   case '/api/vendor-modules/microsoft/disabled':
+   case '/api/vendor-modules/microsoft/enabled':
+    expect(request.method()).toBe('PUT');row={...row,enabled:url.pathname.endsWith('/enabled')};
+    state={...state,module_paused:!row.enabled,automatic_enabled:row.enabled};
+    writes.push(row.enabled);return route.fulfill({json:{enabled:row.enabled}});
+   default:return route.fulfill({json:{items:[],total:0,has_more:false}});
+  }
+ });
+ async function assertState(table,label){
+  const microsoft=table.locator('tr[data-parent-row=true]').filter({hasText:'Microsoft'});
+  await expect(microsoft.getByText(label,{exact:true})).toHaveCount(2);
+  await expect(microsoft.getByText('Windows build data (MSRC)',{exact:true})).toBeVisible();
+  await expect(microsoft.getByText('Same advisory sync',{exact:true})).toBeVisible();
+  await expect(microsoft.getByText('No firmware catalog',{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ }
+ await page.goto('/#/settings/sources');
+ await expect(page.locator('html')).toHaveClass('cds--g100');
+ const table=page.getByRole('table',{name:'Vendor modules'});
+ await assertState(table,'Waiting for first sync');
+ state={...state,status:'COMPLETE',success:timestamp,known_months:36,confirmed_months:35};
+ await page.clock.fastForward(16000);
+ await assertState(table,'History pending');
+ state={...state,confirmed_months:36};
+ await page.clock.fastForward(16000);
+ await assertState(table,'Synced');
+ await table.scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('msrc-verified-dark.png'),animations:'disabled'});
+ state={...state,status:'FAILED'};
+ await page.clock.fastForward(16000);
+ await assertState(table,'Failed');
+ state={...state,status:'INCOMPLETE'};
+ await page.clock.fastForward(16000);
+ await assertState(table,'Partial');
+ state={...state,status:'COMPLETE',running:true};
+ await page.clock.fastForward(16000);
+ await assertState(table,'Syncing');
+ state={...state,running:false};
+ const pause=table.getByRole('button',{name:'Pause Microsoft',exact:true});
+ if(width===1512)await pause.press('Enter');else await pause.click();
+ await assertState(table,'Paused');
+ await table.getByRole('button',{name:'Enable Microsoft',exact:true}).click();
+ await assertState(table,'Synced');
+ expect(writes).toEqual([false,true]);
+ row={...row,deployment_available:false};state={...state,available:false};
+ await page.clock.fastForward(31000);
+ await assertState(table,'Unavailable');
+ // Shared Settings surface is identical from the Servers workspace.
+ row={...row,deployment_available:true};state={...state,available:true};
+ await page.getByRole('button',{name:'Workspace: Network & Security',exact:true}).click();
+ await page.getByRole('region',{name:'Workspace',exact:true}).getByRole('link',{name:'Servers',exact:true}).click();
+ await expect(page).toHaveURL(/\?area=servers#\/$/);
+ await page.goto('/?area=servers#/settings/sources');
+ await expect(page.getByRole('button',{name:'Workspace: Servers',exact:true})).toBeVisible();
+ await assertState(table,'Synced');
+ await page.screenshot({path:info.outputPath('msrc-servers-dark.png'),animations:'disabled'});
+ // System status repeats the same source state, not independent catalog health.
+ await page.locator('.page-description').getByRole('link',{name:'System status',exact:true}).click();
+ const status=page.getByRole('table',{name:'Advisory sources'});
+ await expect(status.getByText('Windows build data (MSRC)',{exact:true})).toBeVisible();
+ await expect(status.getByText('Same advisory sync',{exact:true})).toBeVisible();
 });

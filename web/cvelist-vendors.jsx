@@ -203,7 +203,7 @@ export function CveVendors({vendorName,onSelectionChange,onNativeCatalogChange,l
    {row.excluded_inventory>0&&<IconIndicator kind="caution-minor" label={row.excluded_inventory+(row.excluded_inventory===1?' device uses excluded product':' devices use excluded products')}/>}
    {row.unrecognized_inventory>0&&<IconIndicator kind="caution-minor" label={row.unrecognized_inventory+(row.unrecognized_inventory===1?' device unrecognized':' devices unrecognized')}/>}
   </Stack>;
-  const catalogCell=<CatalogOverview row={row}/>;
+  const catalogCell=<CatalogOverview row={row} msrcStatus={sync}/>;
   const button=data.can_manage&&<Button size="sm" kind="tertiary" disabled={busy} aria-label={action+' '+name} onClick={()=>toggle(row)}>{action}</Button>;
   return {id:row.vendor,entry:row,name:compact?<div className="system-record"><strong>{name}</strong>{selectedLabel&&<span>{selectedLabel}</span>}<div>{status}</div><span>{row.retained} {native?'advisories':'CVEs'} retained</span><div>{syncCell}</div><Stack gap={2}><span>Catalog:</span>{catalogCell}</Stack>{button&&<div>{button}</div>}</div>:<Stack gap={2}><span>{name}</span>{selectedLabel&&<span>{selectedLabel}</span>}</Stack>,status,available:syncCell,retained:row.retained,catalog:catalogCell,catalogLabel:catalog,action:button,
    searchValues:[name,row.vendor,coverage(row.vendor,native)],sortValues:{name,status:statusLabel,available:sync.label,catalog:catalog}};

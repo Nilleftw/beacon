@@ -232,9 +232,9 @@ export function SourceHealthTable({sources}){
   const history=sourceHistoryLabel(entry);
   return {...entry,id,entry,source:compact?<CompactRecord name={source} fields={[
    ['Status',status],['Latest attempt',latest],[detailed?'Last complete sync':'Last successful sync',success],['History',history],
-   ...(detailed?[['Retained records',entry.details?.retained?.toLocaleString('en')??'—'],['Catalog',entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}}/>]]:[]),
+   ...(detailed?[['Retained records',entry.details?.retained?.toLocaleString('en')??'—'],['Catalog',entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}} msrcStatus={health}/>]]:[]),
   ]}/>:source,status,latest,success,history,retained:entry.details?.retained?.toLocaleString('en')??'—',
-  catalog:entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}}/>};
+  catalog:entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}} msrcStatus={health}/>};
  });
  return <TableView id="sync-sources" title="Advisory sources" rows={rows}
   toolbarHeader={<p className="advisories-table-heading page-description">Advisory sync and history coverage for each vendor.</p>}
