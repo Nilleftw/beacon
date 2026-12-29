@@ -23,9 +23,10 @@ for(const width of [1512,390])test('role preview and Technician actions at '+wid
  await page.goto('/#/system/users');
  await page.getByRole('button',{name:/^Actions for /}).click();
  await page.getByRole('menuitem',{name:'Assign roles',exact:true}).click();
- const permissions=page.getByRole('region',{name:'Effective permissions'});
+ const assign=page.getByRole('dialog',{name:'Assign roles',exact:true});
+ const permissions=assign.getByRole('region',{name:'Effective permissions'});
  await expect(permissions.getByText('Create customers',{exact:true})).toHaveCount(0);
- await page.getByText('Technician',{exact:true}).click();
+ await assign.getByText('Technician',{exact:true}).click();
  await expect(permissions.getByText('Create customers',{exact:true})).toBeVisible();
  await expect(permissions.getByText('Import devices across customers',{exact:true})).toBeVisible();
  await expect(permissions.getByText('Manage accounts and roles',{exact:true})).toHaveCount(0);
