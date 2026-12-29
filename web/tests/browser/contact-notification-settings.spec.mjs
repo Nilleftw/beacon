@@ -35,7 +35,7 @@ async function menu(page,name) {
  await page.getByRole('button',{name:'Actions for Customer contact',exact:true}).click();
  await page.getByText(name,{exact:true}).click();
 }
-for(const width of [1440,390,320])test('external contact consent and separate subscription '+width,async({page},testInfo)=>{
+for(const width of [1512,1440,1065,390,320])test('external contact consent and separate subscription '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});
  const {writes,confirm}=await fixture(page);
  await page.goto('/#/settings/notifications/recipients');
@@ -44,6 +44,17 @@ for(const width of [1440,390,320])test('external contact consent and separate su
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  await expect(panel).toBeVisible();
  await expect(panel).toContainText('No external contacts for this customer.');
+ const controls=panel.getByRole('group',{name:'External customer contacts controls',exact:true});
+ const add=controls.getByRole('button',{name:'Add contact',exact:true});
+ await expect(add).toBeVisible();
+ if(width>=1065){
+  const search=controls.getByRole('searchbox',{name:'Search external customer contacts',exact:true});
+  await expect(search).toBeVisible();
+  const [a,b]=await Promise.all([search.boundingBox(),add.boundingBox()]);
+  expect(Math.abs(a.y-b.y)).toBeLessThan(1);
+  expect(Math.abs(a.height-b.height)).toBeLessThan(1);
+ }
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await panel.screenshot({path:testInfo.outputPath('contact-empty.png'),animations:'disabled'});
  await panel.getByRole('button',{name:'Add contact'}).press('Enter');
  let dialog=page.getByRole('dialog',{name:'Add contact'});

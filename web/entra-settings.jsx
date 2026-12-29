@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Column,Dropdown,Form,Grid,InlineLoading,InlineNotification,Modal,PasswordInput,Stack,Tag,TextInput,Tile} from '@carbon/react';
+import {Button,Column,Dropdown,Form,Grid,InlineLoading,InlineNotification,Modal,PasswordInput,Stack,Tag,TextInput,Tile,Toggle} from '@carbon/react';
 import {Copy,Launch} from '@carbon/react/icons';
 import {api} from './live-api.mjs';
 
@@ -134,7 +134,7 @@ function EntraConfiguration(){
    if(testRevision&&next.draft?.revision!==testRevision){
     clearTest();setMessage('info','The draft changed while you were testing.','Test the currently saved draft before enabling it.');
    }else if(testRevision&&next.draft?.tested){
-    clearTest();setMessage('success','Microsoft test sign-in passed.','You can now enable this draft.');
+    clearTest();setMessage('success','Microsoft test sign-in passed.',next.active?'Apply the tested draft to replace the active settings.':'Turn on Microsoft sign-in to activate the tested draft.');
    }else if(testRevision&&!quiet)setMessage('info','Test sign-in not confirmed.','Finish the sign-in in the other tab, then check again.');
   });
  }
@@ -178,6 +178,8 @@ function EntraConfiguration(){
  }
 
  async function promote(enable){
+  if(!state?.available||state.managed||pending.current||testRevision||
+   (enable?editing||!state.draft?.tested||state.draft.revision===state.active_config?.revision:!state.active))return;
   await run(enable?'enable':'disable',async()=>{
    await api(path+(enable?'/enable':'/disable'),{method:'POST',json:{revision:enable?state.draft.revision:state.active_config?.revision}});
    const next=await api(path);
@@ -194,13 +196,21 @@ function EntraConfiguration(){
 
  const draft=state?.draft;
  const pendingDraft=draft&&draft.revision!==state?.active_config?.revision;
+ const canEnable=Boolean(pendingDraft&&draft.tested&&!editing);
+ const switchDisabled=Boolean(state?.managed||!state?.available||busy||testRevision||(!state?.active&&!canEnable));
+ function toggleSignIn(checked){
+  if(switchDisabled||pending.current||confirm)return;
+  if(checked&&!state.active&&canEnable)void promote(true);
+  else if(!checked&&state.active){disableLauncher.current=document.getElementById('entra-sign-in-enabled');showConfirm(true);}
+ }
  const preserveSecret=[draft,state?.active_config].some(config=>config?.tenant_id===fields.tenant_id.trim()&&config?.client_id===fields.client_id.trim());
  return <Stack gap={5}><Tile role="region" aria-label="Microsoft Entra ID"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={5}>
   <h2 tabIndex={-1} ref={heading}>Microsoft Entra ID</h2>
   {!state&&!loadError?<InlineLoading description="Loading single sign-on settings…"/>:loadError?
    <InlineNotification kind="error" lowContrast title="Single sign-on settings are unavailable." hideCloseButton/>:<>
-   <div role="status"><Tag type={state.active?'green':'gray'}>{state.active?'On':'Off'}</Tag></div>
-   <p className="settings-section-description">Enable Microsoft sign-in without turning off local sign-in. Saving a draft does not change the active sign-in settings.</p>
+   <Toggle id="entra-sign-in-enabled" labelText="Microsoft sign-in" labelA="Off" labelB="On"
+    toggled={state.active===true} disabled={switchDisabled} aria-describedby="entra-sign-in-prerequisite" onToggle={toggleSignIn}/>
+   <p id="entra-sign-in-prerequisite" className="settings-section-description">{state.managed?'Managed by the server.':!state.available?'Single sign-on setup is unavailable.':state.active?'Microsoft sign-in is active.':canEnable?'The saved draft passed the test. Turn on Microsoft sign-in to activate it.':'Save and test a configuration draft before turning on Microsoft sign-in.'} Local sign-in remains available. Saving a draft does not change the active sign-in settings.</p>
    {!state.managed&&<p className="settings-section-description">Assign a Microsoft Entra application role to each user before testing: Beacon.Viewer, Beacon.Technician or Beacon.Operator.</p>}
 
 
@@ -237,19 +247,18 @@ function EntraConfiguration(){
      <TextInput id="entra-draft-tenant" labelText="Draft directory (tenant) ID" readOnly value={draft.tenant_id}/>
      <TextInput id="entra-draft-client" labelText="Draft application (client) ID" readOnly value={draft.client_id}/>
      <p>{draft.tested?'Test sign-in passed.':'Test sign-in required.'} The client secret is stored and cannot be viewed.</p>
-     <div>{draft.tested?<Button size="md" disabled={Boolean(busy)} onClick={()=>promote(true)}>{state.active?'Apply tested draft':'Enable Microsoft sign-in'}</Button>:
+     <div>{draft.tested?(state.active&&<Button size="md" disabled={Boolean(busy||testRevision)} onClick={()=>promote(true)}>Apply tested draft</Button>):
       <Button size="md" renderIcon={Launch} disabled={Boolean(busy)} onClick={test}>Test Microsoft sign-in</Button>}
       <Button size="md" kind="ghost" disabled={Boolean(busy)} onClick={startEditing}>Edit draft</Button></div>
      {testLink&&<div><Button size="md" kind="tertiary" renderIcon={Launch} href={testLink} target="_blank" rel="noopener noreferrer">Open test sign-in</Button></div>}
      {(testRevision||notice?.title==='The saved configuration changed.')&&<div><Button size="md" kind="tertiary"
       disabled={Boolean(busy)} onClick={()=>refresh()}>{testRevision?'Check test result':'Refresh status'}</Button></div>}
     </Stack>:<div><Button size="md" onClick={startEditing} disabled={Boolean(busy)}>{state.active?'Edit configuration':'Create new draft'}</Button></div>}
-    {state.active&&<div><Button size="md" kind="ghost" ref={disableLauncher} disabled={Boolean(busy)} onClick={()=>showConfirm(true)}>Disable Microsoft sign-in</Button></div>}
    </>}
   </>}
  </Stack></Column></Grid>
- {confirm&&<Modal open modalHeading="Disable Microsoft sign-in?" primaryButtonText="Disable Microsoft sign-in"
-  secondaryButtonText="Cancel" primaryButtonDisabled={Boolean(busy)} onRequestClose={()=>{if(!busy){showConfirm(false);focus(disableLauncher);}}}
+ {confirm&&<Modal open modalHeading="Disable Microsoft sign-in?" primaryButtonText="Disable"
+  secondaryButtonText="Cancel" launcherButtonRef={disableLauncher} primaryButtonDisabled={Boolean(busy)} onRequestClose={()=>{if(!busy){showConfirm(false);focus(disableLauncher);}}}
   onRequestSubmit={()=>promote(false)}>
   <p>Existing Microsoft sessions will end. Users can still sign in locally.</p>
   {notice?.kind==='error'&&<InlineNotification lowContrast hideCloseButton {...notice}/>}

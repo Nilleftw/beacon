@@ -585,6 +585,11 @@ for(const width of [1512,390,320]){
   if(width===1512){
    await expect(sites.getByRole('columnheader').last()).toHaveText('Actions');
    await expect(column.locator('.cds--table-header-label')).toHaveCSS('text-align','end');
+   expect(await column.evaluate(th=>{
+    const label=th.querySelector('.cds--table-header-label'),range=document.createRange();range.selectNodeContents(label);
+    const right=th.getBoundingClientRect().right,expected=Number.parseFloat(getComputedStyle(th).paddingInlineEnd);
+    return Math.abs(right-range.getBoundingClientRect().right-expected)<1;
+   })).toBe(true);
    const [actionBounds,filterBounds]=await Promise.all([action.boundingBox(),button(page,'Filter Status').boundingBox()]);
    expect(Math.abs((actionBounds.x+actionBounds.width/2)-(filterBounds.x+filterBounds.width/2))).toBeLessThanOrEqual(24);
   }else{

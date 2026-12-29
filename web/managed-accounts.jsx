@@ -151,7 +151,7 @@ export function ManagedAccounts({Page}){
   Promise.all([readPages('/api/system/accounts',50,controller.signal),
    api('/api/system/roles',{signal:controller.signal})]).then(([result,roleCatalog])=>{
    if(!controller.signal.aborted){setRows(result);setCustom(roleCatalog.items);setLoadError('');}
-  },error=>{if(!controller.signal.aborted){setRows(null);setLoadError(messages[error.code]||'Accounts could not be loaded.');}});
+  },error=>{if(!controller.signal.aborted){setRows(null);setLoadError(messages[error.code]||'Accounts and roles could not be loaded.');}});
   return()=>controller.abort();
  },[version]);
  useEffect(()=>{
@@ -247,11 +247,16 @@ export function ManagedAccounts({Page}){
    name:compact?<div className="managed-account-compact"><Stack gap={2}><strong>{displayName??row.handle??row.id}</strong>{displayName&&<span>{row.handle??'—'}</span>}<span>{role}</span><span>{row.team??'Unassigned'}</span>{row.comment&&<span className="account-comment">{row.comment}</span>}</Stack>{action}</div>:displayName??'—'};
  });
 
+ // The existing role catalog is the same evidence used by Assign roles.
+ // Built-in summaries use the existing effective-permissions presentation.
+ const roleRows=[
+  ...presets.map(([id,name])=>({id,name,kind:'Built-in',access:effective([id],custom).join('; ')})),
+  ...custom.map(role=>({id:role.id,name:role.name,kind:'Custom',access:role.permissions.map(id=>permissionLabels[id]||id).join('; ')})),
+ ].map(role=>({...role,sortValues:{name:role.name},searchValues:[role.name,role.kind,role.access],
+  name:compact?<div className="system-record"><strong>{role.name}</strong><span>{role.kind}</span><span>{role.access}</span></div>:role.name}));
+
  return <Page className="settings-subpage" title="Users & roles" returnLink={['#/settings','Settings']} description="Manage accounts, local roles and team membership."
-  actions={rows&&<Stack gap={3} className="settings-page-actions">
-   <Button ref={create} renderIcon={Add} onClick={event=>open('create',null,event.currentTarget)}>Create account</Button>
-   <Button kind="secondary" renderIcon={Add} onClick={event=>open('custom',null,event.currentTarget)}>Create role</Button>
-  </Stack>}>
+  actions={rows&&<Button ref={create} renderIcon={Add} onClick={event=>open('create',null,event.currentTarget)}>Create account</Button>}>
   <Stack gap={4}>
    <Feedback message={loadError}/><Feedback message={membershipError}/>
    {rows?<section aria-labelledby="local-accounts-heading"><Stack gap={3}>
@@ -259,12 +264,20 @@ export function ManagedAccounts({Page}){
     <TableView id="managed-accounts" title="Local accounts" rows={tableRows}
      headers={[[ 'username','Username'],['status','Status'],['roles','Roles'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
      rowHeader="username" compactColumns={['username']}/>
-    </Stack></section>:!loadError&&<InlineLoading description="Loading accounts…"/>}
+    </Stack></section>:!loadError&&<InlineLoading description="Loading accounts and roles…"/>}
    {membership&&<section aria-label="Microsoft accounts"><Stack gap={3}><h2>Microsoft accounts</h2>
     <p className="settings-section-description">Roles reflect the last verified sign-in. Manage roles and sign-in access in Entra ID.</p>
     <p className="settings-section-description">Personal advisory email for Microsoft accounts requires automatic directory authorization. Users opt in from Account; manage sign-in permissions in Microsoft Entra ID.</p>
     <TableView id="microsoft-accounts" title="Microsoft accounts" searchLabel="Search Microsoft accounts" rows={microsoftRows} headers={[[ 'name','Name'],['handle','Account'],['role','Role'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
      rowHeader="name" compactColumns={['name']} emptyMessage="No Microsoft users have signed in yet."/>
+   </Stack></section>}
+   {rows&&<section aria-labelledby="managed-roles-heading"><Stack gap={3}>
+    <h2 id="managed-roles-heading">Roles</h2>
+    <p className="settings-section-description">Built-in roles are fixed. Custom roles grant selected permissions.{!custom.length&&' No custom roles created yet.'}</p>
+    <TableView id="managed-roles" title="Roles" rows={roleRows}
+     headers={[[ 'name','Role'],['kind','Type'],['access','Access summary',false]]}
+     rowHeader="name" compactSearch={compact} compactColumns={['name']} compactControls={false} countLabels={['role','roles']}
+     tools={<Button renderIcon={Add} onClick={event=>open('custom',null,event.currentTarget)}>Create role</Button>}/>
    </Stack></section>}
   </Stack>
   {dialog&&(credential?<Modal open passiveModal size="sm" modalHeading="One-time password" onRequestClose={close}>

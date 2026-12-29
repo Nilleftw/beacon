@@ -68,10 +68,11 @@ for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('settings
    const account=main.getByRole('button',{name:'Create account',exact:true});
    const roleButton=main.getByRole('button',{name:'Create role',exact:true});
    await expect(account).toHaveClass(/cds--btn--primary/);
-   await expect(roleButton).toHaveClass(/cds--btn--secondary/);
-   const [accountBox,roleBox]=await Promise.all([account.boundingBox(),roleButton.boundingBox()]);
-   expect(roleBox.y).toBeGreaterThanOrEqual(accountBox.y+accountBox.height);
-   expect(roleBox.x).toBe(accountBox.x);expect(roleBox.width).toBe(accountBox.width);
+   await expect(roleButton).toHaveClass(/cds--btn--primary/);
+   await expect(main.locator('.page-head').getByRole('button',{name:'Create account',exact:true})).toBeVisible();
+   await expect(main.locator('.page-head').getByRole('button',{name:'Create role',exact:true})).toHaveCount(0);
+   await expect(main.getByRole('region',{name:'Roles',exact:true}).getByRole('button',{name:'Create role',exact:true})).toBeVisible();
+   await expect(main.getByRole('table',{name:'Roles',exact:true}).locator('tbody tr')).toHaveCount(3);
    await expect(main.getByRole('heading',{name:'Local accounts',level:2})).toBeVisible();
    await expect(main.getByRole('heading',{name:'Microsoft accounts',level:2})).toBeVisible();
    expect(await main.locator('.settings-section-description').first().evaluate(el=>{

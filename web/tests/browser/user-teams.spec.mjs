@@ -36,6 +36,15 @@ for(const width of [1512,390,320])test('assign users to teams and list members a
   const [a,b]=await Promise.all([positions(localTable),positions(microsoftTable)]);
   expect(a).toHaveLength(6);expect(b).toHaveLength(6);
   a.forEach((x,i)=>expect(Math.abs(x-b[i])).toBeLessThan(1));
+  for(const table of [localTable,microsoftTable]){
+   expect(await table.evaluate(el=>{
+    const th=el.querySelector('thead th.beacon-column-action'),td=[...el.querySelectorAll('tbody td[data-table-column=action]')].find(cell=>cell.querySelector('button'));
+    const label=th.querySelector('.cds--table-header-label'),range=document.createRange();range.selectNodeContents(label);
+    const right=th.getBoundingClientRect().right,expected=Number.parseFloat(getComputedStyle(th).paddingInlineEnd);
+    return Math.abs(right-range.getBoundingClientRect().right-expected)<1&&
+     Math.abs(right-td.querySelector('button').getBoundingClientRect().right-expected)<1;
+   })).toBe(true);
+  }
  }
 
  await expect(microsoftTable.getByText(/Technician/)).toBeVisible();

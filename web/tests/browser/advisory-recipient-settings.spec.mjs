@@ -29,14 +29,27 @@ async function fixture(page){
  });
  return {writes,confirm:()=>{items=items.map(row=>({...row,verification_status:'VERIFIED',enabled:true}));}};
 }
-for(const width of [1440,390,320])test('external recipient exact selected scope persists across searches '+width,async({page},testInfo)=>{
+for(const width of [1512,1440,1065,390,320])test('external recipient exact selected scope persists across searches '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:950});
  const {writes,confirm}=await fixture(page);
  await page.goto('/#/settings/notifications/recipients');
  const table=page.getByRole('table',{name:'Advisory recipients',exact:true});
  await expect(table).toBeVisible();
  await expect(page.getByText('No advisory recipients configured.')).toBeVisible();
- await page.getByRole('button',{name:'Add recipient',exact:true}).press('Enter');
+ const toolbar=page.getByRole('group',{name:'Advisory recipients controls',exact:true});
+ const add=toolbar.getByRole('button',{name:'Add recipient',exact:true});
+ const searchInput=toolbar.getByRole('searchbox',{name:'Search advisory recipients',exact:true});
+ await expect(add).toBeVisible();
+ await expect(searchInput).toBeVisible();
+ if(width>=1065){
+  const [searchBox,buttonBox]=await Promise.all([searchInput.boundingBox(),add.boundingBox()]);
+  expect(Math.abs(searchBox.y-buttonBox.y)).toBeLessThan(1);
+  expect(Math.abs(searchBox.height-buttonBox.height)).toBeLessThan(1);
+ }
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await toolbar.scrollIntoViewIfNeeded();
+ await page.screenshot({path:testInfo.outputPath('recipient-toolbar.png'),animations:'disabled'});
+ await add.press('Enter');
  const dialog=page.getByRole('dialog',{name:'Add recipient',exact:true});
  await expect(dialog.getByRole('radio',{name:'External email address',exact:true})).toHaveCount(0);
  await dialog.getByLabel('Email address',{exact:true}).fill('external@example.test');

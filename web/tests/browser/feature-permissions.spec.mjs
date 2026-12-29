@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`custom role matrix ${width} ${light?'light':'dark'}`,async({page},info)=>{
+for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[320,false]])test(`custom role matrix ${width} ${light?'light':'dark'}`,async({page},info)=>{
  await page.setViewportSize({width,height:960});
  let role=null,apiAccess=false;
  await page.route(/\/(?:auth|api)\//,route=>{
@@ -20,7 +20,11 @@ for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`custom r
  });
  await page.goto('/#/system/users');
  if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
- await page.getByRole('button',{name:'Create role'}).click();
+ const rolesSection=page.getByRole('region',{name:'Roles',exact:true});
+ const rolesTable=rolesSection.getByRole('table',{name:'Roles',exact:true});
+ await expect(rolesTable.locator('tbody tr')).toHaveCount(3);
+ await expect(rolesSection).toContainText('No custom roles created yet.');
+ await rolesSection.getByRole('button',{name:'Create role',exact:true}).press('Enter');
  const dialog=page.getByRole('dialog',{name:'Create role'});
  await dialog.getByRole('textbox',{name:'Role name'}).fill('Network device editor');
  await dialog.getByRole('checkbox',{name:'Devices write'}).press('Space');
@@ -32,7 +36,20 @@ for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`custom r
  await dialog.getByRole('button',{name:'Create role',exact:true}).press('Enter');
  await expect(dialog).toHaveCount(0);
  // Wait for Carbon and the shared account modal to restore focus before opening another control.
- await expect(page.getByRole('button',{name:'Create role',exact:true})).toBeFocused();
+ await expect(rolesSection.getByRole('button',{name:'Create role',exact:true})).toBeFocused();
+ const created=rolesTable.getByRole('row').filter({hasText:'Network device editor'});
+ await expect(created).toContainText('Custom');
+ await expect(created).toContainText('Devices: Read');
+ await expect(created).toContainText('Devices: Write');
+ await expect(created).toContainText('Firmware catalog: Read');
+ await expect(rolesSection).not.toContainText('No custom roles created yet.');
+ await page.screenshot({path:info.outputPath('created-role.png'),animations:'disabled'});
+ await page.getByRole('button',{name:'Actions for lab-user'}).press('Enter');
+ await page.getByRole('menuitem',{name:'Assign roles',exact:true}).press('Enter');
+ const assign=page.getByRole('dialog',{name:'Assign roles',exact:true});
+ await expect(assign.getByRole('checkbox',{name:'Network device editor',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(assign).toHaveCount(0);
  const action=page.getByRole('button',{name:'Actions for lab-user'});
  if(width<600)await action.click();else await action.press('Enter');
  const menuItem=page.getByRole('menuitem',{name:'API access'});
@@ -63,4 +80,45 @@ test('restricted advisory role gets only Advisories navigation and direct Settin
  await expect(nav.getByRole('link',{name:'Customers'})).toHaveCount(0);
  await nav.getByRole('link',{name:'Advisories'}).click();
  await expect(page.getByRole('heading',{name:'Advisories',exact:true})).toBeVisible();
+});
+
+test('failed role catalog does not expose a false role list or creation action',async({page})=>{
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+  if(path==='/api/system/roles')return route.fulfill({status:403,json:{}});
+  return route.fulfill({json:{items:[],has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ await expect(page.getByText('Accounts and roles could not be loaded.',{exact:false})).toBeVisible();
+ await expect(page.getByRole('table',{name:'Roles',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Create role',exact:true})).toHaveCount(0);
+});
+
+for(const width of [1512,320])test('long and dense custom roles stay searchable and fit at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ const name='Synthetic'+('LongRoleName'.repeat(6));
+ const custom=Array.from({length:35},(_,i)=>({id:'role-'+i,name:i===0?name:'Synthetic role '+i,
+  permissions:['overview_read','advisories_read','advisories_write','customers_read','customers_write','devices_read','devices_write','firmware_read','models_read','models_write','settings_read','audit_read','reports_export','decommission_devices']}));
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+  if(path==='/api/system/roles')return route.fulfill({json:{items:custom}});
+  return route.fulfill({json:{items:[],has_more:false}});
+ });
+ await page.goto('/#/system/users');
+ const section=page.getByRole('region',{name:'Roles',exact:true}),table=section.getByRole('table',{name:'Roles',exact:true});
+ await expect(table.locator('tbody tr')).toHaveCount(25);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ const region=section.getByRole('region',{name:'Roles table',exact:true});
+ expect(await region.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+ const search=section.getByRole('searchbox',{name:'Search roles',exact:true});
+ await search.focus();
+ await search.fill(name);
+ await expect(table.locator('tbody tr')).toHaveCount(1);
+ await expect(table).toContainText(name);
+ await expect(table).toContainText('Reports and export');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await section.scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('dense-role-search.png'),animations:'disabled'});
 });

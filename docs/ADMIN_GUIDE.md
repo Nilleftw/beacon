@@ -28,6 +28,7 @@ interface are not proof that the corresponding service is installed.
    [catalog coverage](fortios-release-catalog.md).
 4. Create teams under **Settings → Teams**. In **Settings → Users & roles**, open a user's row menu and choose **Assign team**. Microsoft identities appear after their first verified sign-in; their application roles remain managed in Entra ID. Choose **Unassigned** to remove membership. In **Teams**, select the user count to see members.
    To create a local account, use **Create account** and choose the existing one-time password or [Invite by email](account-invitations.md) when SMTP is configured.
+   The **Roles** table lists built-in role summaries and the custom roles already available for local-account assignment. Use **Create role** in its toolbar to add a custom role, then **Assign roles** from a local account's row menu. Role editing and deletion are not part of this interface.
    Assign customer responsibility as needed. Devices inherit customer responsibility unless manually overridden. Team membership is responsibility metadata; teams are work filters, not permissions.
 
 ## 2. Add customers and devices
@@ -104,7 +105,7 @@ for deployment requirements, identity grants and setup details.
 5. Enter the IDs and secret in Beacon and select **Save draft**. Select
    **Test Microsoft sign-in**, complete the sign-in in the new tab, then
    return and choose **Check test result**. Enable only when the draft passes,
-   using **Enable Microsoft sign-in** (or **Apply tested draft**).
+   by turning on **Microsoft sign-in** (or selecting **Apply tested draft** if it is already active).
 6. Confirm authorized and unauthorized users have the intended access, then
    verify local sign-in still works. Do not disable your emergency local
    Operator account.

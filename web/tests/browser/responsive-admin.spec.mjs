@@ -28,7 +28,7 @@ for(const width of [1512,1065,390,320])test('CSV preview and local accounts fit 
   await page.evaluate(()=>document.fonts.ready);
   await page.screenshot({path:info.outputPath(name+'.png'),animations:'disabled',fullPage:true});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-  if(width<672)expect(await page.locator('table').evaluate(t=>t.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+  if(width<672)expect(await page.locator('table').evaluateAll(tables=>tables.every(t=>t.getBoundingClientRect().right<=innerWidth))).toBe(true);
  }
  await page.goto('/#/assets/import');
  await page.locator('input[type=file]').setInputFiles({name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('customer_code,hostname\nLAB,lab\nLAB,lab')});
@@ -47,12 +47,30 @@ for(const width of [1512,1065,390,320])test('CSV preview and local accounts fit 
  await expect(button('Actions for synthetic.operator.0')).toHaveCount(0);
  const createAccount=button('Create account'),createRole=button('Create role');
  await expect(createAccount).toHaveClass(/cds--btn--primary/);
- await expect(createRole).toHaveClass(/cds--btn--secondary/);
+ await expect(createRole).toHaveClass(/cds--btn--primary/);
+ await expect(page.locator('.page-head').getByRole('button',{name:'Create role',exact:true})).toHaveCount(0);
+ const roles=page.getByRole('region',{name:'Roles',exact:true});
+ await expect(roles.getByRole('button',{name:'Create role',exact:true})).toBeVisible();
+ await expect(roles).toContainText('No custom roles created yet.');
+ await expect(roles.getByRole('table',{name:'Roles',exact:true}).locator('tbody tr')).toHaveCount(3);
+ if(width>=1065)for(const title of ['Local accounts']){
+  const table=page.getByRole('table',{name:title,exact:true});
+  await expect(table.getByRole('columnheader',{name:'Actions',exact:true})).toBeVisible();
+  expect(await table.evaluate(el=>{
+   const th=el.querySelector('thead th.beacon-column-action'),td=[...el.querySelectorAll('tbody td[data-table-column=action]')].find(cell=>cell.querySelector('button'));
+   const label=th.querySelector('.cds--table-header-label'),range=document.createRange();range.selectNodeContents(label);
+   const right=th.getBoundingClientRect().right,expected=Number.parseFloat(getComputedStyle(th).paddingInlineEnd);
+   return Math.abs(right-range.getBoundingClientRect().right-expected)<1&&
+    Math.abs(right-td.querySelector('button').getBoundingClientRect().right-expected)<1;
+  })).toBe(true);
+ }
  await expect(createAccount.locator('svg')).toHaveCount(1);
  await expect(createRole.locator('svg')).toHaveCount(1);
  expect(await createAccount.locator('svg').innerHTML()).toBe(await createRole.locator('svg').innerHTML());
  await expect(page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'Users & roles',exact:true})).toHaveAttribute('aria-current','page');
  await check('accounts');
+ await roles.scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('roles.png'),animations:'disabled'});
  await createAccount.press('Enter');
  await expect(page.getByRole('dialog',{name:'Create account',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
