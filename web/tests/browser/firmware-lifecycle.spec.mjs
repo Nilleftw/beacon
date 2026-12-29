@@ -169,3 +169,56 @@ for(const width of [1512,320])test('archive vendor source links name their actua
  await search.fill('no matching release');
  await expect(page.getByText('No firmware releases match this view.')).toBeVisible();
 });
+
+
+for(const width of [1512,1065,390,320]) for(const light of [false,true])test('FortiAnalyzer lifecycle link hit area follows content at '+width+' '+(light?'light':'dark'),async({page},info)=>{
+ await page.setViewportSize({width,height:900});
+ const source='https://support.fortinet.com/rss/Software.xml';
+ const compatibility='https://example.test/compatibility';
+ const date='2033-02-01';
+ await page.context().route('https://support.fortinet.com/rss/Software.xml',route=>route.fulfill({body:'Synthetic support notice'}));
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const u=new URL(route.request().url());
+  if(route.request().method()!=='GET')return route.abort();
+  if(u.pathname==='/api/product-releases')return route.fulfill({json:{items:[{vendor:'Fortinet',product:'FortiAnalyzer',version:'7.4.11',kind:'standard',models:['FAZ-200F'],source:'https://example.test/release',compatibility_source:compatibility}]}});
+  if(u.pathname==='/api/fortinet-lifecycle')return route.fulfill({json:{FortiAnalyzer:{'7.4':date}}});
+  if(u.pathname==='/auth/session')return route.fulfill({json:{authenticated:true}});
+  return route.fulfill({json:{items:[],has_more:false,total:0}});
+ });
+ await page.goto('/#/assets/firmware/Fortinet/FortiAnalyzer/7.4');
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
+ const lifecycle=page.getByRole('region',{name:'Branch lifecycle'});
+ const link=lifecycle.getByRole('link',{name:'Fortinet support notice: '+date});
+ await expect(link).toHaveAttribute('href',source);
+ await link.scrollIntoViewIfNeeded();
+ const hit=await link.evaluate(a=>{
+  const box=a.getBoundingClientRect(),parent=a.parentElement.getBoundingClientRect();
+  const farX=Math.min(parent.right,document.documentElement.clientWidth)-4,y=box.top+box.height/2;
+  return {width:box.width,parentWidth:parent.width,farX,y,farIsLink:a.contains(document.elementFromPoint(farX,y))};
+ });
+ expect(hit.width).toBeLessThan(hit.parentWidth);
+ expect(hit.farIsLink).toBe(false);
+ const before=page.context().pages().length;
+ await page.mouse.click(hit.farX,hit.y);
+ expect(page.context().pages()).toHaveLength(before);
+ await page.screenshot({path:info.outputPath('lifecycle.png'),animations:'disabled'});
+ await link.focus();
+ await expect(link).toBeFocused();
+ const popupPromise=page.waitForEvent('popup');
+ if(width===1512)await link.press('Enter');else await link.click();
+ const popup=await popupPromise;
+ await popup.waitForURL(source);
+ await popup.close();
+ await page.getByRole('button',{name:'Supported models for FortiAnalyzer 7.4'}).click();
+ const dialog=page.getByRole('dialog');
+ const evidence=dialog.getByRole('link',{name:'Vendor compatibility data'});
+ await expect(evidence).toHaveAttribute('href',compatibility);
+ expect(await evidence.evaluate(a=>a.getBoundingClientRect().width<a.parentElement.getBoundingClientRect().width)).toBe(true);
+ await evidence.focus();
+ await expect(evidence).toBeFocused();
+ await page.screenshot({path:info.outputPath('compatibility.png'),animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+});

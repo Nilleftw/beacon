@@ -12,11 +12,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, insert, select, tuple_
 
+from beacon import junos_version, panos, ubiquiti
 from beacon.cisco_aireos import aireos_release
 from beacon.cisco_firewall import FIREWALL_PRODUCTS, firewall_hardware, firewall_release
 from beacon.cisco_ios import ios_release
 from beacon.cisco_ise import ise_release
 from beacon.cisco_matching import ios_xe_release
+from beacon.cvelist import numeric
 from beacon.db import Asset, Site
 from beacon.fortinet import PRODUCTS
 from beacon.fortios_releases import OBSERVED
@@ -25,12 +27,25 @@ from beacon.jobs import INITIAL_CSV_JOBS, enqueue_asset_evaluations
 from beacon.matching import parse_installed_version
 from beacon.meraki_matching import MERAKI_PRODUCTS, meraki_model_supported, meraki_version_supported
 from beacon.software_identity import inventory_product, inventory_vendor
+from beacon.vendor_modules import ARCHIVE
+from beacon.vendor_products import PRODUCTS as VENDOR_PRODUCTS
 
 MAX_CSV_BYTES = 1_000_000
 MAX_CSV_ROWS = 500
 HEADER = ("site_id", "hostname", "vendor", "product", "version", "platform", "edition", "model")
 NAME_HEADER = ("site_name", *HEADER[1:])
 EXTERNAL_ID_COLUMN = "external_id"
+
+# Exact vendor display names only; inventory and evaluation use the canonical
+# IDs. Never infer a vendor from a model or unrecognized software string.
+_CSV_VENDOR_ALIASES = {
+    "palo alto networks": "palo_alto", "juniper networks": "juniper",
+    "juniper networks, inc.": "juniper", "ubiquiti inc": "ubiquiti",
+}
+
+
+def csv_vendor(value: str) -> str:
+    return _CSV_VENDOR_ALIASES.get(inventory_vendor(value), value)
 
 
 @dataclass(frozen=True)
@@ -56,10 +71,11 @@ def assessment_warnings(
     families = {
         "cisco": {"ios", "ios_xe", "ise", "aireos", *FIREWALL_PRODUCTS, *MERAKI_PRODUCTS},
         "fortinet": {product for product, _ in PRODUCTS.values()},
+        **{vendor: set(VENDOR_PRODUCTS[vendor]) for vendor in ARCHIVE},
     }
     warnings = []
     for row_number, asset in rows:
-        vendor = inventory_vendor(asset.vendor)
+        vendor = inventory_vendor(csv_vendor(asset.vendor))
         product = inventory_product(vendor, asset.product)
         supported = families.get(vendor, set())
         unknown = allow_unknown_version and asset.version == "UNKNOWN"
@@ -70,6 +86,29 @@ def assessment_warnings(
             code = "UNSUPPORTED_SOFTWARE_FAMILY"
         elif asset.platform is not None or asset.edition is not None:
             code = "UNSUPPORTED_SOFTWARE_QUALIFIERS"
+        elif vendor in ARCHIVE:
+            # Exact supported inventory families, not a proof of applicability.
+            # These are the same bounded version dialects used by the CNA
+            # matchers. Unknown or absent hardware remains inventory evidence.
+            own = ubiquiti.OS_SCOPES.get(asset.product.casefold()) if vendor == "ubiquiti" else None
+            if (own and asset.model
+                    and asset.model.strip().casefold() not in {model.casefold() for model in own}):
+                code = "UNSUPPORTED_SOFTWARE_QUALIFIERS"
+            elif unknown:
+                continue
+            elif vendor == "juniper":
+                if (junos_version.key(asset.version) is not None
+                        and not (product == "junos os" and asset.version.endswith("-EVO"))):
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
+            elif vendor == "palo_alto":
+                if panos.version(asset.version) is not None:
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
+            else:
+                if numeric(asset.version) is not None:
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
         elif vendor == "cisco" and product in FIREWALL_PRODUCTS:
             if require_supported_model and firewall_hardware(product, asset.model) is None:
                 code = "UNSUPPORTED_CISCO_FIREWALL_MODEL"
@@ -186,7 +225,7 @@ def _parse_rows(
             continue
         site_id = site_ids[site_ref] if by_name else UUID(site_ref)
         data = AssetInput(
-            site_id=site_id, hostname=cells[1].lower(), vendor=cells[2], product=cells[3],
+            site_id=site_id, hostname=cells[1].lower(), vendor=csv_vendor(cells[2]), product=cells[3],
             version=cells[4], platform=cells[5] or None,
             edition=cells[6] or None, model=cells[7] or None,
             external_id=(cells[8] or None) if has_external_id else None,

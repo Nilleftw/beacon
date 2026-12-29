@@ -536,6 +536,14 @@ html.cds--white {color-scheme:light;}
 }
 // Preserve Carbon's 16px chevron when the expand cell is narrower than the button padding plus the icon.
 .cds--data-table[data-beacon-table] .cds--table-expand__svg {flex:none;}
+// The Carbon small IconButton occupies the 32px expander column itself.
+// Keep both header and row controls centered inside their own column.
+.cds--data-table[data-beacon-table] :is(thead th,tbody td).cds--table-expand {
+ padding-inline:0;
+ min-inline-size:s.$spacing-07;
+ text-align:center;
+ justify-content:center;
+}
 // Carbon Data Table specification: 48px start, 16px top/end, 24px bottom.
 .cds--data-table[data-beacon-table] tbody tr.cds--expandable-row:not(.cds--parent-row) > td {
  padding-block: 0;
@@ -1298,6 +1306,8 @@ html.cds--white {color-scheme:light;}
 
 .import-review {grid-template-columns:minmax(0,1fr);}
 .import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
+/* A vertical Carbon Stack is a grid. Text links should not stretch across its row. */
+.cds--stack-vertical > .beacon-external-link {justify-self:start;max-inline-size:100%;}
 .import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
 .account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
 .cds--data-table:is([data-beacon-table="directory-csv-rows"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="managed-roles"],[data-beacon-table="notification-contacts"],[data-beacon-table="advisory-recipients"]):not(.cds--data-table--xl) {

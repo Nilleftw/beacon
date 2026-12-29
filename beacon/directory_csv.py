@@ -8,7 +8,7 @@ import io
 import json
 import re
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
@@ -17,7 +17,7 @@ from sqlalchemy import ColumnElement, Connection, Engine, insert, or_, select, t
 
 from beacon.audit import record_audit
 from beacon.cisco_firewall import firewall_release
-from beacon.csv_import import MAX_CSV_BYTES, MAX_CSV_ROWS, assessment_warnings
+from beacon.csv_import import MAX_CSV_BYTES, MAX_CSV_ROWS, assessment_warnings, csv_vendor
 from beacon.db import Asset, PrincipalGrant, Site, Tenant
 from beacon.directory_admin import (
     DirectoryConflict,
@@ -40,6 +40,7 @@ from beacon.inventory import (
 )
 from beacon.jobs import INITIAL_CSV_JOBS, enqueue_asset_evaluations
 from beacon.software_identity import inventory_product, inventory_vendor
+from beacon.vendor_modules import ARCHIVE
 
 FIELDS = (
     "customer_code", "customer_cmdb_id", "customer_name", "site_name", "hostname",
@@ -427,8 +428,8 @@ def _resolve(
             except ValueError as exc:
                 issue = "INVALID_SITE_NAME" if str(exc) == "INVALID_NAME" else str(exc)
         asset = AssetInput(
-            NIL, raw_asset["hostname"].lower(), inventory_vendor(raw_asset["vendor"]),
-            inventory_product(raw_asset["vendor"], raw_asset["product"]), raw_asset["version"],
+            NIL, raw_asset["hostname"].lower(), inventory_vendor(csv_vendor(raw_asset["vendor"])),
+            inventory_product(csv_vendor(raw_asset["vendor"]), raw_asset["product"]), raw_asset["version"],
             raw_asset["platform"] or None, raw_asset["edition"] or None, raw_asset["model"] or None,
             external_id=raw_asset["external_id"] or None,
         )
@@ -451,7 +452,8 @@ def _resolve(
                             or not build_number(asset.version, asset.product)):
                         issue = "INVALID_ASSET_FIELD"
                 elif warnings := assessment_warnings(
-                    [(number, asset)], allow_unknown_version=True, require_supported_model=False,
+                    [(number, replace(asset, product=raw_asset["product"]))],
+                    allow_unknown_version=True, require_supported_model=False,
                 ):
                     issue = warnings[0].code
                 elif SOURCE_CUSTOMER_FIELD in row and raw_asset["observed_at"]:
@@ -630,8 +632,8 @@ def _resolve(
             if number in rejected_fields:
                 item["issue_field"] = rejected_fields[number]
             elif item["issue"] == "UNSUPPORTED_SOFTWARE_FAMILY":
-                vendor = inventory_vendor(source.get("vendor", ""))
-                item["issue_field"] = "product" if vendor in {"cisco", "fortinet"} else "vendor"
+                vendor = inventory_vendor(csv_vendor(source.get("vendor", "")))
+                item["issue_field"] = "product" if vendor in {"cisco", "fortinet", *ARCHIVE} else "vendor"
         overview["template_fields"] = [field for field in FIELDS if field != "customer_cmdb_id"]
     return Plan(
         {**overview, "sha256": checksum}, ready, customer_proposals, site_proposals, full_directory,

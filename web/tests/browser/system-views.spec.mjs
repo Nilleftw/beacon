@@ -594,3 +594,40 @@ test('long version wraps without obscuring build details or status',async({page,
  await fit(page,320);
  await capture(page,info,'long-version');
 });
+
+for(const width of [1920,1512,1065,390,320])test('audit bulk disclosure and first header have distinct targets at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
+ await fixture(page,baseURL);
+ await page.goto('/#/system/audit');
+ const audit=table(page,'Audit events');
+ const bulk=audit.getByRole('button',{name:'Expand all',exact:true});
+ await expect(bulk).toBeVisible();
+ const firstRow=audit.getByRole('button',{name:/Details for /}).first();
+ const time=audit.locator('th.beacon-column-time .cds--table-sort');
+ const metrics=()=>bulk.evaluate(btn=>{
+  const head=btn.closest('th'),next=head.nextElementSibling,row=head.closest('table').querySelector('tbody td.cds--table-expand'),rowSvg=row.querySelector('svg');
+  const box=el=>{const b=el.getBoundingClientRect();return {left:b.left,right:b.right,center:b.left+b.width/2,width:b.width};};
+  return {button:box(btn),head:box(head),next:box(next),row:box(row),rowIcon:box(rowSvg),headerIcon:box(btn.querySelector('svg'))};
+ });
+ const m=await metrics();
+ expect(m.button.right).toBeLessThanOrEqual(m.head.right+0.5);
+ expect(m.button.left).toBeGreaterThanOrEqual(m.head.left-0.5);
+ expect(m.button.right).toBeLessThanOrEqual(m.next.left+0.5);
+ expect(Math.abs(m.rowIcon.center-m.headerIcon.center)).toBeLessThan(1);
+ if(width>=1065){
+  await expect(time).toBeVisible();
+  await time.press('Enter');
+  await expect(time).toBeFocused();
+ }
+ await bulk.press('Enter');
+ const collapse=audit.getByRole('button',{name:'Collapse all',exact:true});
+ await expect(collapse).toBeFocused();
+ await collapse.press('Space');
+ await expect(bulk).toBeFocused();
+ await firstRow.press('Enter');
+ await expect(firstRow).toBeFocused();
+ await firstRow.press('Enter');
+ await expect(bulk).toBeVisible();
+ await page.screenshot({path:info.outputPath('audit-header.png'),animations:'disabled'});
+ await fit(page,width);
+});
