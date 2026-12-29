@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {installDemoApi} from './mock-api.mjs';
+import {installDemoApi,outcome} from './mock-api.mjs';
 import {firstFixed} from '../first-fixed.mjs';
 import {loadVendorCatalogs,catalogRelease} from '../firmware-releases.mjs';
 
@@ -88,8 +88,94 @@ test('expanded archive fixture has coherent synthetic inventory, catalog, rating
  const impact=(await get('/api/msp/advisory-status')).items.filter(row=>vendors.includes(row.vendor));
  assert.equal(impact.reduce((sum,row)=>sum+row.open_decisions,0),6);
  assert.equal(impact.reduce((sum,row)=>sum+row.unresolved_assets,0),1);
- assert.equal(impact.reduce((sum,row)=>sum+row.verified_fixed_assets,0),5);
+ assert.equal(impact.reduce((sum,row)=>sum+row.verified_fixed_assets,0),0);
+ assert.equal(impact.reduce((sum,row)=>sum+row.not_affected_assets,0),5);
  const models=(await get('/api/model-catalogue')).items.filter(m=>vendors.includes(m.vendor));
  assert.equal(models.length,7);assert.equal(models.reduce((sum,m)=>sum+m.devices,0),12);
  assert.ok(models.every(m=>m.lifecycle.state==='unverified'));
+});
+
+
+// Exact seeded expectations are independent of mock implementation. Covers every
+// published demo advisory, both work areas, all vendor/product families, all
+// workflow-visible buckets, and separate verified-fix and unaffected evidence.
+const cases=[
+ ['fortinet','FG-IR-99-001',2,1,0,0],['fortinet','FG-IR-99-002',2,1,0,0],
+ ['fortinet','FG-IR-99-003',0,3,0,0],['fortinet','FG-IR-99-004',0,0,0,0],
+ ['cisco','cisco-sa-demo-asa-01',2,1,0,0],['cisco','cisco-sa-demo-iosxe-02',2,1,0,0],
+ ['juniper','CVE-2099-91010',2,0,0,1],['palo_alto','CVE-2099-91011',1,0,1,1],
+ ['ubiquiti','CVE-2099-91012',1,0,0,1],['ubiquiti','CVE-2099-91013',1,0,0,1],['ubiquiti','CVE-2099-91014',1,0,0,1],
+ ['microsoft','CVE-2099-91007',2,1,0,0],['microsoft','CVE-2099-91008',2,1,0,0],
+ ['microsoft','CVE-2099-91009',0,1,2,0],
+];
+const area=v=>v==='microsoft'?'area=servers&':'';
+async function checkOutcome(vendor,key,unresolved,fixed,review,unaffected,decisions=0){
+ const q=area(vendor)+'vendor='+vendor+'&advisory_id='+key;
+ const findings=(await get('/api/findings?'+q)).items;
+ const impact=(await get('/api/msp/advisory-status?'+area(vendor))).items.find(x=>x.vendor===vendor&&x.advisory_id===key);
+ const report=await get('/api/internal-advisory-report?'+q);
+ assert.equal(findings.length,unresolved+fixed+review+unaffected+decisions,key);
+ if(!findings.length)assert.equal(impact,undefined,key);
+ else{
+  assert.equal(impact.open_decisions-impact.workflow_review_assets,unresolved,key);
+  assert.equal(impact.unresolved_assets+impact.workflow_review_assets+impact.pending_recheck,review,key);
+  assert.equal(impact.verified_fixed_assets,fixed,key);
+  assert.equal(impact.completed_decisions,decisions,key);
+  assert.equal(impact.not_affected_assets,fixed+unaffected,key);
+  assert.equal(impact.affected_assets,findings.filter(f=>f.match_state==='AFFECTED').length,key);
+ }
+ assert.deepEqual(report.counts,{affected_firmware:findings.filter(f=>f.match_state==='AFFECTED').length,
+  unresolved,needs_review:review,completed:fixed+decisions,fixed,risk_accepted:0,unassessed:0,not_affected:unaffected},key);
+ assert.equal(report.rows.filter(r=>r.status==='Fixed').length,fixed,key);
+ for(const [label,count] of [['Work remaining',unresolved],['Needs review',review],['Completed',fixed+decisions],['Verified fixes',fixed],['Not affected',unaffected]])assert.ok(report.summary.split('\n').includes(label+': '+count),key+label);
+ for(const [bucket,count] of [['Unresolved',unresolved],['Needs review',review],['Completed',fixed+decisions],['Not affected',unaffected]])
+  assert.equal(report.rows.filter(r=>r.bucket===bucket).length,count,key+bucket);
+ for(const f of findings.filter(f=>f.match_state==='NOT_AFFECTED')){
+  const row=report.rows.find(r=>r.device===f.hostname);
+  assert.equal(row.bucket,f.vendor==='microsoft'||f.fixed_firmware_from?'Completed':'Not affected');
+ }
+}
+test('all demo advisory-status and report buckets agree with independent assessment and workflow expectations',async()=>{
+ for(const item of cases)await checkOutcome(...item);
+ for(const vendor of ['juniper','palo_alto','ubiquiti']){
+  const items=(await get('/api/findings?vendor='+vendor)).items;
+  for(const f of items.filter(x=>x.match_state==='NOT_AFFECTED')){
+   assert.equal(f.fixed_firmware_from,null);assert.equal(f.workflow_state,'NEW');
+  }
+ }
+});
+async function setWorkflow(f,state){
+ const path='/api/findings/'+f.asset_id+'/'+f.vendor+'/'+f.vendor_advisory_id+'/workflow?workspace_id='+f.tenant_id;
+ const response=await window.fetch(path,{method:'POST',body:JSON.stringify({state,reason:'Synthetic QA transition',expected_event_id:f.history[0]?.id??null,
+  expected_revision_sha256:f.latest_revision_sha256,expected_asset_fingerprint:f.latest_asset_fingerprint})});
+ return response;
+}
+test('workflow changes update completion without changing match evidence across all six vendors; unaffected and unknown cannot become completed',async()=>{
+ for(const [vendor,key,unresolved,fixed,review,unaffected] of cases.filter(([v,k])=>['FG-IR-99-001','cisco-sa-demo-asa-01','CVE-2099-91010','CVE-2099-91011','CVE-2099-91012','CVE-2099-91007'].includes(k))){
+  const path='/api/findings?'+area(vendor)+'vendor='+vendor+'&advisory_id='+key;
+  const items=(await get(path)).items;
+  const f=items.find(f=>f.match_state==='AFFECTED');
+  for(const state of ['RESOLVED','PLANNED','NOT_APPLICABLE','INVESTIGATING']){
+   const current=(await get(path)).items.find(x=>x.asset_id===f.asset_id);
+   const response=await setWorkflow(current,state);assert.equal(response.status,200);
+   const closed=['RESOLVED','NOT_APPLICABLE'].includes(state);
+   await checkOutcome(vendor,key,unresolved-Number(closed),fixed,review,unaffected,Number(closed));
+   const updated=(await get(path)).items.find(x=>x.asset_id===f.asset_id);
+   assert.equal(updated.match_state,'AFFECTED');
+   assert.equal(updated.latest_revision_sha256,f.latest_revision_sha256);
+   assert.equal(updated.latest_asset_fingerprint,f.latest_asset_fingerprint);
+  }
+  for(const other of items.filter(f=>f.match_state!=='AFFECTED'))assert.equal((await setWorkflow(other,'RESOLVED')).status,422);
+ }
+});
+
+test('historical closure, stale evidence and risk acceptance remain distinct from verified repair',()=>{
+ const base={vendor:'fortinet',match_state:'AFFECTED',workflow_state:'NEW',evaluation_stale:false};
+ assert.deepEqual(outcome({...base,workflow_state:'ACCEPTED_RISK'}),{bucket:'Completed',status:'Risk accepted',assessment:'Affected firmware; exposure unverified'});
+ assert.equal(outcome({...base,workflow_state:'NEEDS_REVIEW'}).bucket,'Needs review');
+ assert.equal(outcome({...base,workflow_state:'AWAITING_VERIFICATION'}).bucket,'Needs review');
+ assert.equal(outcome({...base,match_state:'UNKNOWN',workflow_state:'RESOLVED'}).bucket,'Needs review');
+ assert.equal(outcome({...base,match_state:'NOT_AFFECTED',workflow_state:'RESOLVED'}).bucket,'Not affected');
+ assert.equal(outcome({...base,match_state:'NOT_AFFECTED',fixed_firmware_from:'7.4.13',evaluation_stale:true}).bucket,'Needs review');
+ assert.equal(outcome({...base,vendor:'microsoft',match_state:'NOT_AFFECTED',fixed_build:'20348.8200',fix_kb:'KB9999001'}).bucket,'Not affected');
 });

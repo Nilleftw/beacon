@@ -1,4 +1,5 @@
 // Isolated in-memory demonstration. No client credentials, customer exports, live feed or real API.
+import {verifiedFirmwareFix} from '../finding-explanation.mjs';
 import {archiveAdvisories,archiveCatalogs,archiveDevices,archiveFindings,archiveProductNames} from './archive-fixture.mjs';
 const teams=['North','South'];
 const people=[{id:'00000000-0000-4000-8000-000000000101',label:'Alex Morgan'},{id:'00000000-0000-4000-8000-000000000102',label:'Robin Taylor'}];
@@ -49,6 +50,8 @@ for(const f of rows){
  const a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);
  const asset=networkAssets.find(item=>item.id===f.asset_id);
  if(asset?.model_lifecycle)f.model_lifecycle=asset.model_lifecycle;
+ if(f.match_state==='NOT_AFFECTED'&&a.fixed&&f.vendor!=='microsoft')
+  f.reason=f.product==='fortios'?'vendor-confirmed FortiOS fix covers this release in the same branch':'vendor-confirmed fix covers this release in the same branch';
  if(f.match_state!=='AFFECTED'||!a.fixed)continue;
  // Exercise exactly the same revision- and input-bound evidence as the real API.
  // Advisory IDs and fixes remain fictional and must never guide remediation.
@@ -59,7 +62,7 @@ for(const f of rows){
 }
 for(const f of rows.filter(f=>f.vendor==='microsoft')){
  const asset=serverAssets.find(a=>a.id===f.asset_id),a=advisories.find(item=>item.advisory_id===f.vendor_advisory_id);
- Object.assign(f,{edition:asset.edition,platform:asset.platform,last_verified_at:asset.last_verified_at,fixed_build:a.fixed,fix_kb:f.product==='11923'?'KB9999001':'KB9999002',reason:f.match_state==='NOT_AFFECTED'?'Synthetic observation includes the demo fix.':f.match_state==='UNKNOWN'?'Synthetic missing update; verify whether the optional role is installed.':'Synthetic affected build below the demo fix.',windows_evidence:{statuses:[f.match_state==='NOT_AFFECTED'?'Fixed':'Known affected'],severity:[a.advisory_severity],scores:[['CVSS',a.advisory_cvss_base_score]],fixes:[]}});
+ Object.assign(f,{edition:asset.edition,platform:asset.platform,last_verified_at:asset.last_verified_at,fixed_build:a.fixed,fix_kb:f.product==='11923'?'KB9999001':'KB9999002',reason:f.match_state==='NOT_AFFECTED'?'Covered by cumulative security update '+(f.product==='11923'?'KB9999001':'KB9999002')+' (fixed build '+a.fixed+')':f.match_state==='UNKNOWN'?'Synthetic missing update; verify whether the optional role is installed.':'Missing cumulative security update '+(f.product==='11923'?'KB9999001':'KB9999002')+' (fixed build '+a.fixed+')',windows_evidence:{statuses:[f.match_state==='NOT_AFFECTED'?'Fixed':'Known affected'],severity:[a.advisory_severity],scores:[['CVSS',a.advisory_cvss_base_score]],fixes:[]}});
 }
 advisories.push(...archiveAdvisories);
 rows.push(...archiveFindings(expandedAssets));
@@ -78,7 +81,38 @@ const releases=[
  {product:'Cisco ASA',version:'9.16.4.103',build:null,models:['FPR1010'],kind:'standard'},
 ].map(r=>({...r,source:'https://example.invalid/synthetic-release-notes'}));
 const list=(items,extra={})=>({items,has_more:false,total:items.length,...extra});
-const complete=f=>['RESOLVED','NOT_APPLICABLE'].includes(f.workflow_state)||f.match_state==='NOT_AFFECTED';
+// Mirror the production advisory-status contract and detail/report outcome.
+// NOT_AFFECTED is only completed when the matcher supplied verified fix evidence.
+// Unknown and stale assessments must remain reviewable even after a prior decision.
+const completedDecisions=new Set(['RESOLVED','ACCEPTED_RISK','NOT_APPLICABLE']);
+const reviewDecisions=new Set(['AWAITING_VERIFICATION','NEEDS_REVIEW']);
+const statusLabels={PLANNED:'Planned',INVESTIGATING:'Investigating',RESOLVED:'Resolved',ACCEPTED_RISK:'Risk accepted',NOT_APPLICABLE:'Not applicable',AWAITING_VERIFICATION:'Awaiting verification',NEEDS_REVIEW:'Decision needs review'};
+const stale=f=>Boolean(f.evaluation_stale||f.workflow_state==='RECHECK_PENDING');
+const coveredUpdate=f=>f.vendor==='microsoft'&&Boolean(f.fixed_build&&f.fix_kb&&f.reason==='Covered by cumulative security update '+f.fix_kb+' (fixed build '+f.fixed_build+')');
+export function outcome(f){
+ if(stale(f))return {bucket:'Needs review',status:'Reassessment pending',assessment:'Reassessment pending'};
+ if(f.match_state==='UNKNOWN')return {bucket:'Needs review',status:'Needs review',assessment:'Not confirmed'};
+ if(f.match_state==='NOT_AFFECTED'){
+  if(coveredUpdate(f)||verifiedFirmwareFix(f))return {bucket:'Completed',status:'Fixed',assessment:f.vendor==='microsoft'?'Patch covered':'Fixed'};
+  return {bucket:'Not affected',status:'Not affected',assessment:'Not affected'};
+ }
+ const bucket=completedDecisions.has(f.workflow_state)?'Completed':reviewDecisions.has(f.workflow_state)?'Needs review':'Unresolved';
+ return {bucket,status:statusLabels[f.workflow_state]??'Unresolved',assessment:f.vendor==='microsoft'?'Affected OS build; exposure unverified':'Affected firmware; exposure unverified'};
+}
+const complete=f=>outcome(f).bucket==='Completed';
+const canSetWorkflow=(f,state)=>!stale(f)&&f.match_state!=='NOT_AFFECTED'&&
+ (['INVESTIGATING','PLANNED'].includes(state)||f.match_state==='AFFECTED'&&['RESOLVED','NOT_APPLICABLE'].includes(state));
+const workRemaining=f=>['Unresolved','Needs review'].includes(outcome(f).bucket);
+function advisoryImpact(a,findings){
+ const current=findings.filter(f=>!stale(f)),affected=current.filter(f=>f.match_state==='AFFECTED');
+ const open=affected.filter(f=>!complete(f)),unknown=current.filter(f=>f.match_state==='UNKNOWN');
+ return {vendor:a.vendor,advisory_id:a.advisory_id,affected_assets:affected.length,
+  open_decisions:open.length,workflow_review_assets:open.filter(f=>outcome(f).bucket==='Needs review').length,
+  unresolved_assets:unknown.length,pending_recheck:findings.length-current.length,no_product_status_assets:0,
+  completed_decisions:affected.filter(complete).length,verified_fixed_assets:current.filter(f=>outcome(f).status==='Fixed').length,
+  not_affected_assets:current.filter(f=>f.match_state==='NOT_AFFECTED').length,
+  open_kev_cves:open.length&&a.cisa_kev?a.cves:[]};
+}
 const findingKey=(f)=>`${f.asset_id}/${f.vendor}/${f.vendor_advisory_id}`;
 const areaItems=(items,url)=>items.filter(item=>(item.vendor==='microsoft')===(url.searchParams.get('area')==='servers'));
 const demoId=people[0].id;
@@ -91,10 +125,14 @@ function demoReport(url,customer){
  const a=advisories.find(item=>item.vendor===url.searchParams.get('vendor')&&item.advisory_id===url.searchParams.get('advisory_id'));
  if(!a)return {error:{code:'DEMO_INVALID_SELECTION'}};
  const findings=rows.filter(f=>f.vendor_advisory_id===a.advisory_id&&f.vendor===a.vendor&&(!customer||f.tenant_id===customer.id));
- const unresolved=findings.filter(f=>f.match_state==='AFFECTED'&&!complete(f)),fixed=findings.filter(f=>f.match_state==='NOT_AFFECTED');
- const counts={affected_firmware:findings.filter(f=>f.match_state==='AFFECTED').length,unresolved:unresolved.length,needs_review:findings.filter(f=>f.match_state==='UNKNOWN'&&!complete(f)).length,completed:findings.filter(complete).length,fixed:fixed.length,risk_accepted:0,unassessed:0,not_affected:0};
+ const unresolved=findings.filter(f=>outcome(f).bucket==='Unresolved');
+ const counts={affected_firmware:findings.filter(f=>!stale(f)&&f.match_state==='AFFECTED').length,
+  unresolved:unresolved.length,needs_review:findings.filter(f=>outcome(f).bucket==='Needs review').length,
+  completed:findings.filter(complete).length,fixed:findings.filter(f=>outcome(f).status==='Fixed').length,
+  risk_accepted:findings.filter(f=>outcome(f).status==='Risk accepted').length,unassessed:0,
+  not_affected:findings.filter(f=>outcome(f).bucket==='Not affected').length};
  const grouped=customer?findings.filter(f=>f.match_state==='AFFECTED'):unresolved;
- const report={title:a.title,advisory_id:a.advisory_id,revision:a.content_sha256,vendor:a.vendor,severity:a.advisory_severity,cvss_base_score:a.advisory_cvss_base_score,as_of:'2026-12-20T12:00:00Z',published:a.published_date,updated:a.updated_date,customer_count:new Set(findings.map(f=>f.tenant_id)).size,asset_count:findings.length,counts,cves:a.cves,kev_matches:a.cisa_kev?a.cves:[],kev_label:a.cisa_kev?'Listed':'Not listed',kev_released_at:'2026-12-20 00:00 UTC',source_url:'https://example.invalid/synthetic-advisory',remediation_targets:[...new Set(grouped.map(f=>f.version))].map(version=>({product:productNames[a.product],installed_version:version,count:grouped.filter(f=>f.version===version).length,fix:a.vendor==='microsoft'?findings[0]?.fix_kb+' (build '+a.fixed+')':a.fixed})),next_steps:['Synthetic data only. Do not use this sample for remediation.'],summary:customer?'Fiktivt exempel för demonstrationen. Ingen faktisk kundinformation.\nLägesbild från: 2026-12-20 12:00 UTC\nPublicerad: '+a.published_date:'Synthetic Beacon report. No actionable vulnerability or customer data.\nReport as of: 2026-12-20 12:00 UTC\nPublished: '+a.published_date,'rows':findings.map(f=>({customer:workspaces.find(w=>w.id===f.tenant_id).name,site:sites.find(s=>s.id===f.site_id).name,device:f.hostname,product:productNames[f.product],model:f.model??f.edition,firmware:f.version,assessment:f.match_state,status:f.workflow_state,fix:f.source_format==='cvelist'&&f.match_state==='UNKNOWN'?null:a.fixed,owner:f.assignee?.label??'',team:f.responsible_team,bucket:complete(f)?'completed':'unresolved'}))};
+ const report={title:a.title,advisory_id:a.advisory_id,revision:a.content_sha256,vendor:a.vendor,severity:a.advisory_severity,cvss_base_score:a.advisory_cvss_base_score,as_of:'2026-12-20T12:00:00Z',published:a.published_date,updated:a.updated_date,customer_count:new Set(findings.map(f=>f.tenant_id)).size,asset_count:findings.length,counts,cves:a.cves,kev_matches:a.cisa_kev?a.cves:[],kev_label:a.cisa_kev?'Listed':'Not listed',kev_released_at:'2026-12-20 00:00 UTC',source_url:'https://example.invalid/synthetic-advisory',remediation_targets:[...new Set(grouped.map(f=>f.version))].map(version=>({product:productNames[a.product],installed_version:version,count:grouped.filter(f=>f.version===version).length,fix:a.vendor==='microsoft'?findings[0]?.fix_kb+' (build '+a.fixed+')':a.fixed})),next_steps:['Synthetic data only. Do not use this sample for remediation.'],summary:customer?'Fiktivt exempel för demonstrationen. Ingen faktisk kundinformation.\nLägesbild från: 2026-12-20 12:00 UTC\nPublicerad: '+a.published_date:['Synthetic Beacon report. No actionable vulnerability or customer data.','Report as of: 2026-12-20 12:00 UTC','Published: '+a.published_date,'Devices running affected software: '+counts.affected_firmware,'Work remaining: '+counts.unresolved,'Needs review: '+counts.needs_review,'Not assessed: '+counts.unassessed,'Completed: '+counts.completed,'Verified fixes: '+counts.fixed,'Risk accepted: '+counts.risk_accepted,'Not affected: '+counts.not_affected].join('\n'),'rows':findings.map(f=>({customer:workspaces.find(w=>w.id===f.tenant_id).name,site:sites.find(s=>s.id===f.site_id).name,device:f.hostname,product:productNames[f.product],model:f.model??f.edition,firmware:f.version,...outcome(f),fix:outcome(f).bucket==='Not affected'?'Not applicable':stale(f)||f.source_format==='cvelist'&&f.match_state==='UNKNOWN'?'Not confirmed':a.fixed,owner:f.assignee?.label??'',team:f.responsible_team}))};
  if(customer){
   delete report.rows;report.customer=customer.name;report.customer_uncertain_count=findings.filter(f=>f.match_state==='UNKNOWN').length;
   const n=report.asset_count,affected=counts.affected_firmware,uncertain=report.customer_uncertain_count;
@@ -124,7 +162,7 @@ function scoped(items,url){const team=url.searchParams.get('team_scope'),workspa
 function groupedServerUpdates(url){
  const groups=new Map(),assetId=url.searchParams.get('asset_id');
  const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||25);
- for(const f of scoped(rows.filter(row=>row.vendor==='microsoft'&&!complete(row)),url)){
+ for(const f of scoped(rows.filter(row=>row.vendor==='microsoft'&&workRemaining(row)),url)){
   if(assetId&&f.asset_id!==assetId)continue;
   const site=sites.find(s=>s.id===f.site_id),workspace=workspaces.find(w=>w.id===f.tenant_id);
   const kb=f.evaluation_stale?null:f.fix_kb,build=f.evaluation_stale?null:f.fixed_build;
@@ -132,7 +170,7 @@ function groupedServerUpdates(url){
   if(!groups.has(key))groups.set(key,{asset_id:f.asset_id,workspace_id:f.tenant_id,workspace:workspace.name,
    hostname:f.hostname,site:site.name,site_code:site.site_code,product:productNames[f.product],edition:f.edition,
    track:f.platform,installed_build:f.version,kb,fixed_build:build,affected:0,needs_review:0,reassessment_pending:0,members:[]});
-  const group=groups.get(key),status=f.evaluation_stale?'reassessment_pending':f.match_state==='AFFECTED'?'affected':'needs_review';
+  const group=groups.get(key),status=stale(f)?'reassessment_pending':outcome(f).bucket==='Unresolved'?'affected':'needs_review';
   group[status]++;group.members.push({cve:f.vendor_advisory_id,status,reason:f.reason,workflow_state:f.workflow_state});
  }
  const items=[...groups.values()];
@@ -172,7 +210,7 @@ function batchChange(url,body,kind){
    (item.expected_event_id??null)!==(f.history[0]?.id??null)||item.expected_revision_sha256!==f.latest_revision_sha256||item.expected_asset_fingerprint!==f.latest_asset_fingerprint);
  if(stale)return {error:{code:'DEMO_SELECTION_CHANGED'},status:409};
  if(kind==='assignment'&&!people.some(p=>p.id===body.assignee_id))return {error:{code:'DEMO_INVALID_ASSIGNEE'}};
- if(kind==='workflow'&&(!['INVESTIGATING','PLANNED','RESOLVED','NOT_APPLICABLE'].includes(body.state)||!body.reason?.trim()))return {error:{code:'DEMO_INVALID_STATUS'}};
+ if(kind==='workflow'&&(!targets.every(({f})=>canSetWorkflow(f,body.state))||!body.reason?.trim()))return {error:{code:'DEMO_INVALID_STATUS'}};
  return {items:targets.map(({f})=>({asset_id:f.asset_id,...(kind==='assignment'?applyAssignment(f,body.assignee_id):applyWorkflow(f,{state:body.state,reason:body.reason,ticket_reference:body.ticket_reference}))}))};
 }
 function assignment(f){return {revision:f.assignment_revision,assignee:f.assignee,can_assign:true,viewer_id:people[0].id,eligible:people,history:f.assignment_history};}
@@ -236,13 +274,16 @@ function mock(url,method,body){
  if(path==='/api/sites')return list(scoped(sites,url));
  if(path==='/api/msp/overview')return list(sites.map(s=>({workspace_id:s.tenant_id,workspace:workspaces.find(w=>w.id===s.tenant_id).name,customer_code:workspaces.find(w=>w.id===s.tenant_id).customer_code,site_id:s.id,site:s.name,site_code:s.site_code,responsible_team:s.team,assets:areaItems(assets,url).filter(a=>a.site_id===s.id).length})));
  if(path==='/api/advisories')return list(areaItems(advisories,url));
- if(path==='/api/msp/advisory-status')return list(areaItems(advisories,url).flatMap(a=>{const f=scoped(rows,url).filter(x=>x.vendor_advisory_id===a.advisory_id);return f.length?[{vendor:a.vendor,advisory_id:a.advisory_id,affected_assets:f.filter(x=>x.match_state==='AFFECTED').length,open_decisions:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length,unresolved_assets:f.filter(x=>x.match_state==='UNKNOWN'&&!complete(x)).length,completed_decisions:f.filter(x=>x.workflow_state==='RESOLVED'&&x.match_state!=='NOT_AFFECTED').length,verified_fixed_assets:f.filter(x=>x.match_state==='NOT_AFFECTED').length,open_kev_cves:f.filter(x=>!complete(x)&&x.match_state==='AFFECTED').length&&a.cisa_kev?a.cves:[]}]:[]}),{kev_catalog_released_at:'2026-12-20T00:00:00Z'});
+ if(path==='/api/msp/advisory-status')return list(areaItems(advisories,url).flatMap(a=>{
+  const f=scoped(rows,url).filter(x=>x.vendor===a.vendor&&x.vendor_advisory_id===a.advisory_id);
+  return f.length?[advisoryImpact(a,f)]:[];
+ }),{kev_catalog_released_at:'2026-12-20T00:00:00Z'});
  if(method==='POST'&&path==='/api/findings/assignment/batch')return batchChange(url,data(),'assignment');
  if(method==='POST'&&path==='/api/findings/workflow/batch')return batchChange(url,data(),'workflow');
  if(path==='/api/assets')return list(scoped(areaItems(assets,url),url));
  if(path==='/api/findings')return list(scoped(areaItems(rows,url),url).filter(f=>(!url.searchParams.get('vendor')||f.vendor===url.searchParams.get('vendor'))&&(!url.searchParams.get('advisory_id')||f.vendor_advisory_id===url.searchParams.get('advisory_id'))));
  if(path==='/api/server-updates')return groupedServerUpdates(url);
- if(path==='/api/my-work'){const items=areaItems(rows,url).filter(f=>f.assignee?.is_me&&!complete(f));return list(items,{needs_review:items.filter(f=>f.needs_review).length});}
+ if(path==='/api/my-work'){const items=areaItems(rows,url).filter(f=>f.assignee?.is_me&&workRemaining(f));return list(items,{needs_review:items.filter(f=>f.needs_review).length});}
  if(path==='/api/device-models'||path==='/api/model-catalogue')return list(models,{can_edit:false});
  const modelPath=/^\/api\/model-catalogue\/([^/]+)\/devices$/.exec(path);
  if(modelPath&&method==='GET'){const name=decodeURIComponent(modelPath[1]),model=models.find(m=>m.id===name);return model?list(networkAssets.filter(a=>a.model===name),{model}):{error:{code:'DEMO_INVALID_SELECTION'}};}
@@ -257,7 +298,7 @@ function mock(url,method,body){
  }
  if(f&&path.endsWith('/workflow')){
   if(method==='GET')return list(f.history);
-  if(method==='POST'){const d=data();if((d.expected_event_id??null)!==(f.history[0]?.id??null)||d.expected_revision_sha256!==f.latest_revision_sha256||d.expected_asset_fingerprint!==f.latest_asset_fingerprint)return {error:{code:'DEMO_SELECTION_CHANGED'},status:409};return applyWorkflow(f,d);}
+  if(method==='POST'){const d=data();if((d.expected_event_id??null)!==(f.history[0]?.id??null)||d.expected_revision_sha256!==f.latest_revision_sha256||d.expected_asset_fingerprint!==f.latest_asset_fingerprint)return {error:{code:'DEMO_SELECTION_CHANGED'},status:409};if(!canSetWorkflow(f,d.state)||!d.reason?.trim())return {error:{code:'DEMO_INVALID_STATUS'},status:422};return applyWorkflow(f,d);}
  }
  if(method==='GET')return list([]);
  return {error:{code:'DEMO_ACTION_DISABLED'}};
