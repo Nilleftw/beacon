@@ -26,6 +26,18 @@ PRODUCTS = {
 }
 
 
+# Exact source identities already accepted by the hardware/software parsers.
+# FortiAP variants and other Fortinet products must not inherit family evidence.
+LIFECYCLE_PRODUCTS = {
+    "fortios": "FortiOS", "fortiap": "FortiAP", "fortiswitch": "FortiSwitchOS",
+    "fortimanager": "FortiManager", "fortianalyzer": "FortiAnalyzer", "forticlient_ems": "FortiClient EMS",
+}
+HARDWARE_PRODUCT = {
+    "FORTIAP": "fortiap", "FORTISWITCH": "fortiswitch", "FORTIMANAGER": "fortimanager",
+    "FORTIANALYZER": "fortianalyzer",
+}
+
+
 class Snapshot(TypedDict):
     hardware: dict[str, dict[str, str]]
     software: dict[str, dict[str, str]]
@@ -148,3 +160,25 @@ def candidate(hardware: bytes, software: bytes, previous: Snapshot) -> Snapshot:
         if not dates.keys() <= branches[product].keys():
             raise ValueError("Lost software evidence")
     return {"hardware": models, "software": branches}
+
+
+def retain_excluded_lifecycle(latest: Snapshot, previous: Snapshot, selected: frozenset[str]) -> Snapshot:
+    """The shared RSS is validated whole; publish only selected new evidence."""
+    if selected == frozenset(LIFECYCLE_PRODUCTS):
+        return latest
+
+    def hardware_product(key: str) -> str:
+        return HARDWARE_PRODUCT.get(key.split(":", 1)[0], "") if ":" in key else "fortios"
+
+    names = {LIFECYCLE_PRODUCTS[product] for product in selected}
+    return {
+        "hardware": {
+            **{key: row for key, row in previous["hardware"].items()
+               if hardware_product(key) not in selected},
+            **{key: row for key, row in latest["hardware"].items() if hardware_product(key) in selected},
+        },
+        "software": {
+            **{name: rows for name, rows in previous["software"].items() if name not in names},
+            **{name: rows for name, rows in latest["software"].items() if name in names},
+        },
+    }

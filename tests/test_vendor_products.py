@@ -1,11 +1,17 @@
-"""Product policy is independent of applicability, and explicit catalog preferences survive."""
+"""Product policy is independent of applicability and authoritative for catalogs."""
 import json
 from unittest.mock import Mock
 
 import pytest
 
-from beacon.fortios_sync import configure, selection_opted_out
-from beacon.vendor_products import ProductPolicy, declared_cisco_scope, validate, with_explicit_mentions
+from beacon.fortios_sync import catalog_status, configure
+from beacon.vendor_products import (
+    ProductPolicy,
+    catalog_kind,
+    declared_cisco_scope,
+    validate,
+    with_explicit_mentions,
+)
 from tools.run_fortios_catalog import poll
 from tools.vendor_catalog_worker import retain_excluded_catalog
 
@@ -27,7 +33,7 @@ def test_policy_or_and_unknown_scope_retained():
     assert declared_cisco_scope(b'{"product_tree":{"branches":[]}}') is None
 
 
-def test_catalog_activation_respects_explicit_opt_out(tmp_path):
+def test_catalog_activation_ignores_but_retains_explicit_opt_out(tmp_path):
     refresh = Mock()
 
     def stop(_seconds):
@@ -37,21 +43,23 @@ def test_catalog_activation_respects_explicit_opt_out(tmp_path):
         poll(tmp_path, refresh, sleep=stop, clock=lambda: 100, enabled_by_default=False,
              product_generation=lambda: 1)
     assert refresh.call_count == 1
-    assert json.loads((tmp_path / "state.json").read_text())["enabled"] is True
     configure(tmp_path, False, 101)
     with pytest.raises(StopIteration):
         poll(tmp_path, refresh, sleep=stop, clock=lambda: 1000, enabled_by_default=False,
              product_generation=lambda: 2)
-    assert refresh.call_count == 1
-    assert json.loads((tmp_path / "state.json").read_text())["enabled"] is False
+    assert refresh.call_count == 2
+    retained = json.loads((tmp_path / "state.json").read_text())
+    assert retained["enabled"] is False and retained["operator_override"] is False
 
 
 @pytest.mark.parametrize("state,selected,generation,expected", [
-    ({}, True, 0, False),  # existing default-off remains off until explicit application
+    ({}, True, 0, True),  # existing default-off is no longer an independent preference
     ({}, True, 1, True),  # fresh selected catalog
     ({}, False, 1, False),  # paused, excluded or missing/offline projection
-    ({"enabled": False, "operator_override": False}, True, 1, False),
-    ({"enabled": False, "finished": 50}, True, 1, False),  # legacy prior Off
+    ({"enabled": False, "operator_override": False}, True, 1, True),
+    ({"enabled": False, "finished": 50}, True, 0, True),  # legacy prior Off
+    ({"enabled": True}, True, None, False),  # stale/offline source projection
+    ({"enabled": False, "operator_override": False}, False, 1, False),
 ])
 def test_catalog_generation_respects_default_and_explicit_preferences(
     tmp_path, state, selected, generation, expected,
@@ -65,8 +73,29 @@ def test_catalog_generation_respects_default_and_explicit_preferences(
         poll(tmp_path, refresh, sleep=stop, clock=lambda: 1000, enabled_by_default=False,
              module_enabled=lambda: selected, product_generation=lambda: generation)
     assert bool(refresh.call_count) == expected
-    if selection_opted_out(state):
-        assert json.loads((tmp_path / "state.json").read_text())["enabled"] is False
+    retained = json.loads((tmp_path / "state.json").read_text())
+    for key in ("enabled", "operator_override"):
+        assert retained.get(key) == state.get(key)
+    if expected:
+        assert retained["catalog_generation"] == generation
+        assert catalog_status(retained, 1000, generation, paused=False, excluded=False,
+                              available=True, configured=True)["enabled"] is True
+
+
+def test_catalog_capability_follows_verified_adapters():
+    assert catalog_kind("fortinet", "fortios") == "firmware"
+    assert catalog_kind("fortinet", "forticlient_ems") == "software"
+    assert catalog_kind("fortinet", "forticlient") == "none"
+    assert catalog_kind("cisco", "asa") == "firmware"
+    assert catalog_kind("cisco", "ftd") == "firmware"
+    assert catalog_kind("cisco", "ise") == "software"
+    assert catalog_kind("cisco", "ios_xe") == "none"
+    assert catalog_kind("palo_alto", "pan-os") == "firmware"
+    assert catalog_kind("juniper", "junos os evolved") == "firmware"
+    assert catalog_kind("ubiquiti", "unifi switches") == "firmware"
+    assert catalog_kind("ubiquiti", "unifi network application") == "software"
+    assert catalog_kind("ubiquiti", "unifi os server") == "software"
+    assert catalog_kind("microsoft", "windows server") == "none"
 
 
 def test_catalog_retains_excluded_verified_rows():

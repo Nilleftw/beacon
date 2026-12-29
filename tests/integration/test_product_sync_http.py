@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert
+from sqlalchemy import insert, text
 from test_tenant_isolation import tenant_context  # noqa: F401
 
 from beacon.api import ProductionApiSettings
@@ -25,7 +25,7 @@ ENDPOINT = "/api/product-releases/fortimanager/sync"
 SECOND = "/api/product-releases/cisco-ftd/sync"
 
 
-def test_products_toggles_require_operator_and_are_independent(tenant_context, tmp_path: Path, monkeypatch):  # noqa: F811
+def test_products_toggles_cannot_override_selection(tenant_context, tmp_path: Path, monkeypatch):  # noqa: F811
     owner, _, tenant, _, operator, _ = tenant_context
     member = uuid4()
     member_name = f"synthetic-tech-{member.hex}"
@@ -36,6 +36,8 @@ def test_products_toggles_require_operator_and_are_independent(tenant_context, t
     settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+        conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+        conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
@@ -45,7 +47,7 @@ def test_products_toggles_require_operator_and_are_independent(tenant_context, t
     for directory in (first, second):
         directory.mkdir()
         with edit(directory) as state:
-            state.update({"heartbeat": time.time(), "enabled": False})
+            state.update({"heartbeat": time.time(), "enabled": False, "operator_override": False})
     (second / "releases.json").write_text(json.dumps({"items": [{
         "product": "Cisco FTD", "version": "7.6.10", "build": "30",
         "source": "https://example.test/ftd", "kind": "standard", "models": ["FPR1010"],
@@ -67,17 +69,37 @@ def test_products_toggles_require_operator_and_are_independent(tenant_context, t
         assert admin.get(ENDPOINT).json()["phase"] == "not_configured"
         assert admin.put(ENDPOINT + "/enabled", headers=admin_csrf).status_code == 503
         monkeypatch.setenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", str(tmp_path))
-        assert admin.get(ENDPOINT).json()["can_manage"] is True
+        current = admin.get(ENDPOINT).json()
+        assert current["can_manage"] is False and current["selection_managed"] is True
+        assert current["phase"] == "queued" and current["enabled"] is True
         assert technician.get(ENDPOINT).json()["can_manage"] is False
         assert technician.put(ENDPOINT + "/enabled", headers=tech_csrf).status_code == 403
         assert admin.put(ENDPOINT + "/enabled").status_code == 403
-        assert admin.put(ENDPOINT + "/enabled", headers=admin_csrf).json()["phase"] == "ready"
-        assert read(first)["enabled"] is True
-        assert admin.get(SECOND).json()["phase"] == "disabled"
-        assert admin.put(SECOND + "/enabled", headers=admin_csrf).json()["phase"] == "ready"
-        assert admin.put(SECOND + "/disabled", headers=admin_csrf).json()["phase"] == "disabled"
-        assert read(second)["enabled"] is False
-        assert read(first)["enabled"] is True
+        for endpoint in (ENDPOINT, SECOND):
+            for setting in ("enabled", "disabled"):
+                res = admin.put(endpoint + "/" + setting, headers=admin_csrf)
+                assert res.status_code == 409 and res.json()["detail"]["code"] == "CATALOG_SELECTION_MANAGED"
+        assert read(first)["enabled"] is False and read(second)["enabled"] is False
+        assert admin.get(SECOND).json()["phase"] == "queued"
+        # Scope the catalog by the same vendor product setting, never its old toggle.
+        try:
+            assert admin.put("/api/vendor-modules/cisco/products", headers=admin_csrf,
+                             json={"products": ["asa"]}).status_code == 200
+            excluded = admin.get(SECOND).json()
+            assert excluded["phase"] == "excluded" and not excluded["enabled"]
+            assert admin.get(ENDPOINT).json()["enabled"]
+            assert admin.put("/api/vendor-modules/fortinet/disabled", headers=admin_csrf).status_code == 200
+            paused = admin.get(ENDPOINT).json()
+            assert paused["phase"] == "paused" and not paused["enabled"]
+            assert admin.put("/api/vendor-modules/fortinet/enabled", headers=admin_csrf).status_code == 200
+            assert admin.get(ENDPOINT).json()["enabled"]
+            monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
+            assert admin.get(ENDPOINT).json()["phase"] == "unavailable"
+        finally:
+            with owner.begin() as conn:
+                conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+                conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
+            monkeypatch.delenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", raising=False)
         result = technician.get("/api/product-releases")
         assert result.status_code == 200
         assert result.json()["items"][0]["product"] == "Cisco FTD"

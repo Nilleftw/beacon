@@ -83,7 +83,26 @@ for(const width of [1512,1065,390,320])test('active and completed work is clear 
  await expect(row(4)).toHaveCount(0);
  await page.screenshot({path:info.outputPath('completed.png'),animations:'disabled'});
  await all.click();
- await expect(row(3)).toContainText('No assessment results');
+ const notAssessed=row(3).getByText('Not assessed',{exact:true});
+ await expect(notAssessed).toBeVisible();
+ await expect(notAssessed).toHaveAccessibleDescription('No assessment results');
+ await row(3).getByRole('button',{name:'Summary for TEST-3',exact:true}).focus();
+ await page.keyboard.press('Tab');
+ await expect(notAssessed).toBeFocused();
+ const explanation=page.locator('#'+await notAssessed.getAttribute('aria-describedby'));
+ await expect(explanation.locator('.cds--popover-content')).toBeVisible();
+ await expect(explanation).toHaveAttribute('aria-hidden','false');
+ await expect(explanation).toContainText('No assessment results');
+ await expect(notAssessed).toBeFocused();
+ await page.screenshot({path:info.outputPath('not-assessed-tooltip-dark.png'),animations:'disabled'});
+ await notAssessed.press('Escape');
+ await expect(explanation).toHaveAttribute('aria-hidden','true');
+ if(width>=1065){
+  await notAssessed.hover();
+  await expect(explanation.locator('.cds--popover-content')).toBeVisible();
+  await notAssessed.press('Escape');
+  await expect(explanation).toHaveAttribute('aria-hidden','true');
+ }
  await expect(row(4)).toContainText('No matches');
  await expect(row(4)).not.toContainText('Completed');
  if(width>=1065){

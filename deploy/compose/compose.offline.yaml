@@ -9,6 +9,9 @@ services:
       BEACON_RUNTIME_FORTIOS_SYNC_DIR: ""
       BEACON_RUNTIME_KEV_SYNC_DIR: ""
       BEACON_RUNTIME_FORTINET_HISTORY_ENABLED: "0"
+  evaluator:
+    environment:
+      BEACON_VENDOR_MODULES_NATIVE_AVAILABLE: "0"
   checker-plan:
     profiles: [checker]
   checker:
@@ -25,14 +28,20 @@ services:
     profiles: [enable-public-advisories]
   cisco:
     profiles: [enable-public-advisories]
+    environment:
+      BEACON_VENDOR_MODULES_NATIVE_AVAILABLE: "0"
   msrc:
     profiles: [enable-public-advisories]
   kev:
     profiles: [enable-public-advisories]
   fortios-catalog:
     profiles: [enable-public-advisories]
+    environment:
+      BEACON_VENDOR_MODULES_NATIVE_AVAILABLE: "0"
   fortinet-lifecycle:
     profiles: [enable-public-advisories]
+    environment:
+      BEACON_VENDOR_MODULES_NATIVE_AVAILABLE: "0"
   cvelist:
     profiles: [enable-public-advisories]
   vendor-catalog:

@@ -4,7 +4,8 @@ import subprocess
 import sys
 import time
 
-from beacon.vendor_modules import POLL_SECONDS, projected_enabled
+from beacon.refresh_lifecycle import lifecycle_selection
+from beacon.vendor_modules import POLL_SECONDS
 
 REFRESH_INTERVAL = 24 * 60 * 60
 REFRESH_TIMEOUT = 90
@@ -12,7 +13,8 @@ REFRESH_TIMEOUT = 90
 
 def main() -> None:
     while True:
-        if not projected_enabled("fortinet"):
+        selection = lifecycle_selection()
+        if selection is None:
             time.sleep(POLL_SECONDS)
             continue
         started = time.monotonic()
@@ -28,7 +30,7 @@ def main() -> None:
         deadline = started + REFRESH_INTERVAL
         while (remaining := deadline - time.monotonic()) > 0:
             time.sleep(min(POLL_SECONDS, remaining))
-            if not projected_enabled("fortinet"):
+            if lifecycle_selection() != selection:
                 break
 
 

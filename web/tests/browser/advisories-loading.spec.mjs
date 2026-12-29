@@ -241,7 +241,7 @@ for(const width of [1440,390,320])test('Independent catalog and scoped status at
   await page.goto('/#/advisories/fortinet%3ASYNTHETIC-0');
   await expect(page.getByRole('heading',{name:'Gateway authentication'})).toBeVisible();
   await page.goto('/#/advisories');
-  await expect(table.getByText('No assessment results',{exact:true})).toHaveCount(2);
+  await expect(table.getByText('Not assessed',{exact:true})).toHaveCount(2);
   await shot('empty');
  }finally{hold.release();}
 });

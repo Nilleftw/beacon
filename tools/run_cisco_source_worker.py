@@ -31,7 +31,7 @@ from beacon.cisco_source import (
 from beacon.db import AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
 from beacon.source_settings import history_years as configured_history_years
-from beacon.vendor_modules import native_enabled, wait_enabled, wait_interval
+from beacon.vendor_modules import native_available, native_enabled, wait_enabled, wait_interval
 from beacon.vendor_products import policy
 
 CHECKPOINT_BYTES = 2 * MAX_INDEX_BYTES
@@ -313,7 +313,7 @@ def main() -> int:
                 failed = True
             else:
                 print(json.dumps(summary, sort_keys=True), flush=True)
-            if args.supported_families and native_enabled(engine, "cisco"):
+            if args.supported_families and native_available() and native_enabled(engine, "cisco"):
                 try:
                     with engine.begin() as conn:
                         asa_enabled = policy(conn, "cisco").catalog_includes("cisco", "asa")

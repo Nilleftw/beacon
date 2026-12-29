@@ -423,7 +423,7 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  const numbers=r=>r.locator('td[data-table-column="remainingCount"]');
  await expect(numbers(row('Synthetic active'))).toHaveText(['7']);
  await expect(numbers(row('Synthetic done'))).toHaveText(['0']);
- await expect(numbers(row('Synthetic unassessed'))).toHaveText(['No assessment results']);
+ await expect(numbers(row('Synthetic unassessed')).locator('.advisory-count-secondary')).toHaveText('Not assessed');
  const open=table.getByRole('columnheader',{name:/Work remaining/}).getByRole('button');
  await open.press('Enter');
  await expect(table.locator('tbody tr').first()).toContainText('Synthetic done');

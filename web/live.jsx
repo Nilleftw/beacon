@@ -308,8 +308,14 @@ const impactOpen=i=>Math.max(0,(i.open_decisions??i.affected_assets??0)-(i.workf
 function AdvisoryCount({value}){
  return <span className={value>0?'advisory-remaining-positive':'advisory-count-secondary'}>{value??'–'}</span>;
 }
+function AdvisoryCountStatus({status}){
+ if(status==='No assessment results')return <Tooltip description="No assessment results" align="top">
+  <span className="advisory-count-secondary" tabIndex={0}>Not assessed</span>
+ </Tooltip>;
+ return <span className="advisory-count-secondary">{status}</span>;
+}
 function CompactAdvisoryCounts({remaining,completed,status}){
- if(status)return <span className="advisory-count-secondary">{status}</span>;
+ if(status)return <AdvisoryCountStatus status={status}/>;
  return <span className="advisory-impact">
   {remaining>0&&<StatusCount label={advisoryStatusLabels.remaining}><AdvisoryCount value={remaining}/></StatusCount>}
   <StatusCount label="Completed"><CompletedCount value={completed} remaining={remaining}/></StatusCount>
@@ -831,7 +837,7 @@ function AdvisoryList({statusAction,cases,initialSeverity,listSource,kevAvailabl
  id:a.id,a,compactHref:detailLink(a,listSource),published:formatRegionalDateTime(a.published),cve:<span title={a.cves.join(', ')||undefined}><span className="advisory-cve-id">{a.cves[0]||'—'}</span>{a.cves.length>1&&<small>+{a.cves.length-1} more</small>}</span>,advisory:<><span className="advisory-title-with-tag"><span className="megatable-advisory-title" title={a.title}>{advisoryTitle(a)}</span>{compact&&a.kev&&<KevTag/>}</span>
  {compact&&<div className="compact-advisory-meta"><AdvisorySeverityCell advisory={a}/><CompactAdvisoryCounts remaining={remainingCount} completed={completedCount} status={status}/></div>}</>,vendor:a.vendor,
  product:<span title={a.product}><span className="megatable-product-preview">{advisoryProductPreview(a,2)}</span>{products.length>2&&<small>+{products.length-2} more</small>}</span>,
- kevListed:a.kev,kev:<AdvisoryKevStatus listed={a.kev} available={a.kevAvailable}/>,severity:<AdvisorySeverityCell advisory={a}/>,remainingCount:status?<span className="advisory-count-secondary">{status}</span>:<AdvisoryCount value={remainingCount}/>,
+ kevListed:a.kev,kev:<AdvisoryKevStatus listed={a.kev} available={a.kevAvailable}/>,severity:<AdvisorySeverityCell advisory={a}/>,remainingCount:status?<AdvisoryCountStatus status={status}/>:<AdvisoryCount value={remainingCount}/>,
  completedCount:status?<span className="advisory-count-secondary">–</span>:<CompletedCount value={completedCount} remaining={remainingCount}/>,
  open:<OpenAdvisory advisory={a} href={detailLink(a,listSource)}/>,
  sortValues:{severity:['Critical','High','Medium','Low','Unscored'].indexOf(a.severity),advisory:advisoryTitle(a),product:a.product,cve:a.cves[0],published:a.published,remainingCount,completedCount}

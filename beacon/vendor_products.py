@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Connection, text
 
@@ -47,6 +47,28 @@ NATIVE_CATALOG_PRODUCTS = {"fortios": "fortios", "fortiswitch": "fortiswitch", "
                            "fortianalyzer": "fortianalyzer", "forticlient-ems": "forticlient_ems",
                            "fortiauthenticator": "fortiauthenticator", "cisco-asa": "asa",
                            "cisco-ftd": "ftd", "cisco-ise": "ise"}
+
+
+CatalogKind = Literal["firmware", "software", "none"]
+
+
+def catalog_kind(vendor: str, product: str) -> CatalogKind:
+    """Only advertise release adapters that actually cover this identity."""
+    if vendor in {"fortinet", "cisco"}:
+        supported = {identity for key, identity in NATIVE_CATALOG_PRODUCTS.items()
+                     if key.startswith("cisco-") == (vendor == "cisco")}
+        if product in supported:
+            return "software" if product in {"forticlient_ems", "ise"} else "firmware"
+    if vendor == "palo_alto" and product == "pan-os" or (
+        vendor == "juniper" and product in {"junos os", "junos os evolved"}
+    ):
+        return "firmware"
+    if vendor == "ubiquiti":
+        if product in {"unifi network application", "unifi os server"}:
+            return "software"
+        if product in {"unifi os", "unifi access points", "unifi switches", "unifi gateways"}:
+            return "firmware"
+    return "none"
 
 
 def canonical(vendor: str, product: str) -> str:

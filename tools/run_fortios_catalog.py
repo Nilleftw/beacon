@@ -9,8 +9,8 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from beacon.fortios_sync import COOLDOWN, configured_directory, edit, selection_opted_out
-from beacon.vendor_modules import projected_product_enabled, projected_product_generation
+from beacon.fortios_sync import COOLDOWN, configured_directory, edit
+from beacon.vendor_modules import native_available, projected_product_generation, projection_directory
 from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS
 
 REFRESH_INTERVAL = 6 * 60 * 60
@@ -50,13 +50,17 @@ def poll(
     enabled_by_default: bool = True,
     label: str = "FortiOS catalog",
     module_enabled: Callable[[], bool] = lambda: True,
-    product_generation: Callable[[], int | None] = lambda: None,
+    product_generation: Callable[[], int | None] | None = None,
 ) -> None:
     with (directory / "worker.lock").open("a") as leader:
         # A second replica/restart must not run a concurrent outbound refresh.
         fcntl.flock(leader, fcntl.LOCK_EX)
         with edit(directory) as state:
-            state.setdefault("enabled", enabled_by_default)
+            # Shared legacy poller still supports independent KEV settings.
+            # Native catalog callers always provide a product-policy callback;
+            # old preference fields are then retained but never read or changed.
+            if product_generation is None:
+                state.setdefault("enabled", enabled_by_default)
             if state.get("started") is not None:
                 state.update({"started": None, "finished": clock(), "result": "interrupted"})
         previously_selected = None
@@ -67,21 +71,23 @@ def poll(
                 finished = state.get("finished")
                 due = finished is None or now - finished >= interval
                 allowed = finished is None or now - finished >= COOLDOWN
-                selected = module_enabled()
-                generation = product_generation() if selected else None
-                if generation and generation != state.get("product_generation"):
-                    # Prior disabled catalogs with a completed run may have been
-                    # deliberately stopped; preserve those legacy choices.
-                    if selection_opted_out(state):
-                        state["operator_override"] = False
-                    else:
-                        state.update({"enabled": True, "requested": True})
-                    state["product_generation"] = generation
-                if selected and previously_selected is False:
-                    state["requested"] = True
-                previously_selected = selected
-                should_run = (selected and allowed and state.get("enabled", True)
-                              and (due or state.get("requested", False)))
+                if product_generation is not None:
+                    generation = product_generation() if module_enabled() else None
+                    selected = generation is not None  # generation zero is a valid selection
+                    if selected and (state.get("catalog_generation") != generation
+                                     or not state.get("catalog_selected")):
+                        state["requested"] = True
+                    if generation is not None:
+                        state["catalog_generation"] = generation
+                    state["catalog_selected"] = selected
+                    should_run = selected and allowed and (due or state.get("requested", False))
+                else:
+                    selected = module_enabled()
+                    if selected and previously_selected is False:
+                        state["requested"] = True
+                    previously_selected = selected
+                    should_run = (selected and allowed and state.get("enabled", True)
+                                  and (due or state.get("requested", False)))
                 if should_run:
                     state.update({"started": now, "requested": False})
             if should_run:
@@ -117,16 +123,15 @@ if __name__ == "__main__":
             threading.Thread(
                 target=poll, args=(product_directory, partial(_product_refresh, key, product_directory)),
                 kwargs={
-                    "interval": REFRESH_INTERVAL, "enabled_by_default": False, "label": PRODUCTS[key].name,
-                    "module_enabled": partial(projected_product_enabled, PRODUCTS[key].vendor.lower(),
-                                              NATIVE_CATALOG_PRODUCTS[key]),
+                    "interval": REFRESH_INTERVAL, "label": PRODUCTS[key].name,
                     "product_generation": partial(projected_product_generation,
                         PRODUCTS[key].vendor.lower(), NATIVE_CATALOG_PRODUCTS[key]),
                 },
                 daemon=True,
             ).start()
         poll(directory, refresh_once,
-             module_enabled=partial(projected_product_enabled, "fortinet", "fortios"),
              product_generation=partial(projected_product_generation, "fortinet", "fortios"))
-    else:
+    elif projection_directory() is None and native_available():
+        # Explicit standalone use; a managed deployment missing its catalog
+        # directory or an offline worker must never bypass the source gate.
         run(refresh_once)

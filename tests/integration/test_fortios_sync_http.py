@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert
+from sqlalchemy import insert, text
 from test_tenant_isolation import tenant_context  # noqa: F401
 
 from beacon.api import ProductionApiSettings
@@ -34,13 +34,16 @@ def test_catalog_sync_honors_operator_and_csrf(tenant_context, tmp_path: Path, m
     settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], config, True)
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
+        conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+        conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
         ))
     monkeypatch.setenv("BEACON_RUNTIME_FORTIOS_SYNC_DIR", str(tmp_path))
     with edit(tmp_path) as state:
-        state["heartbeat"] = time.time()
+        state.update({"heartbeat": time.time(), "enabled": False, "operator_override": False,
+                      "catalog_selected": True, "catalog_generation": 0})
 
     def browser() -> TestClient:
         return TestClient(create_production_app(settings), base_url=ORIGIN)
@@ -55,14 +58,35 @@ def test_catalog_sync_honors_operator_and_csrf(tenant_context, tmp_path: Path, m
         admin_csrf = signin(admin, config.username)
         tech_csrf = signin(technician, member_name)
         assert unsigned.get(ENDPOINT).status_code == 403
-        assert admin.get(ENDPOINT).json()["can_manage"] is True
-        assert technician.get(ENDPOINT).json()["can_manage"] is False
+        assert admin.get(ENDPOINT).json()["can_request_refresh"] is True
+        assert admin.get(ENDPOINT).json()["enabled"] is True
+        assert technician.get(ENDPOINT).json()["can_request_refresh"] is False
         assert technician.post(ENDPOINT, headers=tech_csrf).status_code == 403
         assert technician.put(ENDPOINT + "/disabled", headers=tech_csrf).status_code == 403
         assert admin.put(ENDPOINT + "/disabled").status_code == 403
         assert admin.post(ENDPOINT).status_code == 403
         assert admin.post(ENDPOINT, headers=admin_csrf).json()["phase"] == "queued"
-        assert admin.put(ENDPOINT + "/disabled", headers=admin_csrf).json()["phase"] == "disabled"
-        assert read(tmp_path)["requested"] is False
-        assert admin.post(ENDPOINT, headers=admin_csrf).json()["phase"] == "disabled"
-        assert admin.put(ENDPOINT + "/enabled", headers=admin_csrf).json()["phase"] == "ready"
+        snapshot = read(tmp_path).copy()
+        for setting in ("disabled", "enabled"):
+            response = admin.put(ENDPOINT + "/" + setting, headers=admin_csrf)
+            assert response.status_code == 409
+            assert response.json()["detail"]["code"] == "CATALOG_SELECTION_MANAGED"
+        assert read(tmp_path) == snapshot  # legacy preferences and bounded slot unchanged
+        try:
+            assert admin.put("/api/vendor-modules/fortinet/products", headers=admin_csrf,
+                             json={"products": ["fortimanager"]}).status_code == 200
+            assert admin.post(ENDPOINT, headers=admin_csrf).status_code == 409
+            assert admin.get(ENDPOINT).json()["phase"] == "excluded"
+            assert admin.put("/api/vendor-modules/fortinet/products", headers=admin_csrf,
+                             json={"products": None}).status_code == 200
+            assert admin.put("/api/vendor-modules/fortinet/disabled", headers=admin_csrf).status_code == 200
+            assert admin.post(ENDPOINT, headers=admin_csrf).status_code == 409
+            assert admin.get(ENDPOINT).json()["phase"] == "paused"
+            monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
+            assert admin.put("/api/vendor-modules/fortinet/enabled", headers=admin_csrf).status_code == 200
+            assert admin.post(ENDPOINT, headers=admin_csrf).status_code == 503
+        finally:
+            with owner.begin() as conn:
+                conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
+                conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
+            monkeypatch.delenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", raising=False)

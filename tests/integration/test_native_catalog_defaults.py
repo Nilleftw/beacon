@@ -2,13 +2,16 @@
 
 import os
 import secrets
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from beacon.vendor_modules import projected_product_generation, publish
 from tools import compose_service
+from tools.run_fortios_catalog import poll
 
 pytestmark = pytest.mark.integration
 
@@ -17,7 +20,7 @@ pytestmark = pytest.mark.integration
     ("", {"fortinet", "cisco"}), ("none", set()), ("cisco,juniper", {"cisco"}),
 ])
 def test_fresh_setup_activates_selected_catalogs_and_never_resets_installed_defaults(
-    initial, activated, monkeypatch,
+    initial, activated, monkeypatch, tmp_path,
 ):
     owner_url = os.environ.get("BEACON_DATABASE_URL")
     if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not owner_url:
@@ -63,13 +66,31 @@ def test_fresh_setup_activates_selected_catalogs_and_never_resets_installed_defa
             conn.execute(text(f'CREATE DATABASE "{database}"'))
         compose_service.setup()
         with engine.begin() as conn:
-            actual = set(conn.scalars(text("SELECT vendor FROM vendor_product_settings WHERE generation=1")))
-            assert actual == activated
+            assert set(conn.scalars(text("SELECT vendor FROM native_vendor_modules WHERE enabled"))) & {
+                "fortinet", "cisco"
+            } == activated
             assert not conn.scalar(text(
-                "SELECT count(*) FROM vendor_product_settings WHERE products IS NOT NULL"
+                "SELECT count(*) FROM vendor_product_settings WHERE products IS NOT NULL OR generation<>0"
             ))
-            # Simulate the preserved 0-generation policy of an existing installation.
-            conn.execute(text("UPDATE vendor_product_settings SET generation=0 WHERE vendor='fortinet'"))
+        monkeypatch.setenv("BEACON_RUNTIME_VENDOR_MODULES_DIR", str(tmp_path))
+        publish(engine, tmp_path)
+        for vendor, product in (("fortinet", "fortimanager"), ("cisco", "asa")):
+            directory = tmp_path / vendor
+            directory.mkdir()
+            refresh = Mock()
+            def stop(_seconds):
+                raise StopIteration
+
+            with pytest.raises(StopIteration):
+                poll(directory, refresh, sleep=stop, clock=lambda: 100,
+                     product_generation=lambda: projected_product_generation(vendor, product))
+            assert bool(refresh.call_count) == (vendor in activated)
+        with engine.begin() as conn:
+            # An existing installation's real product selection/generation is preserved.
+            conn.execute(text(
+                "UPDATE vendor_product_settings SET generation=7,products=ARRAY['fortios'] "
+                "WHERE vendor='fortinet'"
+            ))
             selection_query = text(
                 "SELECT vendor,products,generation FROM vendor_product_settings ORDER BY vendor"
             )

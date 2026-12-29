@@ -191,7 +191,8 @@ def publish(engine: Engine, directory: Path) -> None:
             raise ValueError("Incomplete native vendor module state")
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as file:
             try:
-                json.dump({"at": time.time(), "enabled": state, "products": {
+                json.dump({"at": time.time(), "enabled": state,
+                           "native_catalog_available": native_available(), "products": {
                     v: None if selected[v].products is None else sorted(selected[v].products or ())
                     for v in NATIVE
                 }, "generation": {v: selected[v].generation for v in NATIVE}}, file)
@@ -225,38 +226,40 @@ def projected_enabled(vendor: str, *, now: float | None = None) -> bool:
 
 
 def projected_product_enabled(vendor: str, product: str) -> bool:
-    if not projected_enabled(vendor):
-        return False
-    directory = projection_directory()
-    if directory is None:
-        return True
-    try:
-        with (directory / "state.json").open() as file:
-            value = json.loads(file.read(4096))
-        if not (0 <= time.time() - value["at"] < PROJECTION_TTL and value["enabled"][vendor] is True):
-            return False
-        selected = value["products"][vendor]
-        return selected is None or isinstance(selected, list) and product in selected
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
-        return False
+    return projected_product_generation(vendor, product) is not None
 
 
 def projected_product_generation(vendor: str, product: str) -> int | None:
-    if not projected_product_enabled(vendor, product):
+    selection = projected_catalog_selection(vendor)
+    if selection is None:
+        return None
+    products, generation = selection
+    return generation if products is None or product in products else None
+
+
+def projected_catalog_selection(vendor: str) -> tuple[frozenset[str] | None, int] | None:
+    # One atomic projection read supplies both the source gate and generation.
+    # Missing, stale, offline or excluded projections cannot start requests.
+    if vendor not in NATIVE or not native_available():
         return None
     directory = projection_directory()
     if directory is None:
-        return 0
+        return None, 0
     try:
         with (directory / "state.json").open() as file:
             value = json.loads(file.read(4096))
-        if not (0 <= time.time() - value["at"] < PROJECTION_TTL and value["enabled"][vendor] is True):
+        if not (0 <= time.time() - value["at"] < PROJECTION_TTL
+                and value["native_catalog_available"] is True
+                and value["enabled"][vendor] is True):
             return None
         selected = value["products"][vendor]
         generation = value["generation"][vendor]
-        if (selected is None or isinstance(selected, list) and product in selected
-                ) and type(generation) is int and generation >= 0:
-            return generation
+        if type(generation) is not int or generation < 0:
+            return None
+        if selected is None:
+            return None, generation
+        if isinstance(selected, list) and all(isinstance(item, str) for item in selected):
+            return frozenset(selected), generation
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         pass
     return None

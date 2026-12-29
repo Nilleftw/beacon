@@ -9,7 +9,7 @@ import pytest
 
 from beacon import fortios_lifecycle as models
 from beacon.fortinet_feed import HARDWARE_SOURCE, LIMIT, PRODUCTS, SOFTWARE_SOURCE, reference
-from beacon.refresh_lifecycle import refresh
+from beacon.refresh_lifecycle import lifecycle_selection, refresh
 
 
 def item(title, category="", end="2031-02-03"):
@@ -39,7 +39,7 @@ def snapshot(tmp_path, monkeypatch):
     path.write_text('{"hardware":{},"software":{}}')
     monkeypatch.setattr(models, "reference", lambda: reference(path))
 
-    def update(hw=feed("Hardware", hardware), sw=feed("Software", software)):
+    def update(hw=feed("Hardware", hardware), sw=feed("Software", software), **kwargs):
         def fetch(request):
             assert request.method == "GET" and not request.content
             assert not {"authorization", "cookie", "referer"}.intersection(request.headers)
@@ -50,7 +50,7 @@ def snapshot(tmp_path, monkeypatch):
                 return httpx.Response(body)
             return httpx.Response(200, stream=httpx.ByteStream(body))
 
-        refresh(path, httpx.MockTransport(fetch))
+        refresh(path, httpx.MockTransport(fetch), **kwargs)
 
     update()
     return path, update
@@ -88,6 +88,34 @@ def test_replace_and_reload(snapshot):
         ]
         == "2031-02-03"
     )
+
+
+def test_shared_lifecycle_updates_only_selected_verified_rows(snapshot):
+    path, update = snapshot
+    prior = reference(path)
+    update(feed("Hardware", hardware.replace("2031", "2032") + item("FAP-88Z", "FortiAP")),
+           feed("Software", software.replace("2031", "2032")), selected=frozenset({"fortios"}))
+    current = reference(path)
+    assert current["hardware"]["99Z"]["end_of_support"] == "2032-02-03"
+    assert current["hardware"]["FORTIAP:99Z"] == prior["hardware"]["FORTIAP:99Z"]
+    assert "FORTIAP:88Z" not in current["hardware"]
+    assert current["software"]["FortiOS"]["9.1"] == "2032-02-03"
+    assert current["software"]["FortiAP"] == prior["software"]["FortiAP"]
+    assert json.loads(path.read_text())["updated_products"] == ["fortios"]
+    old = path.read_bytes()
+    update(still_selected=lambda: False)
+    assert path.read_bytes() == old
+
+
+def test_lifecycle_intersection_has_no_invented_family_support(monkeypatch):
+    monkeypatch.setattr("beacon.refresh_lifecycle.projected_catalog_selection",
+                        lambda vendor: (frozenset({"fortiap_w2", "forticlient"}), 0))
+    assert lifecycle_selection() is None
+    monkeypatch.setattr("beacon.refresh_lifecycle.projected_catalog_selection",
+                        lambda vendor: (frozenset({"fortios", "fortiap_w2"}), 2))
+    assert lifecycle_selection() == (frozenset({"fortios"}), 2)
+    monkeypatch.setattr("beacon.refresh_lifecycle.projected_catalog_selection", lambda vendor: None)
+    assert lifecycle_selection() is None
 
 
 @pytest.mark.parametrize(

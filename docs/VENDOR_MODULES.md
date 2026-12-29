@@ -51,17 +51,25 @@ product IDs and rechecks months affected by the new selection. The MSRC
 documents and official shared CVE baseline are not product-specific downloads.
 No additional advisory source is substituted for native PSIRT or MSRC.
 
-Explicitly saving products starts verified selected firmware catalogs;
-individual automatic catalog controls remain in the vendor details. A
-deliberately disabled catalog remains disabled. On upgrade, the old enabled
-flags are kept until products are explicitly saved. Legacy disabled catalogs
-with a previous run are treated conservatively as deliberately stopped; the old
-format cannot distinguish an unused default-off catalog from one disabled
-before its first run. A newly selected family without a verified catalog
-does not gain firmware coverage. Shared vendor catalog feeds may still
-download other families, preserving prior verified records without importing
-new excluded-family catalog entries. Fortinet lifecycle is a shared feed;
-Cisco ASA lifecycle is checked only when ASA is selected.
+Product selection is the single configuration for advisory imports and available
+firmware, model, lifecycle and software release catalogs. An enabled vendor
+synchronizes every selected product with a verified catalog automatically,
+including the default All products selection. Native catalog availability is
+reported per product; products such as Cisco IOS and IOS XE with advisory
+coverage but no verified firmware catalog remain selectable. Microsoft uses
+MSRC advisory and Windows build data rather than a firmware catalog.
+
+On upgrade, previous individual native catalog preferences no longer control
+sync: a previously disabled catalog starts if its vendor and product are
+selected and the source is available. Existing inventory, firmware data,
+advisory evidence and remediation history are retained. Pausing a vendor or
+excluding a product stops new sync cycles for that scope; an active sync may
+finish. Offline and deployment availability gates still apply. Shared vendor
+catalog feeds may still download other families, preserving prior verified
+records without importing new excluded-family catalog entries. Fortinet lifecycle uses a shared RSS feed only when at least one selected
+product has verified lifecycle support. The feed is validated as a whole;
+previously verified rows for excluded families are retained unchanged. Cisco
+ASA lifecycle is checked only when ASA is selected.
 
 System status separates the per-vendor advisory/import status, retained
 records and catalog coverage from the shared archive download. A verified

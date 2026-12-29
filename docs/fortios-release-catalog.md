@@ -115,12 +115,12 @@ also disables the catalog worker. Manual entry remains available.
 
 ## Other product catalogs
 
-The same `fortios-catalog` worker also polls optional product sources when
-`BEACON_FORTIOS_SYNC_DIR` is mounted. These controls are off on first start; each
-can be enabled in **Settings → Sources → Firmware catalogs**. Only FortiOS
-has a manual **Sync now** action; the rest run automatically when enabled.
-An unavailable control means the appropriate worker has not initialized its
-state. Use an image that contains these adapters.
+The same `fortios-catalog` worker polls verified product sources when
+`BEACON_FORTIOS_SYNC_DIR` is mounted. In **Settings → Sources → Vendor modules**,
+expand a vendor and choose monitored products. Available catalogs for selected
+products synchronize automatically while that vendor is enabled. No separate
+catalog toggle or manual sync action is required. An unavailable status means
+the deployment does not run the appropriate source or its state is unavailable.
 
 | Product | Evidence | Important limitation |
 | --- | --- | --- |

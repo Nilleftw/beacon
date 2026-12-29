@@ -92,6 +92,21 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
         from datetime import UTC, datetime
         assert history.call_args.kwargs["cutoff"].year == datetime.now(UTC).year
         assert cisco.call_args.kwargs["history_years"] == 1
+        # ASA lifecycle uses the authoritative product selection and explicit
+        # offline availability, independently of prior retained lifecycle rows.
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['ios_xe'] "
+                              "WHERE vendor='cisco'"))
+        monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), "--once",
+                                        "--supported-families", "--include-history"])
+        assert run_cisco_source_worker.main() == 0
+        assert lifecycle.call_count == 1
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['asa'] "
+                              "WHERE vendor='cisco'"))
+        monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
+        assert run_cisco_source_worker.main() == 0
+        assert lifecycle.call_count == 1
     finally:
         with owner.begin() as conn:
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
@@ -180,7 +195,18 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             assert {r["vendor"] for r in rows} == NATIVE | ARCHIVE
             assert all(r["enabled"] and r["retained"] == 1 for r in rows if r["source_kind"] == "native")
             assert not viewer.get(path).json()["can_manage"]
+            products_by_vendor = {
+                row["vendor"]: {entry["id"]: entry for entry in row["products"]} for row in rows
+            }
+            assert products_by_vendor["cisco"]["asa"]["catalog_kind"] == "firmware"
+            assert products_by_vendor["cisco"]["ios_xe"]["catalog"] is False
+            assert products_by_vendor["ubiquiti"]["unifi network application"]["catalog_kind"] == "software"
+            assert all(not entry["catalog"] for entry in products_by_vendor["microsoft"].values())
             product_path = path + "/cisco/products"
+            # Saving an unchanged All selection no longer opts in or increments the cursor.
+            assert admin.put(product_path, headers=admin_csrf, json={"products": None}).status_code == 200
+            cisco = next(row for row in admin.get(path).json()["items"] if row["vendor"] == "cisco")
+            assert cisco["product_generation"] == 0
             assert viewer.put(product_path, headers=viewer_csrf,
                               json={"products": ["asa"]}).status_code == 403
             assert admin.put(product_path, json={"products": ["asa"]}).status_code == 403
@@ -272,11 +298,12 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             from beacon.vendor_modules import projected_product_enabled, projected_product_generation
             from tools.run_fortios_catalog import poll
 
-            assert projected_product_generation("fortinet", "fortimanager") == 1
+            assert projected_product_generation("fortinet", "fortimanager") == 0
             assert projected_product_generation("cisco", "asa") is None
             refresh = Mock()
             worker_dir = tmp_path / "fortimanager"
             worker_dir.mkdir()
+            (worker_dir / "state.json").write_text(json.dumps({"enabled": False, "operator_override": False}))
             def stop(_seconds):
                 raise StopIteration
 
@@ -286,9 +313,10 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
                      module_enabled=lambda: projected_product_enabled("fortinet", "fortimanager"),
                      product_generation=lambda: projected_product_generation("fortinet", "fortimanager"))
             refresh.assert_called_once()
+            assert json.loads((worker_dir / "state.json").read_text())["operator_override"] is False
             # An idempotent enable request must not increment generation again.
             assert admin.put(f"{path}/fortinet/enabled", headers=admin_csrf).json() == {"enabled": True}
-            assert projected_product_generation("fortinet", "fortimanager") == 1
+            assert projected_product_generation("fortinet", "fortimanager") == 0
             with owner.begin() as conn:
                 retained = conn.execute(
                     text("SELECT vendor,vendor_advisory_id,raw_evidence FROM advisory_revisions")

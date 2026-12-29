@@ -33,7 +33,7 @@ for(const width of [1512,390,320])test('Settings exposes optional sources and KE
  const kev=page.locator('[aria-label="CISA KEV"]');
  const toggle=kev.getByRole('switch',{name:'Automatic CISA KEV sync'});
  await expect(kev).toContainText('No verified CISA KEV catalog is available.');
- await expect(page.getByText('FortiOS catalog sync',{exact:true})).toBeVisible();
+ await expect(page.getByText('FortiOS catalog sync',{exact:true})).toHaveCount(0);
  await expect(page.getByText('Cisco Software Checker',{exact:true})).toBeVisible();
  if(width===1512)await toggle.press('Space');else await kev.getByText('Off',{exact:true}).click();
  await expect(toggle).toBeChecked();
@@ -60,37 +60,42 @@ for(const width of [1512,390,320])test('Settings exposes optional sources and KE
  await expect(main.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
 });
 
-test('Fortinet product toggles have independent state and explicit permission',async({page},testInfo)=>{
+test('Fortinet has one product selection and no native catalog switches',async({page},testInfo)=>{
  await page.setViewportSize({width:1512,height:982});
  const writes=[];
+ const row={vendor:'fortinet',source_kind:'native',enabled:true,ready:true,retained:100,deployment_available:true,
+  selected_products:null,product_generation:0,products:[
+   {id:'fortimanager',name:'FortiManager',catalog:true,catalog_kind:'firmware'},
+   {id:'fortianalyzer',name:'FortiAnalyzer',catalog:true,catalog_kind:'firmware'},
+   {id:'forticlient_ems',name:'FortiClient EMS',catalog:true,catalog_kind:'software'},
+   {id:'forticlient',name:'FortiClient',catalog:false,catalog_kind:'none'}]};
  await page.route(/\/(?:api|auth)\//,route=>{
   const request=route.request(),{pathname}=new URL(request.url());
-  const product=/^\/api\/product-releases\/([^/]+)\/sync(?:\/(enabled|disabled))?$/.exec(pathname);
   if(pathname==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
-  if(product){
-   const [,key,setting]=product;
-   if(setting){
-    expect(request.method()).toBe('PUT');
-    writes.push([key,setting]);
-   }
-   const enabled=setting==='enabled';
-   return route.fulfill({json:{can_manage:key!=='fortiauthenticator',phase:enabled?'ready':'disabled',enabled}});
+  if(pathname==='/api/context')return route.fulfill({json:{vendor_modules:true}});
+  if(pathname==='/api/vendor-modules')return route.fulfill({json:{items:[row],can_manage:true}});
+  if(pathname==='/api/vendor-modules/fortinet/products'&&request.method()==='PUT'){
+   row.selected_products=request.postDataJSON().products;row.product_generation++;writes.push(row.selected_products);
+   return route.fulfill({json:{selected_products:row.selected_products}});
   }
+  if(request.method()==='PUT')throw Error('Unexpected legacy mutation '+pathname);
   if(pathname.endsWith('/sync'))return route.fulfill({json:{phase:'not_configured'}});
   return route.fulfill({json:{items:[],total:0,has_more:false}});
  });
  await page.goto('/#/settings/sources');
- const fmg=page.getByRole('switch',{name:'Automatic FortiManager sync'});
- const faz=page.getByRole('switch',{name:'Automatic FortiAnalyzer sync'});
- const ems=page.getByRole('switch',{name:'Automatic FortiClient EMS sync'});
- await expect(ems).not.toBeChecked();
- await expect(page.getByRole('switch',{name:'Automatic FortiAuthenticator sync'})).toHaveCount(0);
- await fmg.press('Space');
- await expect(fmg).toBeChecked();
- await expect(faz).not.toBeChecked();
- await page.locator('[aria-label="FortiAnalyzer catalog sync"]').getByText('Off',{exact:true}).click();
- await expect(faz).toBeChecked();
- expect(writes).toEqual([['fortimanager','enabled'],['fortianalyzer','enabled']]);
+ await page.getByRole('button',{name:'Coverage for Fortinet'}).click();
+ const selection=page.getByRole('group',{name:'Product selection'});
+ await expect(selection.getByRole('group',{name:'Advisories + firmware catalog'}).getByRole('checkbox',{name:'FortiManager'})).toBeChecked();
+ await expect(selection.getByRole('group',{name:'Advisories + software release catalog'}).getByRole('checkbox',{name:'FortiClient EMS'})).toBeChecked();
+ await expect(selection.getByRole('group',{name:'Advisories only'}).getByRole('checkbox',{name:'FortiClient',exact:true})).toBeChecked();
+ await expect(page.getByRole('button',{name:'Save products'})).toBeDisabled();
+ await expect(page.getByRole('switch',{name:/Automatic Forti/})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Firmware catalogs'})).toHaveCount(0);
+ await page.getByText('All products (including future products)',{exact:true}).click();
+ await selection.getByRole('checkbox',{name:'FortiManager'}).press('Space');
+ await page.getByRole('button',{name:'Save products'}).press('Enter');
+ await expect(page.getByText('Product selection saved.')).toBeVisible();
+ expect(writes).toEqual([['fortimanager']]);
  await expect(page.locator('html')).toHaveClass('cds--g100');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(1512);
  await page.screenshot({path:testInfo.outputPath('product-settings.png'),fullPage:true,animations:'disabled'});

@@ -136,7 +136,7 @@ from beacon.vendor_modules import (
     projection_worker,
     publish_if_configured,
 )
-from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS, all_policies, canonical
+from beacon.vendor_products import NATIVE_CATALOG_PRODUCTS, all_policies, canonical, catalog_kind
 from beacon.vendor_products import PRODUCTS as VENDOR_PRODUCTS
 from beacon.vendor_products import policy as product_policy
 from beacon.vendor_products import validate as validate_products
@@ -865,75 +865,64 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             for row in read_catalog(directory)
         ]}
 
-    def catalog_excluded(vendor: str, product: str) -> bool:
-        with engine.begin() as conn:
-            return not product_policy(conn, vendor).catalog_includes(vendor, NATIVE_CATALOG_PRODUCTS[product])
-
     def module_paused(vendor: str) -> bool:
         with engine.begin() as conn:
             return not native_state(conn).get(vendor, False)
 
-    @app.get("/api/product-releases/{product}/sync")
-    def product_sync_status(product: str, request: Request) -> dict[str, object]:
+    def catalog_policy(vendor: str, product: str) -> tuple[bool, bool, int]:
+        with engine.begin() as conn:
+            selection = product_policy(conn, vendor)
+            return (not native_state(conn).get(vendor, False),
+                    not selection.catalog_includes(vendor, NATIVE_CATALOG_PRODUCTS[product]),
+                    selection.generation)
+
+    def catalog_control_status(directory: Path | None, vendor: str, product: str,
+                               *, allow_refresh: bool = False) -> dict[str, object]:
         import time
 
-        from beacon.fortios_sync import read, status
+        from beacon.fortios_sync import catalog_status, read
+
+        paused, excluded, generation = catalog_policy(vendor, product)
+        available = native_available()
+        try:
+            raw = read(directory)
+        except (OSError, ValueError):
+            raw = {}
+        current = catalog_status(raw, time.time(), generation, paused=paused, excluded=excluded,
+                                 available=available, configured=directory is not None)
+        return {**current, "module_paused": paused, "product_excluded": excluded,
+                "selection_managed": True, "can_manage": False,
+                "can_request_refresh": allow_refresh and current["phase"] == "ready"}
+
+    @app.get("/api/product-releases/{product}/sync")
+    def product_sync_status(product: str, request: Request) -> dict[str, object]:
         from beacon.product_releases import PRODUCTS, directories
 
-        principal, _ = request_scope(request)
-        directory = directories().get(product)
-        if directory is None:
-            return {"phase": "not_configured"}
-        try:
-            state = read(directory)
-            if "enabled" not in state:
-                return {"phase": "unavailable"}
-            return {"can_manage": can_manage_source_sync(principal),
-                    "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
-                    "product_excluded": catalog_excluded(PRODUCTS[product].vendor.lower(), product),
-                    **status(state, time.time())}
-        except (OSError, ValueError):
-            return {"phase": "unavailable"}
+        request_scope(request)
+        if product not in PRODUCTS:
+            raise HTTPException(404)
+        return catalog_control_status(directories().get(product), PRODUCTS[product].vendor.lower(), product)
 
     @app.put("/api/product-releases/{product}/sync/{setting}")
     def product_sync_configure(
         product: str, setting: Literal["enabled", "disabled"], request: Request,
     ) -> dict[str, object]:
-        import time
-
-        from beacon.fortios_sync import configure, read
-        from beacon.product_releases import PRODUCTS, directories
+        from beacon.product_releases import directories
 
         require_source_sync_operator(request)
-        directory = directories().get(product)
-        if directory is None:
+        if directories().get(product) is None:
             raise HTTPException(status_code=503, detail={"code": "PRODUCT_SYNC_NOT_CONFIGURED"})
-        try:
-            if "enabled" not in read(directory):
-                raise ValueError("Worker has not initialized")
-            return {"can_manage": True, "module_paused": module_paused(PRODUCTS[product].vendor.lower()),
-                    "product_excluded": catalog_excluded(PRODUCTS[product].vendor.lower(), product),
-                    **configure(directory, setting == "enabled", time.time())}
-        except (OSError, ValueError):
-            raise HTTPException(status_code=503, detail={"code": "PRODUCT_SYNC_UNAVAILABLE"}) from None
+        # Obsolete clients may still have the old per-catalog switch. Reject
+        # those writes without changing either source policy or legacy files.
+        raise HTTPException(status_code=409, detail={"code": "CATALOG_SELECTION_MANAGED"})
 
     @app.get("/api/fortios-releases/sync")
     def fortios_sync_status(request: Request) -> dict[str, object]:
-        import time
-
-        from beacon.fortios_sync import configured_directory, read, status
+        from beacon.fortios_sync import configured_directory
 
         principal, _ = request_scope(request)
-        directory = configured_directory()
-        if directory is None:
-            return {"phase": "not_configured"}
-        manage = can_manage_source_sync(principal)
-        try:
-            return {"can_manage": manage, "module_paused": module_paused("fortinet"),
-                    "product_excluded": catalog_excluded("fortinet", "fortios"),
-                    **status(read(directory), time.time())}
-        except (OSError, ValueError):
-            return {"phase": "unavailable"}
+        return catalog_control_status(configured_directory(), "fortinet", "fortios",
+                                      allow_refresh=can_manage_source_sync(principal))
 
     @app.post("/api/fortios-releases/sync", status_code=202)
     def fortios_sync_requested(request: Request) -> dict[str, object]:
@@ -947,38 +936,33 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         directory = configured_directory()
         if directory is None:
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
-        if module_paused("fortinet"):
+        paused, excluded, _ = catalog_policy("fortinet", "fortios")
+        if paused:
             raise HTTPException(409, detail={"code": "VENDOR_MODULE_PAUSED"})
-        if catalog_excluded("fortinet", "fortios"):
+        if excluded:
             raise HTTPException(409, detail={"code": "PRODUCT_EXCLUDED"})
+        if not native_available():
+            raise HTTPException(503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"})
         try:
-            state = request_refresh(directory, time.time())
+            current = request_refresh(directory, time.time(), effective_enabled=True)
         except (OSError, ValueError):
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"}) from None
-        if state["phase"] == "unavailable":
+        if current["phase"] == "unavailable":
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"})
-        return {"can_manage": True, **state}
+        return {"can_manage": False, "selection_managed": True, **current}
 
     @app.put("/api/fortios-releases/sync/{setting}")
     def fortios_sync_configure(
         request: Request, setting: Literal["enabled", "disabled"],
     ) -> dict[str, object]:
-        import time
-
-        from beacon.fortios_sync import configure, configured_directory
+        from beacon.fortios_sync import configured_directory
 
         principal, _ = request_scope(request, write=True)
         if not can_manage_source_sync(principal):
             raise PermissionError("Operator required")
-        directory = configured_directory()
-        if directory is None:
+        if configured_directory() is None:
             raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_NOT_CONFIGURED"})
-        try:
-            return {"can_manage": True, "module_paused": module_paused("fortinet"),
-                    "product_excluded": catalog_excluded("fortinet", "fortios"),
-                    **configure(directory, setting == "enabled", time.time())}
-        except (OSError, ValueError):
-            raise HTTPException(status_code=503, detail={"code": "FORTIOS_SYNC_UNAVAILABLE"}) from None
+        raise HTTPException(status_code=409, detail={"code": "CATALOG_SELECTION_MANAGED"})
 
     def kev_control_status(directory: Path | None, *, manage: bool) -> dict[str, object]:
         import time
@@ -1515,7 +1499,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     item["catalogs"] = native_catalogs(vendor, selection, enabled=bool(item["enabled"]),
                                                        available=bool(item["deployment_available"]))
                 item["products"] = [
-                    {"id": key, "name": label} for key, label in VENDOR_PRODUCTS[vendor].items()
+                    {"id": key, "name": label, "catalog": kind != "none", "catalog_kind": kind}
+                    for key, label in VENDOR_PRODUCTS[vendor].items()
+                    for kind in (catalog_kind(vendor, key),)
                 ]
                 item["selected_products"] = None if selection.products is None else sorted(selection.products)
                 item["product_generation"] = selection.generation
@@ -1556,7 +1542,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             row = conn.execute(text(
                 "SELECT products,generation FROM vendor_product_settings WHERE vendor=:vendor FOR UPDATE"
             ), {"vendor": vendor}).one()
-            if row.products != wanted or row.generation == 0:
+            if row.products != wanted:
                 conn.execute(text("UPDATE vendor_product_settings SET products=:products, "
                                   "generation=generation+1 "
                                   "WHERE vendor=:vendor"), {"vendor": vendor, "products": wanted})
@@ -1602,15 +1588,6 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 conn.execute(text("""
                     UPDATE native_vendor_modules SET enabled=:enabled WHERE vendor=:vendor
                 """), {"enabled": enabled, "vendor": vendor})
-                if enabled and not before and vendor in {"fortinet", "cisco"}:
-                    # Enabling a vendor is an explicit choice to use its
-                    # selected products. Generation zero is an installation
-                    # which has not opted into the selected public catalogs.
-                    # Previously applied selections remain unchanged.
-                    conn.execute(text("""
-                        UPDATE vendor_product_settings SET generation=1
-                        WHERE vendor=:vendor AND generation=0
-                    """), {"vendor": vendor})
             elif archive_configured() and vendor in ARCHIVE:
                 before = conn.scalar(
                     text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR UPDATE"),

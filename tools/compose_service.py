@@ -504,15 +504,6 @@ def setup() -> None:
                             "WHERE vendor=ANY(%s)",
                             (sorted(selected & ARCHIVE), sorted(ARCHIVE)),
                         )
-                # All products are already selected on a fresh install. Signal
-                # the public-only catalog projection once, for enabled native
-                # vendors, without changing preferences on an existing install.
-                conn.execute("""
-                    UPDATE vendor_product_settings AS p SET generation=1
-                    FROM native_vendor_modules AS n
-                    WHERE n.vendor=p.vendor AND n.enabled AND p.generation=0
-                    AND p.vendor IN ('fortinet','cisco')
-                """)
                 conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
                              (tenant, "Beacon workspace"))
                 for principal, role in ((operator, "admin"), (evaluator, "analyst")):

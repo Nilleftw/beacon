@@ -1,13 +1,20 @@
 """Public-only gating state, fail-closed readers and egress isolation."""
 
 import json
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 import yaml
 
-from beacon.vendor_modules import ARCHIVE, NATIVE, initial_selection, projected_enabled
+from beacon.vendor_modules import (
+    ARCHIVE,
+    NATIVE,
+    initial_selection,
+    projected_enabled,
+    projected_product_generation,
+)
 from tools import compose_checker, run_fortinet_lifecycle
 from tools.run_fortios_catalog import poll
 
@@ -41,6 +48,35 @@ def test_projection_fails_closed_when_missing_invalid_or_stale(tmp_path, monkeyp
     assert not projected_enabled("cisco", now=100)
 
 
+def test_catalog_projection_is_one_authoritative_offline_and_product_gate(tmp_path, monkeypatch):
+    monkeypatch.setenv("BEACON_RUNTIME_VENDOR_MODULES_DIR", str(tmp_path))
+    path = tmp_path / "state.json"
+    value = {"at": time.time(), "native_catalog_available": True, "enabled": {"cisco": True},
+             "products": {"cisco": ["asa"]}, "generation": {"cisco": 0}}
+
+    def write():
+        path.write_text(json.dumps(value))
+
+    write()
+    assert projected_product_generation("cisco", "asa") == 0
+    assert projected_product_generation("cisco", "ftd") is None
+    value["enabled"]["cisco"] = False
+    write()
+    assert projected_product_generation("cisco", "asa") is None
+    value["enabled"]["cisco"] = True
+    value["native_catalog_available"] = False
+    write()
+    assert projected_product_generation("cisco", "asa") is None
+    value["native_catalog_available"] = True
+    value["at"] = time.time() - 60
+    write()
+    assert projected_product_generation("cisco", "asa") is None
+    value["at"] = time.time()
+    write()
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
+    assert projected_product_generation("cisco", "asa") is None
+
+
 class StopWorker(Exception):
     pass
 
@@ -66,7 +102,7 @@ def test_catalog_module_pause_preserves_preferences_and_resumes(tmp_path):
 
 
 def test_lifecycle_and_checker_make_no_outbound_calls_when_paused(monkeypatch):
-    monkeypatch.setattr(run_fortinet_lifecycle, "projected_enabled", lambda _vendor: False)
+    monkeypatch.setattr(run_fortinet_lifecycle, "lifecycle_selection", lambda: None)
     monkeypatch.setattr(run_fortinet_lifecycle.time, "sleep", Mock(side_effect=StopWorker))
     subprocess = Mock()
     monkeypatch.setattr(run_fortinet_lifecycle.subprocess, "run", subprocess)

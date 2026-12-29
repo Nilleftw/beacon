@@ -62,11 +62,23 @@ function advisorySync(row,download,nativeHealth,msrc){
   row.archive_parse_failures>0?{kind:'caution-minor',label:'Indexed with parse failures'}:{kind:'succeeded',label:'Indexed'}:{kind:'not-started',label:'Index pending'};
 }
 const syncIndicator=status=><IconIndicator kind={status.kind} label={status.label}/>;
+const capabilityGroups=[
+ {id:'firmware',label:'Advisories + firmware catalog'},
+ {id:'software',label:'Advisories + software release catalog'},
+ {id:'windows',label:'Advisories + Windows build data'},
+ {id:'advisories',label:'Advisories only'},
+ {id:'unknown',label:'Advisories (catalog support not recorded)'},
+];
+function productCapability(row,product){
+ if(row.vendor==='microsoft')return 'windows';
+ if(product.catalog===true)return product.catalog_kind==='software'?'software':'firmware';
+ return product.catalog===false?'advisories':'unknown';
+}
 function ProductSelection({row,canManage,onSaved,confirmed}){
  const original=row.selected_products??null;
  const [all,setAll]=useState(original===null),[selected,setSelected]=useState(original??[]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(false);
- const changed=row.product_generation===0||(all?original!==null:original===null||JSON.stringify([...selected].sort())!==JSON.stringify([...original].sort()));
+ const changed=all?original!==null:original===null||JSON.stringify([...selected].sort())!==JSON.stringify([...original].sort());
  async function save(event){
   event.preventDefault();
   if(!changed||busy||!canManage||!all&&!selected.length)return;
@@ -77,30 +89,37 @@ function ProductSelection({row,canManage,onSaved,confirmed}){
   }catch{setError(true);}
   finally{setBusy(false);}
  }
- const labels=(row.products??[]).filter(p=>original===null||original.includes(p.id)).map(p=>p.name);
+ const groups=capabilityGroups.map(group=>({...group,products:(row.products??[]).filter(product=>productCapability(row,product)===group.id)})).filter(group=>group.products.length);
+ const retainedGroups=groups.map(group=>({...group,products:group.products.filter(product=>original===null||original.includes(product.id))})).filter(group=>group.products.length);
  return <Stack gap={3}>
   <h3>Products</h3>
-  <p className="settings-section-description">Select product families for new imports and applicable catalogs. Advisories covering any selected product are included. Unknown scope and previously retained advisories are still evaluated; existing work is not removed. Fresh installs and newly enabled vendors start selected verified catalogs automatically. Existing installations retain catalog preferences; save products to apply the selected catalogs. Catalogs explicitly turned off stay off.</p>
+  <p className="settings-section-description">Selected products synchronize advisories and available verified catalogs automatically while the vendor is enabled. Advisories covering any selected product are included; unclear scope and previously retained evidence remain evaluated. Existing work is retained.</p>
   {row.excluded_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.excluded_inventory+(row.excluded_inventory===1?' active device uses an excluded product':' active devices use excluded products')} subtitle="New advisories for those products may not be imported. Existing findings and revisions are retained."/>}
   {row.unrecognized_inventory>0&&<InlineNotification kind="warning" hideCloseButton title={row.unrecognized_inventory+(row.unrecognized_inventory===1?' active device has an unrecognized product identity':' active devices have unrecognized product identities')} subtitle="Product coverage cannot be confirmed. Review their inventory identities before relying on this selection."/>}
   {canManage?<Form onSubmit={save}><Stack gap={3}>
-   <CheckboxGroup legendText="Advisory product selection">
+   <CheckboxGroup legendText="Product selection"><Stack gap={3}>
     <Checkbox id={'products-all-'+row.vendor} labelText="All products (including future products)" checked={all} disabled={busy}
      onChange={(_,event)=>{setAll(event.checked);if(!event.checked)setSelected(original??[]);}}/>
-    <Grid fullWidth>{(row.products??[]).map(product=><Column key={product.id} sm={4} md={4} lg={4}>
-     <Checkbox id={'products-'+row.vendor+'-'+product.id.replaceAll(' ','-')} labelText={product.name} checked={all||selected.includes(product.id)}
-      disabled={busy||all} onChange={(_,event)=>setSelected(previous=>event.checked?[...previous,product.id]:previous.filter(id=>id!==product.id))}/>
-    </Column>)}</Grid>
-   </CheckboxGroup>
+    {groups.map(group=><Stack key={group.id} gap={2}>
+     <h4 id={'product-capability-'+row.vendor+'-'+group.id}>{group.label}</h4>
+     <Grid fullWidth role="group" aria-labelledby={'product-capability-'+row.vendor+'-'+group.id}>{group.products.map(product=><Column key={product.id} sm={4} md={4} lg={4}>
+      <Checkbox id={'products-'+row.vendor+'-'+product.id.replaceAll(' ','-')} labelText={product.name} checked={all||selected.includes(product.id)}
+       disabled={busy||all} onChange={(_,event)=>setSelected(previous=>event.checked?[...previous,product.id]:previous.filter(id=>id!==product.id))}/>
+     </Column>)}</Grid>
+    </Stack>)}
+   </Stack></CheckboxGroup>
    {!all&&!selected.length&&<p>Select at least one product, or pause the vendor instead.</p>}
    <div className="field-actions"><Button type="submit" size="sm" disabled={busy||!changed||!all&&!selected.length}>Save products</Button></div>
    {error&&<InlineNotification kind="error" hideCloseButton title="Could not save product selection."/>}
    {confirmed&&!changed&&<InlineNotification kind="success" hideCloseButton title="Product selection saved." subtitle="New sync cycles use the saved selection."/>}
-  </Stack></Form>:<p>{original===null?'All products':labels.join(', ')}</p>}
+  </Stack></Form>:<Stack gap={2}>
+   {original===null&&<p>All products (including future products)</p>}
+   <dl className="record-facts">{retainedGroups.map(group=><div key={group.id}><dt>{group.label}</dt><dd>{group.products.map(product=>product.name).join(', ')}</dd></div>)}</dl>
+  </Stack>}
  </Stack>;
 }
 
-export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevision=0,renderDetails}){
+export function CveVendors({vendorName,onSelectionChange,onNativeCatalogChange,lab=false,historyRevision=0,renderDetails}){
  const [data,setData]=useState(null);
  const compactQuery='(width < 82rem)';
  const compact=useCompactLayout(compactQuery);
@@ -109,7 +128,7 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
  const [resyncOpen,setResyncOpen]=useState(false),[resyncBusy,setResyncBusy]=useState(false),[resyncError,setResyncError]=useState(false);
  const resyncLauncher=useRef(null),resyncStatus=useRef(null);
  const path=lab?'/api/sources/cvelist':'/api/vendor-modules';
- const lastCatalogSuccess=useRef(null);
+ const lastCatalogSuccess=useRef(null),lastNativeCatalogSuccess=useRef(null);
  useEffect(()=>{
   if(busy)return;
   const controller=new AbortController();
@@ -122,14 +141,17 @@ export function CveVendors({vendorName,onSelectionChange,lab=false,historyRevisi
     onSelectionChange?.(next.items);
     const checked=JSON.stringify(next.items.filter(row=>catalogVendors.has(row.vendor)).map(row=>row.catalog_success_at));
     if(checked&&checked!==lastCatalogSuccess.current){lastCatalogSuccess.current=checked;window.dispatchEvent(new Event('vendor-catalog-changed'));}
-    const working=next.items.some(row=>row.enabled&&(!row.ready||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing')));
+    const nativeTimestamps=next.items.flatMap(row=>(row.catalogs??[]).filter(catalog=>catalog.last_success_at).map(catalog=>[catalog.id,catalog.last_success_at]));
+    const nativeRevision=JSON.stringify(nativeTimestamps);
+    if(nativeTimestamps.length&&nativeRevision!==lastNativeCatalogSuccess.current){lastNativeCatalogSuccess.current=nativeRevision;onNativeCatalogChange?.(controller.signal);}
+    const working=next.items.some(row=>row.enabled&&(!row.ready||(row.catalogs??[]).some(catalog=>catalog.selected&&['queued','running'].includes(catalog.phase))||catalogVendors.has(row.vendor)&&(!row.catalog_state||row.catalog_state==='paused'||row.catalog_state==='syncing')));
     const activeArchive=next.archive_status&&next.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
     if(working||activeArchive||next.items.some(row=>row.enabled&&row.deployment_available!==false))timer=setTimeout(load,working||next.archive_status?.state==='syncing'||next.archive_status?.recovery_pending?4000:30000);
    }catch{if(!controller.signal.aborted)setError('Could not load vendor modules.');}
   }
   load();
   return ()=>{controller.abort();clearTimeout(timer);};
- },[busy,onSelectionChange,path,historyRevision,productRevision]);
+ },[busy,onSelectionChange,onNativeCatalogChange,path,historyRevision,productRevision]);
  const nativeEnabled=data?.items.some(row=>row.source_kind==='native'&&row.enabled&&row.deployment_available!==false);
  useEffect(()=>{
   if(lab||busy||!nativeEnabled)return;

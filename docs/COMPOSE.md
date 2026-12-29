@@ -491,10 +491,14 @@ KEV schedule, if the service is running.
 
 ## Additional firmware catalogs
 
-Under **Settings → Sources**, Operators can independently enable FortiManager,
-FortiAnalyzer, FortiClient EMS, FortiAuthenticator, FortiSwitchOS, FortiAP,
-FortiAP-W2, Cisco ISE, Cisco ASA and Cisco FTD [release metadata](fortios-release-catalog.md). These
-catalogs start disabled; the existing FortiOS policy is unchanged. Fortinet
+Under **Settings → Sources → Vendor modules**, Operators select products once
+for both advisory imports and available verified firmware or software release
+catalogs. FortiManager, FortiAnalyzer, FortiClient EMS, FortiAuthenticator,
+FortiSwitchOS, FortiAP, FortiAP-W2, Cisco ISE, Cisco ASA and Cisco FTD have
+[documented release metadata](fortios-release-catalog.md). Catalog sources
+start automatically for selected products of enabled vendors; previously
+individually disabled catalogs follow the product and vendor selection after
+upgrade. Offline deployment gates still apply. Fortinet
 refreshes use the public Fortinet Documentation Library over HTTPS on TCP 443,
 with no credentials, inventory transfer or firmware image downloads. Cisco ASA
 reads exact published versions and model compatibility from `www.cisco.com:443`

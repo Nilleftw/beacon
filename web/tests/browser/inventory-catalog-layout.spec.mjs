@@ -86,6 +86,12 @@ for(const width of widths)test('Inventory catalog uses actual lists, evidence an
  await expect(main(page).getByRole('region',{name:'Model catalog',exact:true})).toHaveAccessibleDescription(
   'Device counts include all customers and decommissioned devices.');
  await expect(modelsTable.locator('tbody tr')).toHaveCount(models.length);
+ const modelFooter=main(page).getByRole('status',{name:'Models result count',exact:true});
+ await expect(modelFooter).toHaveText('5 models');
+ expect(await modelFooter.evaluate(el=>{
+  const style=getComputedStyle(el);
+  return parseFloat(style.marginBlockStart)>0&&parseFloat(style.paddingBlockEnd)===parseFloat(style.marginBlockStart);
+ })).toBe(true);
  await expect(modelsTable.getByRole('link',{name:'4 devices using ASA 5506-X'})).toBeVisible();
  await shot(page,info,'05-model-catalog',width);
  const filter=main(page).getByRole('button',{name:'Filter models',exact:true});

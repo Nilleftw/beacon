@@ -9,7 +9,7 @@ const records=[
  {...asset,id:'e',hostname:'west-unknown.example.test',version:null,responsible_team:'West'},
 ];
 
-async function fixture(page,baseURL,{available=true,empty=false}={}){
+async function fixture(page,baseURL,{available=true,empty=false,noDevices=false,many=false}={}){
  const origin=new URL(baseURL).origin;
  await page.addInitScript(()=>localStorage.setItem('beacon-workspace-team-v2',JSON.stringify('East')));
  await page.route('**/*',route=>{
@@ -25,7 +25,7 @@ async function fixture(page,baseURL,{available=true,empty=false}={}){
    case '/api/assets':{
     if(!available)return route.fulfill({status:503,json:{}});
     const scope=u.searchParams.get('team_scope');
-    return items((empty?[records[2]]:records).filter(d=>(scope===null||d.responsible_team===scope)&&
+    return items((noDevices?[]:empty?[records[2]]:many?Array.from({length:35},(_,i)=>({...records[2],id:"device-"+i,hostname:"device-"+i+".example.test"})):records).filter(d=>(scope===null||d.responsible_team===scope)&&
      (!d.retired_at||u.searchParams.get('include_retired')==='true')));
    }
    default:return /^\/(?:api|auth)\//.test(u.pathname)?items([]):route.continue();
@@ -65,3 +65,44 @@ for(const available of [true,false]){
   }
  });
 }
+
+for(const width of [1512,1065,390,320])test('Inventory count footer preserves inset for empty and populated tables at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
+ await fixture(page,baseURL,{noDevices:true});
+ await page.goto('/#/assets');
+ const footer=page.getByRole('status',{name:'Devices result count',exact:true});
+ const checkInsets=async()=>{
+  await footer.scrollIntoViewIfNeeded();
+  expect(await footer.evaluate(el=>{
+   const style=getComputedStyle(el),box=el.getBoundingClientRect(),range=document.createRange();
+   range.selectNodeContents(el);
+   const text=range.getBoundingClientRect();
+   const panel=el.closest('.inventory-tab-panel').getBoundingClientRect();
+   return parseFloat(style.paddingBlockEnd)>0&&parseFloat(style.marginBlockStart)>0&&
+    box.bottom-text.bottom>=parseFloat(style.paddingBlockEnd)-1&&panel.bottom>=box.bottom-1;
+  })).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ };
+ await expect(footer).toHaveText('0 devices');
+ await checkInsets();
+ await page.screenshot({path:info.outputPath('empty-dark.png'),animations:'disabled'});
+ await page.unrouteAll({behavior:'wait'});
+ await fixture(page,baseURL);
+ await page.reload();
+ await expect(footer).toHaveText('3 matching devices · 4 total');
+ await checkInsets();
+ await page.screenshot({path:info.outputPath('populated-dark.png'),animations:'disabled'});
+ await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await checkInsets();
+ await page.screenshot({path:info.outputPath('populated-light.png'),animations:'disabled'});
+ await page.getByRole('button',{name:'Dark mode',exact:true}).click();
+ await page.unrouteAll({behavior:'wait'});
+ await fixture(page,baseURL,{many:true});
+ await page.reload();
+ const pagination=page.getByLabel('Devices pagination',{exact:true});
+ await expect(pagination).toBeVisible();
+ await expect(pagination).toContainText('1–25 of 35');
+ await expect(footer).toHaveCount(0);
+ await pagination.scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('paginated-dark.png'),animations:'disabled'});
+});

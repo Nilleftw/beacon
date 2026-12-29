@@ -4,13 +4,15 @@ const native=['fortinet','cisco','microsoft'];
 const archive=['palo_alto','ubiquiti','juniper'];
 const timestamp='2026-12-28T15:00:00Z';
 
-for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[320,false],[1512,true,true]]){
- test('six-vendor module settings at '+width+'px'+(light?' in Light Mode':''),async({page},testInfo)=>{
+for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[320,true],[320,false],[1512,true,true]]){
+ test('six-vendor module settings at '+width+'px'+(light?' in Light Mode':operator?'':' as Viewer'),async({page},testInfo)=>{
   await page.setViewportSize({width,height:900});
   await page.clock.setFixedTime(new Date('2026-12-28T15:10:00Z'));
   let rows=[...native.map((vendor,i)=>({vendor,source_kind:'native',enabled:true,ready:true,available:null,retained:[600,1013,5254][i],deployment_available:true})),
    ...archive.map((vendor,i)=>({vendor,source_kind:'cvelist',enabled:false,ready:false,available:i===0?227:null,retained:i===0?227:0,catalog_state:'paused',deployment_available:true}))];
-  rows=rows.map(row=>({...row,product_generation:0,selected_products:null,products:row.vendor==='cisco'?[{id:'asa',name:'Cisco ASA'},{id:'ios_xe',name:'Cisco IOS XE'}]:row.vendor==='fortinet'?['FortiOS','FortiProxy','FortiManager','FortiManager Cloud','FortiAnalyzer','FortiAnalyzer Cloud','FortiAnalyzer-BigData','FortiAuthenticator','FortiMail','FortiPAM','FortiAP','FortiAP-W2','FortiSwitch','FortiWeb'].map(name=>({id:name.toLowerCase(),name})):[{id:row.vendor,name:row.vendor}]}));
+  rows=rows.map(row=>({...row,product_generation:0,selected_products:null,products:row.vendor==='cisco'?[{id:'asa',name:'Cisco ASA',catalog:true,catalog_kind:'firmware'},{id:'ios_xe',name:'Cisco IOS XE',catalog:false,catalog_kind:'none'}]:row.vendor==='fortinet'?['FortiOS','FortiProxy','FortiManager','FortiManager Cloud','FortiAnalyzer','FortiAnalyzer Cloud','FortiAnalyzer-BigData','FortiAuthenticator','FortiMail','FortiPAM','FortiAP','FortiAP-W2','FortiSwitch','FortiWeb'].map(name=>({id:name.toLowerCase(),name,catalog:['FortiOS','FortiManager','FortiAnalyzer','FortiAuthenticator','FortiAP','FortiAP-W2','FortiSwitch'].includes(name)})):[{id:row.vendor,name:row.vendor,catalog:row.vendor!=='microsoft'}]}));
+  rows[0].catalogs=[{id:'fortios',name:'FortiOS',selected:true,phase:'ready',last_success_at:timestamp,last_result:'success',release_count:40,model_count:20}];
+  rows[1].catalogs=[{id:'cisco-asa',name:'Cisco ASA',selected:true,phase:'queued',release_count:10,model_count:5}];
   const calls=[],productCalls=[];let history=3;
   await page.route(/\/(?:api|auth)\//,route=>{
    const request=route.request(),url=new URL(request.url());
@@ -70,6 +72,10 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await expect(page.getByLabel('Microsoft Security Response Center',{exact:true})).toBeVisible();
    await table.getByRole('button',{name:'Coverage for Microsoft'}).press('Enter');
    await table.getByRole('button',{name:'Coverage for Cisco'}).click();
+   await expect(page.getByRole('group',{name:'Product selection'})).toBeVisible();
+   await expect(page.getByRole('group',{name:'Advisories + firmware catalog'}).getByRole('checkbox',{name:'Cisco ASA'})).toBeChecked();
+   await expect(page.getByRole('group',{name:'Advisories only'}).getByRole('checkbox',{name:'Cisco IOS XE'})).toBeChecked();
+   await expect(page.getByRole('button',{name:'Save products'})).toBeDisabled();
    await page.getByText('All products (including future products)',{exact:true}).click();
    await expect(page.getByRole('checkbox',{name:'All products (including future products)'})).not.toBeChecked();
    await page.getByRole('checkbox',{name:'Cisco ASA',exact:true}).press('Space');
@@ -98,7 +104,8 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await table.getByRole('button',{name:'Pause Fortinet'}).click();
    await expect(table.getByRole('button',{name:'Enable Fortinet'})).toBeVisible();
    await expect(table.getByText(/600/)).toBeVisible();
-   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeDisabled();
+   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toHaveCount(0);
+   await expect(table.locator('tr[data-parent-row=true]').filter({hasText:'Fortinet'})).toContainText('Paused');
    await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    const sources=page.getByRole('table',{name:'Advisory sources'});
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('Paused');
@@ -111,19 +118,23 @@ for(const [width,operator,light=false] of [[1512,true],[1065,true],[390,true],[3
    await table.getByRole('button',{name:'Enable Fortinet'}).press('Enter');
    await expect(table.getByRole('button',{name:'Pause Fortinet'})).toBeVisible();
    await table.getByRole('button',{name:'Coverage for Fortinet'}).press('Enter');
-   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeEnabled();
+   await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toHaveCount(0);
+   await expect(table.locator('tr[data-parent-row=true]').filter({hasText:'Fortinet'})).toContainText('Synced');
    await page.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'System status'}).click();
    await expect(sources.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');
    expect(calls).toEqual([['microsoft','disabled'],['microsoft','enabled'],['fortinet','disabled'],['fortinet','enabled']]);
 
   }else{
    await expect(table.getByRole('button',{name:'Pause Fortinet'})).toHaveCount(0);
+   await expect(table.getByText('Advisories + firmware catalog',{exact:true})).toBeVisible();
+   await expect(table.getByText('Advisories only',{exact:true})).toBeVisible();
+   await expect(table.getByRole('checkbox')).toHaveCount(0);
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  });
 }
 
-for(const width of [1512,390])test('paused native catalog controls at '+width,async({page},testInfo)=>{
+for(const width of [1512,390])test('obsolete catalog controls are absent even in the lab at '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:900});
  await page.route(/\/(?:api|auth)\//,route=>{
   const request=route.request(),url=new URL(request.url());
@@ -137,12 +148,9 @@ for(const width of [1512,390])test('paused native catalog controls at '+width,as
  });
  await page.goto('/#/settings/sources');
  await expect(page.locator('html')).toHaveClass('cds--g100');
- const fortios=page.locator('[aria-label="FortiOS catalog sync"]');
- await expect(fortios.getByText('Paused',{exact:true})).toBeVisible();
- await expect(fortios.getByRole('switch',{name:'Automatic FortiOS sync'})).toBeDisabled();
- await fortios.getByRole('button',{name:'Details for FortiOS catalog sync'}).press('Enter');
- await expect(fortios.getByText('Vendor module paused. Source preferences are retained.')).toBeVisible();
- await expect(fortios.getByRole('button',{name:'Sync now'})).toHaveAttribute('aria-disabled','true');
+ await expect(page.getByRole('heading',{name:'Firmware catalogs'})).toHaveCount(0);
+ await expect(page.getByRole('switch',{name:'Automatic FortiOS sync'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Sync now'})).toHaveCount(0);
  const microsoft=page.locator('[aria-label="Microsoft Security Response Center"]');
  await expect(microsoft.getByText('Vendor module paused',{exact:true})).toBeVisible();
  await expect(microsoft.getByRole('switch',{name:'Automatic Microsoft advisory sync'})).toHaveCount(0);

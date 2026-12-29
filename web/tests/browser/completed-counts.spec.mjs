@@ -116,7 +116,7 @@ test('advisory lists and detail progress count the same completed work',async({p
  await tags.getByRole('button',{name:'Remove Work: 2 selected',exact:true}).press('Enter');
  await expect(table.locator('tbody>tr')).toHaveCount(4);
  await page.getByRole('tab',{name:'All',exact:true}).click();
- await expect(remaining(table.getByRole('row').filter({hasText:'Synthetic not yet assessed'}))).toHaveText('No assessment results');
+ await expect(remaining(table.getByRole('row').filter({hasText:'Synthetic not yet assessed'})).locator('.advisory-count-secondary')).toHaveText('Not assessed');
  await page.screenshot({path:testInfo.outputPath('advisories-1512.png')});
  await page.setViewportSize({width:390,height:844});
  await expect(visual(active)).toHaveText('2/5');

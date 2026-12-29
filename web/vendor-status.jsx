@@ -9,7 +9,6 @@ const status={
  syncing:{kind:'in-progress',label:'Syncing'},
  pending:{kind:'not-started',label:'Pending'},
  synced:{kind:'succeeded',label:'Synced'},
- off:{kind:'not-started',label:'Automatic sync off'},
 };
 export function catalogOverview(row){
  const enabled=row.module_enabled??row.enabled;
@@ -25,7 +24,7 @@ export function catalogOverview(row){
    relevant.some(c=>c.phase==='running')?status.syncing:
    complete===relevant.length?status.synced:
    complete>0?status.partial:active.length?status.pending:
-   relevant.every(c=>c.phase==='disabled')?status.off:status.unavailable;
+   status.unavailable;
   return {status:result,label:result?.label??'No verified catalog for selected products',
    counts:releases.toLocaleString('en')+' releases, '+models.toLocaleString('en')+' model identities',
    detail:relevant.length?complete+' of '+relevant.length+' selected catalogs synced':null};
