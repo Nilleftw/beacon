@@ -74,8 +74,10 @@ def test_fresh_setup_activates_selected_catalogs_and_never_resets_installed_defa
             ))
         monkeypatch.setenv("BEACON_RUNTIME_VENDOR_MODULES_DIR", str(tmp_path))
         publish(engine, tmp_path)
-        for vendor, product in (("fortinet", "fortimanager"), ("cisco", "asa")):
-            directory = tmp_path / vendor
+        for vendor, product in (("fortinet", "fortimanager"), ("cisco", "asa"), ("cisco", "ios"),
+                                ("cisco", "meraki_mx"), ("cisco", "meraki_z"),
+                                ("cisco", "meraki_mr"), ("cisco", "meraki_ms")):
+            directory = tmp_path / product
             directory.mkdir()
             refresh = Mock()
             def stop(_seconds):
@@ -91,10 +93,18 @@ def test_fresh_setup_activates_selected_catalogs_and_never_resets_installed_defa
                 "UPDATE vendor_product_settings SET generation=7,products=ARRAY['fortios'] "
                 "WHERE vendor='fortinet'"
             ))
+            conn.execute(text(
+                "UPDATE vendor_product_settings SET generation=8,products=ARRAY['meraki_mr'] "
+                "WHERE vendor='cisco'"
+            ))
             selection_query = text(
                 "SELECT vendor,products,generation FROM vendor_product_settings ORDER BY vendor"
             )
             prior = conn.execute(selection_query).all()
+        publish(engine, tmp_path)
+        for product in ("ios", "meraki_mx", "meraki_z", "meraki_mr", "meraki_ms"):
+            enabled = projected_product_generation("cisco", product) is not None
+            assert enabled == ("cisco" in activated and product == "meraki_mr")
         monkeypatch.setenv("BEACON_INITIAL_VENDOR_MODULES", "fortinet,cisco")
         compose_service.setup()
         with engine.connect() as conn:

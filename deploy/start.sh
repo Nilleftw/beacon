@@ -32,8 +32,8 @@ if [[ -n "$address" ]]; then
     printf '%s\n' 'Use a private LAN IPv4 address assigned to this server.' >&2; exit 2
   fi
 fi
-if [[ -n "$port" ]] && { ! [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] || ((port < 1024 || port > 65535)); }; then
-  printf '%s\n' 'Use a host port between 1024 and 65535.' >&2; exit 2
+if [[ -n "$port" && "$port" != 443 ]] && { ! [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] || ((port < 1024 || port > 65535)); }; then
+  printf '%s\n' 'Use host port 443 or a port between 1024 and 65535.' >&2; exit 2
 fi
 if [[ "$engine" != docker && "$engine" != podman ]]; then
   printf '%s\n' 'Use Docker Engine with Docker Compose v2.' >&2; exit 2

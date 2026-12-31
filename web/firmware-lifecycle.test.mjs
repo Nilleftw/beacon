@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
+import {advisorySupportNotice,asaInstalledFirmwareLifecycle,confirmedSupportEnded,firmwareLifecycle} from './firmware-lifecycle.mjs';
 import {firmwareReleases} from './lab-firmware.mjs';
 // Test-only API response. Never depend on a locally synced lifecycle file.
 const snapshot={
@@ -40,4 +40,22 @@ test('Cisco ASA 9.12 installed firmware uses the published branch retirement dat
  for(const version of ['9.16(4)67','9.120.4.67','9.12(4)xx','unknown',''])assert.equal(status(version),null);
  for(const product of ['Cisco FTD','Cisco IOS XE','Cisco Catalyst AP'])assert.equal(status('9.12.4.67',product),null);
  assert.equal(status('9.12.4.67','Cisco ASA','Other'),null);
+});
+
+test('advisory lifecycle retains support losses without future-date or unverified noise',()=>{
+ const source='https://example.test/vendor-notice';
+ const future={state:'announced',end_of_support:'2032-01-13',support_source:source,verified_release:'8.0.1'};
+ assert.equal(advisorySupportNotice(future,date),false);
+ assert.equal(advisorySupportNotice({...future,end_of_support:'2026-12-30'},date),false);
+ assert.equal(advisorySupportNotice({state:'unverified',verified_release:'8.0.1'},date),false);
+ assert.equal(advisorySupportNotice({state:'end_of_support',end_of_support:'2026-09-30'},date),false);
+ for(const details of [
+  {state:'end_of_support',end_of_support:'2026-09-30',support_source:source},
+  {state:'end_of_support',end_of_support:'2026-09-30',extended_support:'2028-03-31',support_source:source},
+  {state:'announced',end_of_support:'2027-03-31',security_support_ended:true,security_support:'2026-09-30',support_source:source},
+  {state:'vendor_eol',support_source:source},
+  {state:'vendor_legacy',vendor_lifecycle:'legacy',support_source:source},
+ ])assert.equal(advisorySupportNotice(details,date),true);
+ assert.equal(advisorySupportNotice({state:'vendor_vintage',vendor_lifecycle:'vintage',support_source:source},date),false);
+ assert.equal(advisorySupportNotice({state:'announced',security_support_ended:true,security_support:'2027-01-01',support_source:source},date),false);
 });

@@ -303,8 +303,9 @@ async function checkAdvisoryFilters(page) {
   const toggle=advisoryFilterToggle(page);
   const panel=advisoryFilterPanel(page);
   await toggle.press('Enter');
-  const severity=panel.getByRole('group',{name:'Severity',exact:true});
-  await severity.getByRole('checkbox',{name:'High',exact:true}).press('Space');
+  const severity=panel.getByRole('combobox',{name:/^Severity/});
+  await severity.press('Enter');
+  await panel.getByRole('option',{name:'High',exact:true}).click();
   await expect(high).toBeVisible();
   await expect(medium).toHaveCount(0);
   for (const cell of await column('severity').all()) {
@@ -744,7 +745,7 @@ async function checkFirmwareFocus(page) {
   await expect(tabs.getByRole('tab',{name:'Devices',exact:true})).toHaveText('Devices (1)');
   await selectTeam(page,'All teams');
   await expect(tabs.getByRole('tab',{name:'Devices',exact:true})).toHaveText('Devices (5)');
-  await expect(tabs.getByRole('tab',{name:'Firmware catalog',exact:true})).toHaveText(/^Firmware catalog \(\d+\)$/);
+  await expect(tabs.getByRole('tab',{name:'Firmware',exact:true})).toHaveText(/^Firmware \(\d+\)$/);
 }
 
 async function checkMobileTechnician(browser, width) {

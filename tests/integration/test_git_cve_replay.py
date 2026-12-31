@@ -89,9 +89,9 @@ def test_git_replay_selection_removal_policy_and_recovery(tenant_context, tmp_pa
     real_iter = selection.iter_git_records
     calls = []
 
-    def observe(repo, commit, prior):
+    def observe(repo, commit, prior, **kwargs):
         calls.append((commit, prior))
-        yield from real_iter(repo, commit, prior)
+        yield from real_iter(repo, commit, prior, **kwargs)
 
     monkeypatch.setattr(selection, "iter_git_records", observe)
     try:

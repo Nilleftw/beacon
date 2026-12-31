@@ -1,0 +1,14 @@
+# Optional private enterprise CA trust anchor, used with compose.tls.yaml.
+x-ca: &ca
+  volumes:
+    - type: bind
+      source: ${BEACON_TLS_CA_FILE:?Set the enterprise CA certificate PEM file}
+      target: /run/beacon/managed-tls/ca.pem
+      read_only: true
+      bind:
+        create_host_path: false
+services:
+  setup:
+    <<: *ca
+  web:
+    <<: *ca

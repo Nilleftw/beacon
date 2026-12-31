@@ -151,6 +151,7 @@ def _external_alert_context(row: Mapping[str, object], cves: list[str]) -> dict[
     """Only public vendor title and canonical product label from a scoped current finding."""
     from beacon.device_models import model_scope
     from beacon.fortinet import PRODUCTS
+    from beacon.vendor_products import PRODUCTS as VENDOR_PRODUCTS
     from beacon.windows import PRODUCTS as WINDOWS_PRODUCTS
 
     vendor = inventory_vendor(str(row.get("vendor", "")))
@@ -166,6 +167,8 @@ def _external_alert_context(row: Mapping[str, object], cves: list[str]) -> dict[
     elif vendor == "cisco":
         scope = model_scope(vendor, product)
         label = scope[1] if scope else None
+    else:
+        label = VENDOR_PRODUCTS.get(vendor, {}).get(product)
     title = row.get("advisory_title")
     normalized = " ".join(title.split()) if isinstance(title, str) else ""
     normalized = "".join(char for char in normalized if char.isprintable())

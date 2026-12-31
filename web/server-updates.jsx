@@ -8,6 +8,7 @@ import {recordedStatusLabels} from './recorded-status-labels.mjs';
 import {hasWindowsFix,WindowsFix,windowsPatchStep} from './windows-fix.jsx';
 
 export const serverUpdatesHref='#/server-updates';
+export const emptyServerUpdatesList={search:'',position:{page:1,size:25,expanded:[]},memberPages:{}};
 const numbers=new Intl.NumberFormat('en');
 const headers=[['hostname','Server',false],['customer','Customer / Site',false],['product','Product',false],
  ['installed','Installed build',false],['update','Fix',false],['affected','Confirmed affected',false],['review','Needs review',false]];
@@ -38,10 +39,14 @@ function useUpdates(params,stateKey){
  return [result?.key===key&&result?.stateKey===stateKey&&result?.attempt===attempt?result:null,()=>setAttempt(n=>n+1)];
 }
 function RequestError({error,retry}){
+ const retryWithFocus=()=>{
+  retry();
+  requestAnimationFrame(()=>document.getElementById('server-updates-table-table-region')?.focus({preventScroll:true}));
+ };
  return <Stack gap={3}>
   <InlineNotification lowContrast hideCloseButton kind="error"
    title={error.status===404?'This update group no longer has matching findings.':'Server updates could not be loaded.'}/>
-  <div><Button kind="ghost" size="sm" onClick={retry}>Retry</Button></div>
+  <div><Button kind="ghost" size="sm" onClick={retryWithFocus}>Retry</Button></div>
  </Stack>;
 }
 function ResultPages({label,position,setPosition,total}){
@@ -50,8 +55,7 @@ function ResultPages({label,position,setPosition,total}){
   page={position.page-1} totalItems={Math.ceil(total/position.size)}
   onChange={page=>setPosition(previous=>({...previous,page:page+1}))}/>;
 }
-function CVEs({item,team,refresh}){
- const [position,setPosition]=useState({page:1,size:25});
+function CVEs({item,team,refresh,position,setPosition,refreshGroup}){
  const [current,retry]=useUpdates(updateParams(team,position,item),refresh);
  const statusLabel={affected:'Confirmed affected',needs_review:'Needs review',reassessment_pending:'Reassessment pending'};
  // Group only identical assessment and workflow evidence within the fetched page.
@@ -62,20 +66,46 @@ function CVEs({item,team,refresh}){
   if(!groups.has(key))groups.set(key,{...finding,cves:[]});
   groups.get(key).cves.push(finding.cve);
  }
- const nextStep=windowsPatchStep({affected:item.affected>0,review:item.needs_review>0,
-  hasFix:hasWindowsFix(item.kb,item.fixed_build),pending:item.reassessment_pending>0,kind:item.fix_kind});
- return <RowDetailPanel><div className="advisory-finding-grid">
-  <FindingNextStep>{nextStep}</FindingNextStep>
-  <Stack as="section" gap={3} aria-label="CVE findings">
+ // The parent summary can outlive a removed group. Do not recommend
+ // remediation until a current member response confirms the group again.
+ const missing=current?.error?.status===404||Boolean(current?.data&&!current.data.total);
+ const verified=!missing&&Boolean(current?.data?.items.length);
+ useEffect(()=>{
+  if(!current?.data?.total)return;
+  const last=Math.max(1,Math.ceil(current.data.total/position.size));
+  if(position.page>last)setPosition(previous=>({...previous,page:last}));
+ },[current,position.page,position.size]);
+ // The list and the member page use separate backend snapshots. Its
+ // original aggregate counts may now be stale, and one page cannot
+ // establish the status of the entire group. Use current statuses only
+ // for a complete group; otherwise describe the conditional next step.
+ const members=current?.data?.items??[];
+ const complete=verified&&position.page===1&&members.length===current.data.total;
+ const affected=members.some(finding=>finding.status==='affected');
+ const review=members.some(finding=>finding.status==='needs_review');
+ const pending=members.some(finding=>finding.status==='reassessment_pending');
+ const hasFix=hasWindowsFix(item.kb,item.fixed_build);
+ const nextStep=!complete&&hasFix&&item.fix_kind!=='winre'
+  ?['For confirmed affected CVEs, install the listed update or a later applicable cumulative security update.',
+    'For Needs review, verify whether the affected component or role is installed first.',
+    'Record the installed build in Beacon.']
+  :complete&&pending&&!affected&&!review?'Wait for reassessment.'
+  :windowsPatchStep({affected:complete&&affected,review:!complete||review,
+    hasFix,pending:complete&&pending,kind:item.fix_kind});
+ return <RowDetailPanel><div className="advisory-finding-grid finding-reading-layout">
+  {verified&&<div className="finding-plan"><FindingNextStep landmark={false}>{nextStep}</FindingNextStep></div>}
+  <Stack gap={3} className="server-update-cve-findings">
    <h4>CVE findings</h4>
-   {current?.error?<RequestError error={current.error} retry={retry}/>:current?.data?<>
-    <ul aria-label="Individual CVE findings" className="server-update-members">
+   {missing?<RequestError error={{status:404}} retry={refreshGroup}/>:current?.error?<RequestError error={current.error} retry={retry}/>:current?.data?<>
+    <ul aria-label={'Individual CVE findings for '+[item.hostname,item.workspace,item.site_code,item.site,item.kb??'no verified update',item.fixed_build].filter(Boolean).join(', ')} className="server-update-members">
      {[...groups].map(([key,finding])=><li key={key}>
-      <Stack gap={3}>
-       <h5>{statusLabel[finding.status]}</h5>
-       {recordedStatusLabels[finding.workflow_state]&&<small>{recordedStatusLabels[finding.workflow_state]}</small>}
+      <Stack gap={2}>
+       <div className="server-update-member-labels">
+        <small>{statusLabel[finding.status]}</small>
+        {recordedStatusLabels[finding.workflow_state]&&<small>{recordedStatusLabels[finding.workflow_state]}</small>}
+       </div>
        <p>{finding.reason}</p>
-       <ul className="server-update-cve-links" aria-label="CVEs with this assessment">
+       <ul className="server-update-cve-links">
         {finding.cves.map(cve=><li key={cve}><Link href={'#/advisories/'+encodeURIComponent('microsoft:'+cve)+'/server-updates/'+encodeURIComponent(item.asset_id)}>{cve}</Link></li>)}
        </ul>
       </Stack>
@@ -87,13 +117,18 @@ function CVEs({item,team,refresh}){
  </div></RowDetailPanel>;
 }
 
-export function ServerUpdates({Page,team,refresh}){
+export function ServerUpdates({Page,team,refresh,state,updateState}){
  const compact=useCompactLayout('(width < 66rem)');
- const [position,setPosition]=useState({page:1,size:25});
- const [search,setSearch]=useState('');
+ const {position,search,memberPages}=state;
+ const setPosition=change=>updateState(previous=>({...previous,position:change(previous.position)}));
  const params=updateParams(team,position);
  if(search.trim())params.set('search',search.trim().slice(0,253));
  const [current,retry]=useUpdates(params,refresh);
+ useEffect(()=>{
+  if(!current?.data)return;
+  const last=Math.max(1,Math.ceil(current.data.total/position.size));
+  if(position.page>last)setPosition(previous=>({...previous,page:last}));
+ },[current,position.page,position.size]);
  const rows=current?.data?.items.map(item=>{
   const update=<WindowsFix kb={item.kb} build={item.fixed_build} kind={item.fix_kind}/>;
   const review=item.needs_review+item.reassessment_pending;
@@ -114,17 +149,21 @@ export function ServerUpdates({Page,team,refresh}){
  })??[];
  const total=current?.data?.total??0;
 
- return <Page className="server-update-page" title="Server updates" returnLink={['#/','Overview']}
-  description="Open Windows findings grouped by server and security update.">
+ return <Page className="server-update-page" title="Server updates" returnLink={['#/','Overview']}>
   <Stack gap={4} className="server-update-layout">
    <TableView id="server-updates-table" title="Server update groups" rowHeader="hostname"
-    compactQuery="(width < 66rem)" compactColumns={['hostname']} compactControls={false} stickyColumns={false} density="multiline"
+    compactQuery="(width < 66rem)" compactColumns={['hostname']} compactControls={false} stickyColumns={false} density="multiline" compactSearch
     rows={rows} headers={headers} pager={false} search={search}
-    searchLabel="Search server, customer, product, build or KB"
-    onSearch={next=>{setSearch(next);setPosition(previous=>({...previous,page:1}));}}
+    searchLabel="Search server, customer, product, build or KB" searchPlaceholder="Search updates"
+    onSearch={next=>updateState(previous=>({...previous,search:next,position:{...previous.position,page:1,expanded:[]},memberPages:{}}))}
+    listPosition={position} setListPosition={setPosition}
     expandedLabel={row=>'CVEs for '+row.item.hostname+', '+(row.item.kb??'no verified update')}
     expandHint={expanded=>expanded?'Hide CVEs':'Show CVEs'}
-    expand={row=><CVEs item={row.item} team={team} refresh={refresh}/>}
+    expand={row=><CVEs item={row.item} team={team} refresh={refresh}
+     position={memberPages[row.id]??{page:1,size:25}}
+     setPosition={change=>updateState(previous=>({...previous,memberPages:{...previous.memberPages,
+      [row.id]:change(previous.memberPages[row.id]??{page:1,size:25})}}))}
+     refreshGroup={retry}/>}
     emptyMessage={current?.error?<RequestError error={current.error} retry={retry}/>:!current?<InlineLoading description="Loading server updates…"/>:
      search.trim()?'No server updates match this search.':'No open Windows findings to group in this scope.'}/>
    {current?.data&&<p role="status">{numbers.format(total)} {total===1?'update group':'update groups'}</p>}

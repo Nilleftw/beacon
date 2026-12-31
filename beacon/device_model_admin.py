@@ -29,6 +29,7 @@ class ModelRow(TypedDict):
     family: str
     name: str
     devices: int
+    active_devices: int
     correction_revision: str
     lifecycle: NotRequired[Lifecycle]
 
@@ -86,7 +87,7 @@ def _catalogue(
     for model_id, vendor, family, name, lookup_after in models:
         row: ModelRow = {"id": model_id, "vendor": vendor, "family": family,
                          "name": canonical_model_name((vendor, family), name), "devices": 0,
-                         "correction_revision": ""}
+                         "active_devices": 0, "correction_revision": ""}
         row["lifecycle"] = ((pan_evidence.get(name.casefold()) if vendor == "palo_alto" else None)
                             or network_evidence.get((vendor, family, name.casefold()))
                             or lifecycle_for_model(vendor, family, name, lookup_after)
@@ -118,6 +119,7 @@ def _catalogue(
     for row in rows:
         linked = uses.get(row["id"], [])
         row["devices"] = len(linked)
+        row["active_devices"] = sum(use["active"] for use in linked)
         row["correction_revision"] = _membership_revision(linked)
     return sorted(rows, key=lambda row: (row["name"].lower(), row["vendor"], row["family"], row["id"])), uses
 

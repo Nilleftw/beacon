@@ -180,7 +180,8 @@ def _targets(report: dict[str, Any], customer: bool, sv: bool) -> str:
         else:
             known = True
             if sv:
-                fix = str(fix).replace("; verify separately", "; kontrollera separat")
+                fix = str(fix).replace("; verify separately", "; kontrollera separat").replace(
+                    "; model compatibility not verified", "; modellkompatibilitet ej verifierad")
         table.append([row["product"], row.get("installed_version") or ("Okänd" if sv else "Unknown"),
                       row["count"], fix])
     result = _heading("Rekommenderad åtgärd" if sv else "Recommended action")

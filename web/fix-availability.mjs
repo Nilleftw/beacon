@@ -12,6 +12,7 @@ export function fixAvailability(finding,confirmedVersion){
  const stale=finding.evaluation_stale||finding.workflow_state==='RECHECK_PENDING';
  if(stale)return labels.unknown;
  if(finding.match_state==='NOT_AFFECTED')return null;
+ if(['hpe','netgate'].includes(finding.vendor))return labels.unknown;
  if(typeof finding.source_url==='string'&&finding.source_url.startsWith('https://www.cve.org/CVERecord?id='))return labels.unknown;
  // A corroborated Windows KB confirms a patch target, not optional-role exposure.
  if(finding.vendor==='microsoft'&&finding.fixed_build&&finding.fix_kb)return labels.available;

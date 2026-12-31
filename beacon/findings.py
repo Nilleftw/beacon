@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from itertools import count
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, Connection, Engine, case, func, literal, or_, select, tuple_
@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.sql.selectable import ScalarSelect
 
 from beacon import cvelist
+from beacon import direct_vendor_evidence as direct
 from beacon.advisory_dates import ADVISORY_DATE_SORTS
 from beacon.advisory_metadata import (
     SEVERITY_RANK,
@@ -101,6 +102,7 @@ from beacon.matching import (
 )
 from beacon.meraki_matching import MERAKI_MATCHER_REVISION, MERAKI_PRODUCTS
 from beacon.msrc import evidence_context
+from beacon.product_releases import verified_appliance_build
 from beacon.product_scope import eligible_product, has_product_scope, is_indexed_candidate
 from beacon.remediation import matched_vendor_guidance_changed, vendor_remediations
 from beacon.remediation_actions import vendor_minimum
@@ -144,6 +146,11 @@ def _fingerprint(asset: dict[str, object]) -> str:
         if product == "fortios" and isinstance(raw, str) and (observed := OBSERVED.fullmatch(raw)):
             if verified(observed[1], observed[2], cast(str | None, asset["model"])):
                 fields["verified_build_release"] = observed.groups()
+        if (asset["platform"] is None and asset["edition"] is None and isinstance(raw, str)
+                and (appliance := verified_appliance_build(product, raw, cast(str | None, asset["model"])))):
+            # The existing reconciliation queue detects only newly recognized or
+            # lost exact build/model evidence, not unrelated catalog updates.
+            fields["verified_build_release"] = appliance
         builds = {
             "fortianalyzer": FORTIANALYZER_VERIFIED_BUILDS,
             "fortiswitch": FORTISWITCH_VERIFIED_BUILDS,
@@ -186,7 +193,14 @@ def _assessment_fingerprint(
     vendor = inventory_vendor(cast(str, asset["vendor"]))
     product = inventory_product(vendor, cast(str, asset["product"]))
     if cvelist.CVE_ID.fullmatch(advisory_id) and vendor != "microsoft":
-        return hashlib.sha256(f"{base}:{cvelist.CVE_MATCHER_REVISION}".encode()).hexdigest()
+        revision_tag = cvelist.assessment_revision(vendor, product)
+        if vendor in direct.VENDORS:
+            revision_tag += ":direct-authority-v1"
+        elif vendor == "mikrotik":
+            revision_tag += ":routeros-v1"
+        return hashlib.sha256(f"{base}:{revision_tag}".encode()).hexdigest()
+    if vendor in direct.VENDORS:
+        return hashlib.sha256(f"{base}:{direct.matcher_revision(vendor)}".encode()).hexdigest()
     if vendor == "cisco" and product == "ios_xe":
         if advisory_id.casefold() in EXPANDED_XE_SCOPES:
             return hashlib.sha256(f"{base}:xe-model-scope-v2".encode()).hexdigest()
@@ -309,6 +323,11 @@ def evaluate_asset(
             result = cvelist.evaluate(cvelist.parse(revision["raw_evidence"], revision["source_url"]), vendor,
                 AssetSoftware(asset_row.product, asset_row.version, asset_row.platform,
                               asset_row.edition, asset_row.model))
+        elif revision["parse_status"] == "INCOMPLETE" and direct.is_source(vendor, revision["source_url"]):
+            result = direct.evaluate(vendor, revision["raw_evidence"], revision["source_url"],
+                AssetSoftware(asset_row.product, asset_row.version, asset_row.platform,
+                              asset_row.edition, asset_row.model),
+                expected_digest=revision_hash, expected_id=advisory_id)
         elif revision["parse_status"] == "INCOMPLETE" and vendor == "fortinet":
             software = AssetSoftware(
                 cast(str, asset["product"]), cast(str, asset["version"]),
@@ -652,13 +671,14 @@ def list_findings(
             (cast(str, item["vendor"]), cast(str, item["vendor_advisory_id"]),
              cast(str, item["latest_revision_sha256"]))
             for item in results if item["vendor"] in {"fortinet", "cisco", "microsoft"}
-            or cvelist.is_cvelist(item["source_url"])
+            or cvelist.is_cvelist(item["source_url"]) or direct.is_source(item["vendor"], item["source_url"])
         }
         windows = {}
         summaries: dict[tuple[str, str, str],
                         tuple[str | None, dict[int, str], list[dict[str, object]]]] = {}
         source_incomplete_revisions: set[tuple[str, str, str]] = set()
         cvrf_sources: dict[tuple[str, str, str], CvrfAdvisory] = {}
+        direct_sources: dict[tuple[str, str, str], tuple[bytes, str, Any]] = {}
         cve_sources: dict[tuple[str, str, str], cvelist.Record] = {}
         cisco_sources: dict[tuple[str, str, str], CiscoMetadata] = {}
         fix_memo: dict[CiscoFixScope, tuple[str | None, str | None]] = {}
@@ -687,6 +707,11 @@ def list_findings(
                     if cvelist.is_cvelist(source["source_url"]):
                         cve_sources[key] = cvelist.parse(source["raw_evidence"], source["source_url"])
                         continue
+                    if direct.is_source(key[0], source["source_url"]):
+                        document = direct.read(key[0], source["raw_evidence"], source["source_url"],
+                                               expected_digest=key[2], expected_id=key[1])
+                        direct_sources[key] = (source["raw_evidence"], source["source_url"], document)
+                        continue
                     if key[0] == "microsoft":
                         windows[key] = json.loads(source["raw_evidence"])
                         continue
@@ -708,12 +733,15 @@ def list_findings(
                     fortinet_sources[key] = source["raw_evidence"], source["source_url"]
                     if not entries:
                         source_incomplete_revisions.add(key)
-                except (ValueError, TypeError, UnicodeError, RecursionError):
+                except direct.SOURCE_ERRORS:
                     summaries[key] = (None, {}, [])
+                    source_incomplete_revisions.add(key)
         fix_references = {
             key: load_first_fixed_reference(connection, source)
             for key, source in cisco_sources.items() if source.first_fixed_reference
         }
+        netgate_releases = (direct.netgate_released(connection)
+                            if any(k[0] == "netgate" for k in direct_sources) else frozenset())
         for result in results:
             key = (cast(str, result["vendor"]), cast(str, result["vendor_advisory_id"]),
                    cast(str, result["latest_revision_sha256"]))
@@ -747,6 +775,32 @@ def list_findings(
                             "source": "CVE List CNA",
                             "revision": key[2], "advisory": key[1], "product": result["product"],
                             "installed": result["version"], "model": result["model"],
+                            "platform": result["platform"], "edition": result["edition"]}
+                continue
+            if key in direct_sources:
+                raw, url, document = direct_sources[key]
+                info = direct.describe(key[0], document)
+                pointers = cast(list[str], result["evidence_pointers"])
+                current = result["match_state"] == "AFFECTED" and not result["evaluation_stale"]
+                positive = direct.positive_map(key[0], document)
+                result.update(advisory_title=info["title"], source_incomplete=info["source_incomplete"],
+                              source_format=info["source_format"], source_descriptions=[], matched_impacts=[],
+                              matched_cves=sorted({cve for p in pointers for cve in positive.get(p, ())})
+                              if current else [],
+                              matched_cvss_scores=direct.scores_for(key[0], document, pointers)
+                              if current else [])
+                if current and result["workflow_state"] != "RECHECK_PENDING":
+                    outcome = direct.evaluate(key[0], raw, url, AssetSoftware(
+                        cast(str, result["product"]), cast(str, result["version"]),
+                        cast(str | None, result["platform"]), cast(str | None, result["edition"]),
+                        cast(str | None, result["model"])), expected_digest=key[2], expected_id=key[1],
+                        released=netgate_releases)
+                    if (outcome.state == "AFFECTED" and outcome.fixed_version
+                            and list(outcome.evidence_pointers) == pointers):
+                        result["direct_first_fixed"] = {"version": outcome.fixed_version,
+                            "source": direct.SOURCE_LABELS[key[0]], "revision": key[2], "advisory": key[1],
+                            "product": result["product"], "installed": result["version"],
+                            "model": result["model"],
                             "platform": result["platform"], "edition": result["edition"]}
                 continue
             if key in windows:
@@ -1227,7 +1281,7 @@ def finding_overview(
                     cast(str, row["latest_asset_fingerprint"]),
                     cast(UUID, row["site_id"]),
                 ))
-                if key[0] in {"fortinet", "cisco", "microsoft"}:
+                if key[0] in {"fortinet", "cisco", "microsoft", *direct.VENDORS, *cvelist.VENDORS}:
                     affected_evidence.setdefault(key, []).append((
                         row_asset_id, cast(str, row["latest_revision_sha256"]),
                         inventory_product(key[0], cast(str, row["product"])),
@@ -1323,9 +1377,11 @@ def finding_overview(
                        ("unresolved_assets", "pending_recheck", "no_product_status_assets"))
 
         open_keys = {key for _, key in open_pairs}
+        native_network = ("fortinet", "cisco", *sorted(direct.VENDORS))
+        native_scope = (("microsoft",) if servers else native_network if servers is False
+                        else (*native_network, "microsoft"))
         catalog_scope = select(AdvisoryRevision.vendor, AdvisoryRevision.vendor_advisory_id).where(
-            or_(AdvisoryRevision.vendor.in_(("microsoft",) if servers else ("fortinet", "cisco")
-                                        if servers is False else ("fortinet", "cisco", "microsoft")),
+            or_(AdvisoryRevision.vendor.in_(native_scope),
                 AdvisoryRevision.source_url.startswith(cvelist.SOURCE_PREFIX)
                 if servers is not True else literal(False)),
         ).distinct()
@@ -1421,6 +1477,33 @@ def finding_overview(
                                     if group_by == "remediation":
                                         action_scores[row_asset_id, key] = grade
                         group["matched_severity"] = grade if matched else None
+                        continue
+                    if direct.is_source(key[0], revision["source_url"]):
+                        document = direct.read(key[0], revision["raw_evidence"], revision["source_url"],
+                                               expected_digest=revision["content_sha256"], expected_id=key[1])
+                        info = direct.describe(key[0], document)
+                        products = info["affected_products"]
+                        group.update(title=info["title"], cves=info["cves"], affected_products=products,
+                                     advisory_severity=info["advisory_severity"],
+                                     source_incomplete=info["source_incomplete"],
+                                     source_format=info["source_format"])
+                        catalog_names[key] = products
+                        positive = direct.positive_map(key[0], document)
+                        direct_grades: list[str] = []
+                        for row_asset_id, digest, _, _, pointers in affected_evidence.get(key, []):
+                            if digest != revision["content_sha256"]:
+                                continue
+                            if (row_asset_id, key) in open_pairs:
+                                record_cves(row_asset_id, key,
+                                            {cve for p in pointers for cve in positive.get(p, ())})
+                            scores = direct.scores_for(key[0], document, pointers)
+                            record_asset_severity(row_asset_id, scores)
+                            direct_grades.extend(score["severity"] for score in scores)
+                            if group_by == "remediation" and scores:
+                                action_scores[row_asset_id, key] = max(
+                                    (score["severity"] for score in scores), key=SEVERITY_RANK.__getitem__)
+                        group["matched_severity"] = max(
+                            direct_grades, key=SEVERITY_RANK.__getitem__, default=None)
                         continue
                     if key[0] == "microsoft":
                         from beacon.windows import PRODUCTS, advisory_rating, rating
@@ -1543,7 +1626,7 @@ def finding_overview(
                                                  if severities else None)
                     if not entries:
                         group["source_incomplete"] = True
-                except (ValueError, TypeError, UnicodeError, RecursionError):
+                except direct.SOURCE_ERRORS:
                     group["source_incomplete"] = True
                     continue
         snapshot = connection.scalar(select(KevSnapshot.released_at).order_by(
@@ -1791,6 +1874,13 @@ def finding_overview(
                         group["affected_version_groups"] = info["affected_version_groups"]
                         group["source_url"] = revision["source_url"]
                         continue
+                    if direct.is_source(key[0], revision["source_url"]):
+                        info = direct.metadata(key[0], revision["raw_evidence"], revision["source_url"],
+                                               expected_digest=revision["content_sha256"], expected_id=key[1])
+                        group["advisory_description"] = info["vendor_summary"]
+                        group["affected_version_groups"] = info["affected_version_groups"]
+                        group["source_url"] = revision["source_url"]
+                        continue
                     if key[0] == "cisco":
                         metadata = cisco_finding_metadata(revision["raw_evidence"], key[1])
                         group["advisory_description"] = metadata.summary
@@ -1810,7 +1900,7 @@ def finding_overview(
                                              if key[0] == "fortinet" else [])
                     group["source_url"] = (f"https://fortiguard.fortinet.com/psirt/{key[1]}"
                                            if key[0] == "fortinet" else None)
-                except (ValueError, TypeError, UnicodeError, RecursionError):
+                except direct.SOURCE_ERRORS:
                     pass
             description_keys = {(cast(str, group["vendor"]), cast(str, group["advisory_id"]),
                                  cast(str, group["revision_sha256"])) for group in page

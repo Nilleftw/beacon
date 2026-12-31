@@ -23,7 +23,7 @@ for(const width of [1512,1273,1065,390])for(const overview of [false,true]){
     case '/api/advisories':
      catalog.seen();await catalog.hold;
      return route.fulfill({json:items([{vendor:'fortinet',advisory_id:'FG-IR-26-900',
-      title:'Synthetic advisory',advisory_severity:'HIGH',advisory_cvss_base_score:7.5}])});
+      title:'Synthetic advisory',affected_products:['Synthetic product'],advisory_severity:'HIGH',advisory_cvss_base_score:7.5}])});
     case '/api/msp/advisory-status':
      impact.seen();await impact.hold;
      return route.fulfill({json:items([{vendor:'fortinet',advisory_id:'FG-IR-26-900',open_decisions:1,unresolved_assets:1}])});
@@ -38,7 +38,7 @@ for(const width of [1512,1273,1065,390])for(const overview of [false,true]){
    await page.goto(overview?'/#/':'/#/advisories');
    await catalog.waiting;
    await expect(title).toBeVisible();
-   if(!overview)await expect(description).toBeVisible();
+   if(!overview)await expect(description).toHaveCount(0);
    await expect(busy).toHaveCount(1);
    await expect(skeleton).toBeVisible();
    await expect(skeleton.locator('thead th')).toHaveCount(overview?(width===390?2:9):(width===390?3:11));
@@ -49,6 +49,7 @@ for(const width of [1512,1273,1065,390])for(const overview of [false,true]){
    catalog.release();
    await impact.waiting;
    await expect(title).toBeVisible();
+   if(!overview)await expect(description).toHaveCount(0);
    if(overview)await expect(skeleton).toBeVisible();
    else{
     await expect(page.getByText('Synthetic advisory',{exact:true})).toHaveCount(0);
@@ -123,14 +124,15 @@ for(const width of [1512,1273,1065,390])for(const overview of [false,true]){
      const style=getComputedStyle(cell);
      return [style.paddingInlineStart,style.paddingInlineEnd,style.paddingBlockStart,style.paddingBlockEnd];
     });
-    expect(padding).toEqual(['16px','16px','0px','0px']);
+    // Compact multi-line rows use the existing Carbon spacing-03 vertical inset.
+    expect(padding).toEqual(width===390?['16px','16px','8px','8px']:['16px','16px','0px','0px']);
     if(width===390)await expect(table.getByText('Work remaining: 2',{exact:true})).toBeVisible();
     else await expect(table.locator('[data-table-column="work"]')).toHaveText('2');
     await table.screenshot({path:testInfo.outputPath('overview-centered-action.png'),animations:'disabled'});
    }
    await expect(skeleton).toHaveCount(0);
    await expect(busy).toHaveCount(0);
-   if(!overview)await expect(description).toBeVisible();
+   if(!overview)await expect(description).toHaveCount(0);
    if(!overview&&width===1512){
     await expect(table.locator('tbody > tr')).toHaveCount(1);
     const toggle=page.getByRole('button',{name:'Filter advisories',exact:true});
@@ -141,18 +143,23 @@ for(const width of [1512,1273,1065,390])for(const overview of [false,true]){
     await expect(panel).toBeHidden();
     await expect(toggle).toBeFocused();
     await toggle.click();
-    await panel.getByRole('group',{name:'Severity',exact:true}).getByText('High',{exact:true}).click();
+    const severity=panel.getByRole('combobox',{name:/^Severity/});
+    await severity.click();
+    await panel.getByRole('option',{name:'High',exact:true}).click();
     await expect(table.locator('tbody > tr')).toHaveCount(1);
-    await expect(panel.getByRole('button',{name:'Reset Severity filter',exact:true})).toBeVisible();
+    await expect(severity).toHaveAccessibleName(/Total items selected:\s*1/);
+    await severity.press('Escape');
     await expect(panel.getByRole('button',{name:'Apply',exact:true})).toHaveCount(0);
-    const productSearch=panel.getByRole('searchbox',{name:'Search products'});
-    await productSearch.fill('not a product');
-    await expect(panel.getByText('No matching products')).toBeVisible();
+    const productSearch=panel.getByRole('combobox',{name:/^Advisory product Total items selected/});
+    await productSearch.click();await productSearch.fill('not a product');
+    await expect(panel.getByText('No matching values. Current selections are retained.')).toBeVisible();
     await expect(table.locator('tbody > tr')).toHaveCount(1);
     await productSearch.press('Escape');
-    await expect(productSearch).toHaveValue('');
+    // Carbon combobox Escape closes the dropdown but preserves the typed search.
+    await expect(productSearch).toHaveAttribute('aria-expanded','false');
+    await expect(productSearch).toHaveValue('not a product');
     await expect(panel).toBeVisible();
-    await panel.getByRole('button',{name:'Close filters',exact:true}).press('Enter');
+    await productSearch.press('Escape');
     await expect(panel).toBeHidden();
     await expect(toggle).toBeFocused();
     await expect(page.getByRole('group',{name:'Active advisory filters'})).toContainText('Severity: High');
@@ -196,7 +203,7 @@ for(const width of [1440,390,320])test('Independent catalog and scoped status at
  try{
   await page.goto('/#/advisories');
   await hold.waiting;
-  await expect(table).not.toContainText('Gateway authentication');
+  await expect(table).toHaveCount(0);
   await expect(page.getByRole('status').filter({hasText:'Loading status…'})).toBeVisible();
   await page.getByRole('tab',{name:'All',exact:true}).click();
   await expect(table).toContainText('Gateway authentication');

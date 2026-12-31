@@ -37,7 +37,7 @@ for(const width of [1512,1065,390,320])test('CSV preview and local accounts fit 
  await expect(page.locator('tbody tr')).toHaveCount(1);
  await expect(page.locator('tbody')).toContainText('Remove repeated devices');
  await check('import');
- await button('Edit device fields on row 3').press('Enter');
+ await button('Edit fields on row 3').press('Enter');
  await expect(page.getByRole('dialog')).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(button('Import 1 approved device')).toBeEnabled();

@@ -1,6 +1,6 @@
 [project]
 name = "beacon"
-version = "0.1.5"
+version = "0.1.6"
 description = "Beacon vulnerability management application"
 requires-python = ">=3.12"
 dependencies = [
@@ -11,6 +11,7 @@ dependencies = [
     "httpx>=0.28,<1",
     "joserfc>=1.8,<2",
     "psycopg[binary]>=3.2,<4",
+    "pypdf==6.21.4",
     "sqlalchemy>=2.0,<2.1",
     "uvicorn>=0.54.0",
 ]
@@ -38,4 +39,14 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "types-authlib>=1.9,<2",
+]
+
+[tool.beacon.release]
+version = "0.1.6"
+kind = "feature"
+summary = [
+    "Optional HPE Aruba AOS-CX, MikroTik RouterOS and Netgate pfSense modules",
+    "Verified Catalyst 9200, 9300 and 9800 IOS XE 17.15 and 17.18 release catalogs",
+    "Optional update checks and release notices for Operators",
+    "Expanded synthetic interactive demo",
 ]

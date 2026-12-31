@@ -30,6 +30,7 @@ from beacon.smtp_delivery import (
     valid_mailbox,
 )
 from beacon.smtp_settings import diagnostic_worker_ready, load_smtp_settings
+from beacon.vendor_products import PRODUCTS
 
 PATH = "/api/report-mail"
 MAX_BODY_BYTES = 262144
@@ -74,7 +75,7 @@ def _check_data(data: dict[str, Any], area: str | None) -> tuple[str, str, str, 
     kind, vendor, advisory_id, locale = (data.get(key) for key in ("kind", "vendor", "advisory_id", "locale"))
     if (
         kind not in ("internal", "customer", "notification")
-        or vendor not in ("fortinet", "cisco", "microsoft")
+        or vendor not in tuple(PRODUCTS)
         or not isinstance(advisory_id, str)
         or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", advisory_id)
         or locale not in ("en", "sv")

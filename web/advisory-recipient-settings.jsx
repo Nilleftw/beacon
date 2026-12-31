@@ -4,10 +4,11 @@ import {Add} from '@carbon/react/icons';
 import {api} from './live-api.mjs';
 import {RowOverflowMenu,TableView,useCompactLayout} from './data-table.jsx';
 import {AdvisoryCustomerScope,AdvisoryScopeLayout} from './advisory-customer-scope.jsx';
-import {AdvisoryVendorScope,advisoryVendorIds,advisoryVendorLabel,knownAdvisoryVendors} from './advisory-vendor-scope.jsx';
+import {AdvisoryVendorScope,advisoryVendorLabel,knownAdvisoryVendors} from './advisory-vendor-scope.jsx';
+import {defaultRecipientVendorIds} from './advisory-vendors.mjs';
 
 const path='/api/settings/advisory-recipients';
-const blank=()=>({email:'',scope:'customers',customer_ids:[],vendors:[...advisoryVendorIds],priority:'all',critical:false,high:false,kev:false});
+const blank=()=>({email:'',scope:'customers',customer_ids:[],vendors:[...defaultRecipientVendorIds],priority:'all',critical:false,high:false,kev:false});
 const selectedPriority=row=>row.critical||row.high||row.kev?'selected':'all';
 const priorityText=row=>[row.critical&&'Critical',row.high&&'High',row.kev&&'KEV'].filter(Boolean).join(', ')||'All';
 const confirmations={PENDING:'Confirmation queued',RUNNING:'Sending confirmation',ACCEPTED:'Awaiting confirmation',VERIFIED:'Confirmed',EXPIRED:'Confirmation expired',FAILED:'Confirmation failed',UNCERTAIN:'Confirmation delivery uncertain',CANCELLED:'Confirmation cancelled',UNSUBSCRIBED:'Unsubscribed'};
@@ -100,12 +101,12 @@ export function AdvisoryRecipientSettings({smtpEnabled,workerReady}){
  const explanations={cancel:'Cancel this confirmation link. Notifications remain disabled.',disable:'Stop future notification emails to this address.',enable:'Resume future notification emails for this confirmed address.',verify:'Send another confirmation email. Notifications are not sent before the recipient confirms.',remove:'Remove this recipient and stop future notifications.'};
  return <Tile><Stack gap={4}>
   <h2>Advisory recipients</h2>
-  <p className="settings-section-description">Send matched advisory notifications to people without a Beacon account.</p>
+  <p className="settings-section-description">Email recipients without a Beacon account, across one or more customers.</p>
   {!canSend&&<InlineNotification hideCloseButton lowContrast kind="info" title="SMTP delivery is unavailable." subtitle="Enable SMTP delivery to send confirmations."/>}
   {notice&&<p role="status">{notice}</p>}
   {loadError?<InlineNotification hideCloseButton kind="error" title="Unable to load recipients."/>:!data?<InlineLoading description="Loading recipients…"/>:<TableView id="advisory-recipients" title="Advisory recipients" rows={rows}
    headers={[["recipient","Recipient"],["customers","Customers"],["vendors","Vendors"],["priority","Priority"],["status","Status"],["action","Actions",false]]}
-   rowHeader="recipient" compactColumns={['recipient']} compactControls={false} countLabels={['recipient','recipients']} emptyMessage="No advisory recipients configured."
+   rowHeader="recipient" compactColumns={['recipient']} compactControls={false} countLabels={['recipient','recipients']} emptyMessage={!rows.length?"No advisory recipients configured.":undefined}
    tools={<Button ref={addButton} renderIcon={Add} onClick={event=>open('add',null,event.currentTarget)}>{dialogNames.add}</Button>}/>}
   {loadError&&<div><Button kind="secondary" onClick={()=>retry(n=>n+1)}>Refresh recipients</Button></div>}
  </Stack>
@@ -116,11 +117,12 @@ export function AdvisoryRecipientSettings({smtpEnabled,workerReady}){
   {isForm?<form ref={formRef} onSubmit={submit}><Stack gap={5}>
    {error&&<InlineNotification hideCloseButton kind="error" title={error}/>}
     <TextInput id="advisory-recipient-email" labelText={editing?'New email address (optional)':'Email address'} type="email" value={form.email} maxLength={254}
-     required={adding} disabled={busy} helperText={editing?'Current address: '+dialog.row.email_masked+'. Leave blank to keep it.':'The recipient confirms once before delivery begins.'} onChange={event=>change({email:event.target.value})}/>
+     required={adding} disabled={busy} helperText={editing?'Current address: '+dialog.row.email_masked+'. Leave blank to keep it.':'Recipient confirms before delivery.'} onChange={event=>change({email:event.target.value})}/>
+    {editing&&<p className="settings-section-description">{dialog.row.verification_status==='VERIFIED'?'A new address or broader customer, vendor or priority selection pauses delivery and requests new confirmation.':'Changing the address or subscription scope requests new confirmation.'}</p>}
     <AdvisoryScopeLayout customers={<AdvisoryCustomerScope id="advisory-recipient" scope={form.scope} customerIds={form.customer_ids} customers={data.customers} disabled={busy} onChange={(scope,customer_ids)=>change({scope,customer_ids})}/>} vendors={<Stack gap={5}>
     <AdvisoryVendorScope id="advisory-recipient-vendors" selected={form.vendors} disabled={busy} onChange={vendors=>change({vendors})}/>
     <PriorityScope id="advisory-recipient" form={form} change={change} disabled={busy}/></Stack>}/>
-    <p className="settings-section-description">Messages include customer names, matched products and CVEs, not private device details. The recipient confirms this subscription before receiving notifications.</p>
+    <p className="settings-section-description">Emails include customer names, matched products, CVEs and match counts, not private device details.</p>
   </Stack></form>:<Stack gap={4}>{error&&<InlineNotification kind="error" hideCloseButton title={error}/>}<strong>{dialog.row.email_masked}</strong><p>{explanations[dialog.action]}</p></Stack>}
  </Modal>}
  </Tile>;

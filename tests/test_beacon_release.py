@@ -27,7 +27,7 @@ def test_installation_aliases(directory):
         alias = key.replace("BEACON_RUNTIME_", "BEACON_", 1)
         assert var_interpolate(web[key], {key: old}) == old
         assert var_interpolate(web[key], {key: old, alias: new}) == new
-    assert var_interpolate(web["BEACON_LOCAL_SESSION_MINUTES"], {}) == "480"
+    assert var_interpolate(web["BEACON_LOCAL_SESSION_MINUTES"], {}) == ""
     if directory == Path("."):
         assert (
             var_interpolate(web["BEACON_RUNTIME_OPERATOR_HASH"], {"BEACON_OPERATOR_HASH": "fixture"})

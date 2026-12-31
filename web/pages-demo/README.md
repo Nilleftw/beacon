@@ -1,6 +1,6 @@
 # Beacon interactive demo
 
-This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic `demo-operator` sees Operator menus and both work areas. Assignment, finding status, local sign-in protection settings and selected notification preferences (including Microsoft advisory-email approval/revocation) are simulated and reset on reload; Reports & export renders synthetic snapshots. Other administrative writes, credential handling, mail, backup requests, CSV uploads and external integrations are disabled. Use fictional information only. The demo includes fictional Fortinet, Cisco, Juniper, Palo Alto Networks, Ubiquiti and Windows Server inventory across three synthetic customers, including affected, explicitly unaffected and unknown assessments. It does not represent actual vulnerability assessments. The expanded archive-backed firmware/version examples use fictional release metadata; they are not vendor compatibility or upgrade recommendations. Real model names may show a static sample of the reviewed public lifecycle or compatibility evidence from the production reference; this is not a live vendor lookup. The explicitly synthetic retired model, all inventory, advisory IDs, assessments and remediation targets remain fictional.
+This standalone Vite entry uses the normal Beacon frontend and an in-memory synthetic API. It does not need a database or credentials and does not connect to Beacon deployments or live advisory feeds. The synthetic `demo-operator` sees Operator menus and both work areas. Assignment, finding status, local sign-in protection settings and selected notification preferences (including Microsoft advisory-email approval/revocation) are simulated and reset on reload; Reports & export renders synthetic snapshots. Other administrative writes, credential handling, mail, backup requests, CSV uploads and external integrations are disabled. Use fictional information only. The demo includes fictional Fortinet, Cisco, Juniper, Palo Alto Networks, Ubiquiti, MikroTik RouterOS, HPE Aruba AOS-CX, Netgate pfSense CE and Plus, and Windows Server inventory across three synthetic customers, including affected, explicitly unaffected and unknown assessments. It does not represent actual vulnerability assessments. The expanded archive-backed firmware/version examples use fictional release metadata; they are not vendor compatibility or upgrade recommendations. Real model names may show a static sample of the reviewed public lifecycle or compatibility evidence from the production reference; this is not a live vendor lookup. The explicitly synthetic retired model, all inventory, advisory IDs, assessments and remediation targets remain fictional.
 
 From `web`, install the locked dependencies with `pnpm install --frozen-lockfile`, then run:
 
@@ -8,8 +8,7 @@ From `web`, install the locked dependencies with `pnpm install --frozen-lockfile
 pnpm exec vite build --config vite.pages.config.mjs
 ```
 
-Help → About identifies the static demo version from the source manifest and the
-source revision when built from a clean Git checkout. An exported or modified
+Help → About identifies the static demo version from the source manifest; Copy version information includes the source revision when built from a clean Git checkout. An exported or modified
 checkout reports an unrecorded revision rather than claiming a published build.
 The bundled license and notices remain readable without contacting another site.
 
@@ -30,7 +29,7 @@ the synthetic fixture/API tests and all three existing browser reviews
 (`review.mjs`, `review-expanded.mjs`, and `review-counts.mjs`) on that same
 artifact. The reviews use temporary loopback HTTP servers with the actual
 `/beacon/` project entry path, cover desktop Dark Mode, keyboard and mouse,
-mobile layouts, all six vendors, synthetic workflow changes and reset,
+mobile layouts, all nine vendors, synthetic workflow changes and reset,
 advisory/assessment/report count parity, source evidence, inventory, About
 revision, and disabled real integrations. They reject external requests or
 page errors. The prepublish command stops on any failed check, refuses an
@@ -88,3 +87,9 @@ Default project URL: https://nilleftw.github.io/beacon/ (no custom domain needed
 
 For later public demo updates, repeat the local build and review before updating
 the artifact branch. Do not automatically publish from application pushes.
+
+The update notification and check preference use explicitly fictional, in-memory
+release state (sample v99.0.1). Dismissal and toggles reset on reload. No release
+API requests, update downloads or production settings are accessed.
+
+The API tokens page displays explicitly fictional token metadata only. Issuance, copying and revocation are disabled; no credentials or real token requests are present in the demo.

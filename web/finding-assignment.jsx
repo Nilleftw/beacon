@@ -2,7 +2,8 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {Button,ComboBox,FeatureFlags,InlineLoading,InlineNotification,Modal,Stack} from '@carbon/react';
 import {formatRegionalDateTime,regionalTimeZone} from './display-datetime.mjs';
 import {api,endpoint,workspacePath} from './live-api.mjs';
-import {batchOutcomeMessage,customerGroups,saveCustomerBatches} from './advisory-batch.mjs';
+import {BatchOutcome} from './batch-outcome.jsx';
+import {customerGroups,saveCustomerBatches} from './advisory-batch.mjs';
 import './finding-assignment.scss';
 
 function assignmentPath(finding){
@@ -87,7 +88,8 @@ export function FindingAssignmentDialog({finding,launcher,onClose,onSaved,onStal
 export function FindingAssignmentBatch({rows,launcher,onClose,onSaved,onIncomplete}){
  const id=useId(),launchRef=useRef(launcher),saving=useRef(false);
  const [data,setData]=useState(null),[choice,setChoice]=useState(null),[pending,setPending]=useState(false),[message,setMessage]=useState('');
- const groups=customerGroups(rows),[finished,setFinished]=useState(false);
+ const groups=customerGroups(rows),[results,setResults]=useState(null);
+ const finished=results!==null;
  useEffect(()=>{
   const controller=new AbortController();
   Promise.all(rows.map(({f})=>api(assignmentPath(f),{signal:controller.signal}))).then(details=>{
@@ -116,19 +118,18 @@ export function FindingAssignmentBatch({rows,launcher,onClose,onSaved,onIncomple
     onSaved('Assigned '+rows.length+(rows.length===1?' device':' devices')+' to '+choice.label+'.');
    }else{
     setData(null);
-    setFinished(true);
-    setMessage(batchOutcomeMessage(results,'Assignment'));
+    setResults(results);
    }
   }finally{setPending(false);saving.current=false;}
  }
  const close=()=>{if(!pending)(finished?onIncomplete:onClose)();};
  return <FeatureFlags flags={{'enable-focus-wrap-without-sentinels':true}}><Modal open size="md" launcherButtonRef={launchRef}
-  modalHeading="Change assignee" primaryButtonText="Assign" secondaryButtonText={finished?"Close and reload":"Cancel"} primaryButtonDisabled={!canSubmit}
-  selectorPrimaryFocus={data?'#'+CSS.escape(id):'.cds--modal-close'}
-  onRequestSubmit={save} onRequestClose={close} hasScrollingContent={rows.length>5}>
-  <Stack gap={4}>
-   <p><strong>{groups.length===1?rows[0].customer:groups.length+' customers'}</strong> · {rows.length} {rows.length===1?'device':'devices'}</p>
-   <ul>{rows.map((row,index)=><li key={row.id}>{row.host}{groups.length>1?' · '+row.customer:''}{data?' · '+assigneeLabel(data.details[index].assignee):''}</li>)}</ul>
+  modalHeading="Change assignee" primaryButtonText={finished?"Close and reload":"Assign"} secondaryButtonText={finished?undefined:"Cancel"} primaryButtonDisabled={!finished&&!canSubmit}
+  selectorPrimaryFocus={finished?'[data-batch-results]':data?'#'+CSS.escape(id):'.cds--modal-close'}
+  onRequestSubmit={finished?close:save} onRequestClose={close} hasScrollingContent={rows.length>5||finished}>
+  {finished?<BatchOutcome results={results} action="Assignment" kind="warning"/>:<Stack gap={4}>
+   <p><strong>{groups.length===1?rows[0].customer:groups.length+' customers'}</strong>, {rows.length} {rows.length===1?'device':'devices'}</p>
+   <ul>{rows.map((row,index)=><li key={row.id}>{row.host}{groups.length>1?', '+row.customer:''}{data?', '+assigneeLabel(data.details[index].assignee):''}</li>)}</ul>
    {!data&&!message&&<InlineLoading description="Checking latest assignments…"/>}
    {message&&<InlineNotification lowContrast kind="warning" hideCloseButton title={message}/>}
    {data&&<>
@@ -139,7 +140,7 @@ export function FindingAssignmentBatch({rows,launcher,onClose,onSaved,onIncomple
      onChange={({selectedItem})=>setChoice(selectedItem??null)}/>
     {self&&differs(self)&&<Button kind="tertiary" size="sm" disabled={pending} onClick={()=>setChoice(self)}>Assign to me</Button>}
    </>}
-  </Stack>
+  </Stack>}
  </Modal></FeatureFlags>;
 }
 export function FindingAssignmentHistory({finding}){
@@ -151,7 +152,7 @@ export function FindingAssignmentHistory({finding}){
    const time=formatRegionalDateTime(event.created_at,{fallback:null});
    return <li key={event.id}>
     <strong>{event.next_label?'Assigned to '+event.next_label:'Unassigned'}</strong>
-    <small>{event.actor_label??'Operator'} · {time?<time dateTime={event.created_at}>{time} {regionalTimeZone()}</time>:'Not recorded'}</small>
+    <small>{event.actor_label??'Operator'}, {time?<time dateTime={event.created_at}>{time} {regionalTimeZone()}</time>:'Not recorded'}</small>
     {event.previous_label&&<p>Previous assignee: {event.previous_label}</p>}
    </li>;
   })}

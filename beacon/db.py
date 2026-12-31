@@ -296,7 +296,7 @@ class AssetObservation(Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "asset_id"], ["assets.tenant_id", "assets.id"],
                              name="fk_asset_observation_asset_in_tenant"),
-        CheckConstraint("source = 'MANUAL'", name="ck_asset_observation_source"),
+        CheckConstraint("source IN ('MANUAL', 'NETBOX')", name="ck_asset_observation_source"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -470,7 +470,7 @@ class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
     __table_args__ = (
         CheckConstraint("source IN ('FORTINET_CURRENT_RSS', 'CISCO_IOS_XE', "
-                        "'FORTINET_HISTORY', 'MSRC', 'CVE_LIST_LAB')",
+                        "'FORTINET_HISTORY', 'MSRC', 'CVE_LIST_LAB', 'HPE_NATIVE', 'NETGATE_NATIVE')",
                         name="ck_ingestion_source"),
         CheckConstraint("status IN ('COMPLETE', 'PARTIAL', 'FAILED', 'PENDING')", name="ck_ingestion_status"),
     )
@@ -569,7 +569,7 @@ class AuditEvent(Base):
         CheckConstraint(
             "action IN ('SITE_CREATED', 'ASSET_CREATED', 'WORKFLOW_CHANGED', "
             "'LOGIN_SUCCEEDED', 'LOGOUT_SUCCEEDED', 'LOGIN_FAILED', 'LOGIN_FAILURES_SUPPRESSED', "
-            "'LOGIN_POLICY_CHANGED', "
+            "'LOGIN_POLICY_CHANGED', 'SESSION_POLICY_CHANGED', "
             "'SMTP_SETTINGS_CHANGE_REQUESTED', 'SMTP_SETTINGS_CHANGED', 'SMTP_SETTINGS_CHANGE_FAILED', "
             "'FINDINGS_EXPORTED', 'NOTIFICATION_DELIVERED', "
             "'NOTIFICATION_FAILED', 'ASSET_VERSION_CHANGED', 'ASSET_SOFTWARE_CORRECTED', "
@@ -586,6 +586,7 @@ class AuditEvent(Base):
             "'ACCOUNT_UNBLOCKED', 'ACCOUNT_REMOVED', 'ACCOUNT_EDITED', 'ACCOUNT_RECOVERY_REQUESTED', "
             "'BACKUP_START_REQUESTED', 'BACKUP_DOWNLOAD_REQUESTED', 'BACKUP_CANCEL_REQUESTED', "
             "'ACCOUNT_TEAM_CHANGED', 'BACKUP_REQUESTED', 'ACCOUNT_API_ACCESS_CHANGED', "
+            "'API_TOKEN_CREATED', 'API_TOKEN_REVOKED', 'API_TOKEN_WRITE_REQUESTED', "
             "'NOTIFICATION_SETTINGS_CHANGED', "
             "'NOTIFICATION_CONTACT_CREATED', 'NOTIFICATION_CONTACT_CHANGED', 'NOTIFICATION_CONTACT_REMOVED', "
             "'NOTIFICATION_CONTACT_VERIFY_REQUESTED', 'NOTIFICATION_CONTACT_VERIFIED', "
@@ -624,6 +625,8 @@ class AuthSession(Base):
     selected_customer_tenant_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     nonce: Mapped[str | None] = mapped_column(String(256))
     absolute_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idle_timeout_minutes: Mapped[int | None] = mapped_column()
+    last_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     code_verifier: Mapped[str | None] = mapped_column(String(128))
     oauth_consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,24 @@
+# Explicit deployment-managed TLS. Use with the matching base Compose file.
+# Mount only these two regular files, never a CA application's entire directory.
+x-managed-tls: &managed-tls
+  environment:
+    BEACON_RUNTIME_TLS_MODE: deployment-managed
+    BEACON_RUNTIME_PUBLIC_ORIGIN: ${BEACON_PUBLIC_ORIGIN:?Set the exact native HTTPS origin}
+  volumes:
+    - type: bind
+      source: ${BEACON_TLS_CHAIN_FILE:?Set the full certificate chain PEM file}
+      target: /run/beacon/managed-tls/fullchain.pem
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${BEACON_TLS_KEY_FILE:?Set the private key PEM file}
+      target: /run/beacon/managed-tls/server.key
+      read_only: true
+      bind:
+        create_host_path: false
+services:
+  setup:
+    <<: *managed-tls
+  web:
+    <<: *managed-tls

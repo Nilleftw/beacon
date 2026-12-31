@@ -323,3 +323,198 @@ def test_report_mail_notification_batch_viewer_and_atomic_recipient_validation(t
                for m in messages)
     assert all(client.get(f"/api/report-mail/{row['id']}", headers=own).json()["status"] == "ACCEPTED"
                for row in ready["items"])
+
+
+def test_all_nine_vendor_reports_and_one_time_mail_share_authorized_evidence(tenant_context, monkeypatch):  # noqa:F811,E501
+    """Use actual retained source records, assessment, authenticated routes and queued mail rows."""
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from beacon import cvelist
+    from beacon import direct_vendor_evidence as direct
+    from beacon.api import ApiSettings, create_app
+    from beacon.cisco_db import import_cisco
+    from beacon.db import Advisory, AdvisoryProductScope, AdvisoryRevision
+    from beacon.kev import KEV_URL
+    from beacon.kev_db import import_kev
+    from beacon.msrc import store
+    from tests.test_cvelist_experiment import raw as cna_fixture
+    from tests.test_mikrotik import reviewed_cna
+
+    owner, app, first, second, actor, (outside, viewer) = tenant_context
+    client, _ = setup_client(tenant_context, monkeypatch)
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    site = create_site(app, actor, first, "Synthetic multivendor reports")
+    foreign = create_site(app, outside, second, "Hidden outside site")
+    cases = {"fortinet": ("FG-IR-26-247", "fortimanager", "7.4.9", None, "AFFECTED", None)}
+
+    aid = "cisco-sa-synthetic-firewall"
+    raw = (fixtures / "cisco/synthetic-cisco-firewall.json").read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    monkeypatch.setattr("beacon.cisco_matching.REVIEWED_FIREWALL_REVISIONS", {(aid, digest)})
+    monkeypatch.setattr("beacon.cisco_product_scope.REVIEWED_FIREWALL_REVISIONS", {(aid, digest)})
+    import_cisco(owner, raw, f"{hashlib.sha512(raw).hexdigest()}  {aid}.json".encode(), f"2026/{aid}.json")
+    cases["cisco"] = (aid, "asa", "9.20.3.4", "FPR-1010", "AFFECTED", None)
+
+    def retain(vendor, aid, digest, raw, url, products, published, updated):
+        with owner.begin() as conn:
+            conn.execute(insert(Advisory).values(vendor=vendor, vendor_advisory_id=aid))
+            conn.execute(insert(AdvisoryRevision).values(
+                vendor=vendor, vendor_advisory_id=aid, content_sha256=digest, raw_evidence=raw,
+                source_url=url, parse_status="INCOMPLETE", issues=[], published_date=published,
+                updated_date=updated))
+            conn.execute(insert(AdvisoryProductScope).values(
+                vendor=vendor, vendor_advisory_id=aid, revision_sha256=digest, products=sorted(products)))
+
+    archive = (
+        ("palo_alto", "Palo Alto Networks", "PAN-OS", "pan-os", "10.2.7-h40", "PA-440", "10.2.7-h42", [
+            {"version": "10.2.0", "lessThan": "10.2.18-h16", "versionType": "custom", "status": "affected",
+             "changes": [{"at": "10.2.18-h16", "status": "unaffected"},
+                         {"at": "10.2.7-h42", "status": "unaffected"}]}]),
+        ("juniper", "Juniper Networks", "Junos OS", "junos os", "23.4R2-S8.12", "SRX300", "23.4R2-S8.13", [
+            {"version": "23.4", "lessThan": "23.4R2-S8.13", "versionType": "custom", "status": "affected"}]),
+        ("ubiquiti", "Ubiquiti Inc", "UniFi Network Application", "unifi network application", "8.6.9", None,
+         "8.7.0", [{"version": "0", "lessThan": "8.7.0", "versionType": "semver", "status": "affected"}]),
+        ("mikrotik", "MikroTik", "RouterOS", "routeros", "7.24.2", None, "7.24.3", []),
+    )
+    source_cves = []
+    for i, (vendor, name, product, canonical, version, model, fixed, ranges) in enumerate(archive):
+        aid = f"CVE-2099-78910{i}" if vendor != "mikrotik" else "CVE-2026-67278"
+        doc = json.loads(cna_fixture(product, name, versions=ranges, solutions=[]))
+        doc["cveMetadata"]["cveId"] = aid
+        cna = doc["containers"]["cna"]
+        if vendor == "mikrotik":
+            cna.update(reviewed_cna())
+        cna["title"] = f"Synthetic {name} reporting advisory"
+        if vendor == "palo_alto":
+            cna["metrics"] = [{"cvssV4_0": {
+                "version": "4.0", "baseSeverity": "CRITICAL", "baseScore": 9.3,
+                "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H/E:A"},
+                "scenarios": [{"lang": "en", "value": "Specific synthetic deployment"}]}]
+        else:
+            cna["metrics"][0]["scenarios"] = [{"lang": "en", "value": "GENERAL"}]
+        raw = json.dumps(doc).encode()
+        record = cvelist.parse(raw)
+        retain(vendor, aid, record.digest, raw, record.url, cvelist.products(record)[vendor],
+               record.published, record.updated)
+        source_cves.append(aid)
+        cases[vendor] = (aid, canonical, version, model, "AFFECTED", fixed)
+
+    for vendor, fixture, url, product, version, expected in (
+        ("hpe", "hpe-fix.json", "https://csaf.arubanetworking.hpe.com/2026/hpe_networking_-_hpesbnw99999.json",
+         "aos-cx", "10.13.0003", "10.13.0006"),
+        ("netgate", "netgate-retained-synthetic.asc", "https://docs.netgate.com/downloads/pfSense-SA-26_99.synthetic.asc",
+         "pfsense ce", "2.8.1", None),
+    ):
+        raw = (fixtures / "direct-vendor" / fixture).read_bytes()
+        # Synthetic already-retained fixtures; signature ingestion is tested separately.
+        doc = direct.read(vendor, raw, url)
+        retain(vendor, doc.id, doc.digest, raw, url, doc.products, doc.announced, doc.updated)
+        source_cves.extend(doc.cves)
+        cases[vendor] = (doc.id, product, version, None, "AFFECTED", expected)
+
+    aid, month, product = "CVE-2099-789109", "2025-Mar", "11923"
+    record = {"month": month, "cve": aid, "title": "Synthetic Windows reporting advisory",
+              "components": ["Windows Kernel"], "published": "2025-03-11T00:00:00",
+              "updated": "2025-03-12T00:00:00", "revision": "1", "products": {product: {
+                  "names": ["Windows Server 2022"], "statuses": ["Known Affected"],
+                  "severity": ["Important"], "scores": [], "fixes": [{"Description": "9999999",
+                      "FixedBuild": "10.0.20348.200", "SubType": "Security Update", "URL": None}]}}}
+    with owner.begin() as conn:
+        conn.execute(text("DELETE FROM ingestion_runs WHERE source = 'MSRC'"))
+        assert store(conn, month, {aid: record}, {
+            "20348.100": ("2025-02-11", "KB9999998"), "20348.200": ("2025-03-11", "KB9999999")}) == 1
+    source_cves.append(aid)
+    cases["microsoft"] = (aid, product, "20348.100", None, "AFFECTED", None)
+
+    kev = json.loads((fixtures / "cisa-kev-mini.json").read_bytes())
+    kev["vulnerabilities"] = [{**kev["vulnerabilities"][0], "cveID": cve} for cve in source_cves]
+    kev["count"] = len(source_cves)
+    import_kev(owner, json.dumps(kev).encode(), KEV_URL)
+
+    for vendor, (aid, product, version, model, state, _) in cases.items():
+        if vendor != "fortinet":  # setup_client already creates one assessed device.
+            platform = "x64 LTSC" if vendor == "microsoft" else None
+            edition = "Standard" if vendor == "microsoft" else None
+            affected = create_asset(app, actor, first, AssetInput(
+                site, f"{vendor}-own.example", vendor, product, version, platform, edition, model=model))
+            actual = evaluate_asset(app, actor, first, affected, vendor, aid)
+            assert actual["match_state"] == state, (vendor, actual)
+            create_asset(app, outside, second, AssetInput(
+                foreign, f"{vendor}-outside.example", vendor, product, version,
+                platform, edition, model=model))
+        else:
+            platform = edition = None
+        create_asset(app, actor, first, AssetInput(
+            site, f"{vendor}-unassessed.example", vendor, product, version, platform, edition, model=model))
+
+    # Plain NOT_AFFECTED is not a verified fix. Unknown is never counted unaffected.
+    for hostname, version, state in (("pan-plain-unaffected.example", "10.2.7-h42", "NOT_AFFECTED"),
+                                     ("pan-unknown.example", "10.2.8-h1", "UNKNOWN")):
+        asset = create_asset(app, actor, first, AssetInput(
+            site, hostname, "palo_alto", "pan-os", version, model="PA-440"))
+        outcome = evaluate_asset(app, actor, first, asset, "palo_alto", cases["palo_alto"][0])
+        assert outcome["match_state"] == state
+
+    def production(principal):
+        return TestClient(create_app(ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
+                                                 first, principal.id)))
+    with production(actor) as reports, production(viewer) as denied:
+        for vendor, (aid, _, _, _, _, fixed) in cases.items():
+            area = "servers" if vendor == "microsoft" else "network"
+            query = {"area": area, "vendor": vendor, "advisory_id": aid}
+            response = reports.get("/api/internal-advisory-report", params=query)
+            assert response.status_code == 200, (vendor, response.text)
+            report = response.json()
+            assert report["title"] != aid and report["cves"], vendor
+            assert report["customer_count"] == 1 and report["counts"]["affected_firmware"] == 1
+            assert report["counts"]["unassessed"] == 1
+            assert all("outside" not in row["device"] for row in report["rows"])
+            if vendor in {"hpe", "netgate", "palo_alto", "juniper", "ubiquiti", "mikrotik", "microsoft"}:
+                assert report["kev_matches"], vendor
+            if fixed:
+                assert report["remediation_targets"][0]["fix"].startswith(fixed + " ("), (vendor, report)
+                assert "model compatibility not verified" in report["remediation_targets"][0]["fix"]
+            if vendor == "palo_alto":
+                assert report["cvss_base_score"] is None and report["severity"] == "Critical"
+                assert report["counts"]["not_affected"] == 1 and report["counts"]["fixed"] == 0
+                assert report["counts"]["needs_review"] == 1 and report["source_context"]
+            customer_path = f"/api/customers/{first}/advisory-response"
+            customer = reports.get(customer_path, params=query)
+            assert customer.status_code == 200, (vendor, customer.text)
+            assert customer.json()["counts"] == report["counts"]
+            assert "rows" not in customer.json() and "-own.example" not in customer.text
+            assert denied.get("/api/internal-advisory-report", params=query).status_code == 403
+            assert reports.get(f"/api/customers/{second}/advisory-response", params=query).status_code == 403
+            mismatch = {**query, "area": "network" if area == "servers" else "servers"}
+            assert reports.get(customer_path, params=mismatch).status_code == 422
+            payload = {"kind": "notification", "vendor": vendor, "advisory_id": aid, "locale": "en",
+                       "customer_id": str(first), "recipients": [{"address": "synthetic@example.test"}]}
+            draft = client.post(f"/api/report-mail/preview?area={area}",
+                                json=payload, headers=headers(actor, first))
+            assert draft.status_code == 200, (vendor, draft.text)
+            assert "outside" not in draft.text and "-own.example" not in draft.text
+            preview = draft.json()
+            assert "Devices currently running affected software: 1" in preview["plain"]
+            assert "Work remaining" not in preview["plain"]
+            batch = {"batch_id": preview["batch_id"]}
+            assert client.post("/api/report-mail/batch-send", json=batch,
+                               headers=headers(outside, second)).status_code == 404
+            queued = client.post("/api/report-mail/batch-send", json=batch, headers=headers(actor, first))
+            assert queued.status_code == 202, (vendor, queued.text)
+            # Actual durable job claim and server preview bytes, with a synthetic
+            # in-process transport sink (never contact an external SMTP server).
+            messages = []
+            assert report_mail.deliver_report_mail_one(owner, SETTINGS,
+                                                       lambda _, **kw: messages.append(kw)) == "ACCEPTED"
+            assert len(messages) == 1 and messages[0]["recipients"] == ["synthetic@example.test"]
+            assert messages[0]["body"] == preview["plain"]
+            assert report_mail._preview_html(messages[0]["html_body"]) == preview["html"]
+            with owner.connect() as conn:
+                assert conn.scalar(text("SELECT count(*) FROM report_mail_jobs WHERE vendor=:vendor AND "
+                                        "advisory_id=:aid AND status='ACCEPTED'"),
+                                   {"vendor": vendor, "aid": aid}) == 1

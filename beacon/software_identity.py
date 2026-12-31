@@ -37,7 +37,12 @@ _CISCO_LABELS = {
     "meraki mr": "meraki_mr",
     "meraki ms": "meraki_ms",
 }
-_LABELS = {"fortinet": _FORTINET_LABELS, "cisco": _CISCO_LABELS, "ubiquiti": PRODUCT_ALIASES}
+_LABELS = {"fortinet": _FORTINET_LABELS, "cisco": _CISCO_LABELS, "ubiquiti": PRODUCT_ALIASES,
+           "hpe": {"hpe networking aos-cx": "aos-cx", "hpe aruba networking aos-cx": "aos-cx",
+                   "arubaos-cx": "aos-cx", "aos-switch": "aos-s", "aos-switch (aos-s)": "aos-s",
+                   "arubaos-switch": "aos-s", "hpe networking aos-switch (aos-s)": "aos-s"},
+           "mikrotik": {"mikrotik routeros": "routeros"},
+           "netgate": {"pfsense community edition": "pfsense ce"}}
 
 
 def inventory_vendor(raw: str) -> str:

@@ -44,6 +44,7 @@ test('hybrid local sign-in stays first; reset request accepts only a username an
  await shot(page,'desktop-hybrid');
  await forgot.focus();await page.keyboard.press('Enter');
  await expect(page.getByRole('heading',{name:'Reset password'})).toBeFocused();
+ await expect(page.getByText('Local account recovery requires a verified email.')).toBeVisible();
  const send=page.getByRole('button',{name:'Send reset link'});
  await expect(send).toBeDisabled();
  await page.getByLabel('Username').fill('x'.repeat(80));
@@ -91,6 +92,7 @@ test('Account enrolls and confirms only an advertised eligible local session',as
  await page.getByRole('button',{name:'Recovery email'}).click();
  const form=page.getByRole('dialog',{name:'Recovery email'});
  await expect(form).toBeVisible();
+ await expect(form.getByText('Verify your address before it can be used for recovery.')).toBeVisible();
  await expect(form.getByRole('button',{name:'Send link'})).toBeDisabled();
  await form.getByLabel('Recovery email address').fill('synthetic.fixture@example.test');
  await form.getByLabel('Current password').fill(password);

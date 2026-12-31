@@ -66,8 +66,9 @@ for(const width of [1512,390,320]){
   await expect(main).toBeFocused();
   if(width!==1512)await expect(action(page,'Open navigation')).toHaveAttribute('aria-expanded','false');
   await expect(main.getByRole('heading',{level:2})).toHaveText(['Access','Integrations','Operations']);
+  await expect(main).not.toContainText('Manage access and integrations, and check system status.');
   await expect(main.getByRole('link')).toHaveText([
-   'Teams','Users & roles','Security','Single sign-on','Sources','SMTP','Notifications','Maintenance','System status','Audit log','Region settings',
+   'Teams','Users & roles','Security','Single sign-on','Sources','SMTP','NetBox','Notifications','Maintenance','HTTPS certificate','System status','Audit log','Region settings',
   ]);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const rows=main.locator('.settings-directory li');
@@ -84,7 +85,7 @@ for(const width of [1512,390,320]){
   await page.screenshot({path:testInfo.outputPath('hub-dark.png'),animations:'disabled'});
   await link(main,'Teams').press('Enter');
   const launch=action(page,'Create team');
-  const list=page.getByRole('region',{name:'Teams',exact:true});
+  const list=page.getByRole('region',{name:'Team assignments',exact:true});
   await expect(launch).toBeEnabled();
   await expect(page.getByRole('textbox',{name:'Team name'})).toHaveCount(0);
   if(width!==1512){
@@ -135,7 +136,7 @@ for(const width of [1512,1065,660,390,320])test('Teams shares Settings page widt
  await fixture(page,{initial:[exists,longName]});
  await page.goto('/#/settings/teams');
  const nav=page.getByRole('navigation',{name:'Settings navigation'});
- const list=page.getByRole('region',{name:'Teams',exact:true});
+ const list=page.getByRole('region',{name:'Team assignments',exact:true});
  const create=action(page,'Create team');
  await expect(list).toBeVisible();
  const teamsNav=await nav.boundingBox();
@@ -237,12 +238,12 @@ for(const width of [1512,390,320])test('Settings Teams shows active and retained
  await expect(page.locator('html')).toHaveClass('cds--g100');
  const main=page.getByRole('main');
  if(width===1512)await link(main,'Teams').press('Enter');else await link(main,'Teams').click();
- const list=page.getByRole('region',{name:'Teams',exact:true});
+ const list=page.getByRole('region',{name:'Team assignments',exact:true});
  const row=name=>list.getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
- await expect(row(exists)).toContainText('2 active customers · 12 active devices');
- await expect(row(archive)).toContainText('0 active customers · 0 active devices');
- await expect(row(archive)).toContainText('Retained assignments: 1 customer · 2 devices');
- await expect(row(longName)).toContainText('0 active customers · 1 active device');
+ await expect(row(exists)).toContainText('2 active customers, 12 active devices');
+ await expect(row(archive)).toContainText('0 active customers, 0 active devices');
+ await expect(row(archive)).toContainText('Retained assignments: 1 customer, 2 devices');
+ await expect(row(longName)).toContainText('0 active customers, 1 active device');
  await expect(action(row(exists),'Delete team')).toBeDisabled();
  await expect(action(row(archive),'Delete team')).toBeDisabled();
  await expect(action(row(longName),'Delete team')).toBeDisabled();
@@ -281,6 +282,7 @@ for(const width of [1512,390,320])test('Rename assigned team without losing owne
  const submit=action(dialog,'Save');
  await expect(field).toBeFocused();
  await expect(field).toHaveValue(exists);
+ await expect(dialog.getByText('Existing assignments are unchanged.',{exact:false})).toBeVisible();
  await expect(submit).toBeDisabled();
  await field.fill(longName);await submit.click();
  await expect(dialog.getByText('A team with this name already exists. Choose a different name.')).toBeVisible();

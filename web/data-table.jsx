@@ -19,7 +19,7 @@ function isRowShortcut(event){
  // Row shortcuts must not react to portal events or to clicks on a Carbon modal backdrop.
  if(!(target instanceof Element)||!currentTarget.contains(target)||
   target.closest('.cds--modal,dialog,[role="dialog"],[role="alertdialog"]'))return false;
- if(target.closest('a,button,input,select,textarea,label,summary,[role="button"],[role="combobox"],[role="listbox"],[role="option"],[contenteditable]'))return false;
+ if(target.closest('a,button,input,select,textarea,label,summary,.cds--toggle,[role="button"],[role="combobox"],[role="listbox"],[role="option"],[contenteditable]'))return false;
  const selection=window.getSelection();
  return !selection||selection.isCollapsed||!event.currentTarget.contains(selection.anchorNode);
 }
@@ -51,11 +51,11 @@ export function RowDetailPanel({children,className=''}){
 }
 
 // Keep remediation prominent in all expanded finding and update rows.
-export function FindingNextStep({children,fix}){
- return <Stack as="section" className="finding-next-step" gap={3} aria-label="Next step">
+export function FindingNextStep({children,fix,context,landmark=true}){
+ return <Stack as={landmark?"section":"div"} className="finding-next-step" gap={3} aria-label={landmark?(context?'Next step for '+context:'Next step'):undefined}>
   <h4>Next step</h4>
   {fix&&<div className="finding-primary-fix">{fix}</div>}
-  <p>{children}</p>
+  {Array.isArray(children)?children.map((paragraph,index)=><p key={index}>{paragraph}</p>):<p>{children}</p>}
  </Stack>;
 }
 
@@ -193,7 +193,7 @@ function SelectionReset({scope,selectable,active,cancel}){
  return null;
 }
 
-export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=true,title,children,pager=true,pageSizes=tablePageSizes,controlledSelection,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,emptyAction,emptyMessage="No records match this view."}){
+export function TableView({id,headers,rows,search,onSearch,searchState,searchLabel:customSearchLabel,searchPlaceholder,tools,catalog=false,compactSearch=catalog,stickyColumns=true,scrollResetKey,toolbarHeader,toolbarLeading,toolbarDetails,expand,expandedLabel,expandHint,bulkExpand=true,title,children,pager=true,pageSizes=tablePageSizes,controlledSelection,batchAction,batchActionColumns=['action'],selectionScope='',selectionGroup,toolbarOutside=false,sortState,onSort,listPosition,setListPosition,density='standard',showToolbar=true,rowHeader,filterDefinitions=[],filterPanel=false,filterExtras,externalFilters=false,filterSelection,onFilterSelection,filterOptionRows,filterScopeLabel,routeFilter,primaryColumn,headerDecorators={},compactColumns,compactQuery,compactControls=true,countLabels,totalCount=rows.length,countContext,countNote,countAssistiveOnly=false,emptyAction,emptyMessage="No records match this view."}){
  const compact=useCompactLayout(compactQuery);
  const compactView=compact&&Boolean(compactColumns);
  const displayedHeaders=compactView?headers.filter(([key])=>compactColumns.includes(key)):
@@ -247,6 +247,13 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  const sorted=sortTableRows(filtered,sort);
  const safePage=pager?Math.max(1,Math.min(page,Math.ceil(sorted.length/size))):1;
  const visible=pager?sorted.slice((safePage-1)*size,safePage*size):sorted;
+ const hasRows=visible.length>0;
+ // An empty data set needs no search or sorting controls; a scoped or
+ // filtered result still needs its recovery controls. Keep create/import
+ // and other independent actions regardless of the number of rows.
+ const columnRecovery=!toolbarFilters&&!hasRows?filterDefinitions.filter(definition=>filterOptions[definition.key]?.length||filters[definition.key]?.length):[];
+ const canSearch=Boolean(rows.length||totalCount||needle||onSearch||externalFilters||categories.length||columnRecovery.length);
+ const toolbarVisible=Boolean(showToolbar&&(canSearch||toolbarLeading||tools));
  const tableScroll=useRef(null);
  // Let the document handle vertical scrolling. A horizontally overflowing table
  // still gets its own horizontal viewport, but never a second vertical scroller.
@@ -259,7 +266,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   const observer=new ResizeObserver(measure);
   observer.observe(region);observer.observe(table);
   return()=>observer.disconnect();
- },[stickyColumns,id,compactView,displayedHeaders.length]);
+ },[stickyColumns,id,compactView,displayedHeaders.length,hasRows]);
  function returnToTable(){
   if(!stickyColumns)return;
   requestAnimationFrame(()=>{
@@ -312,8 +319,8 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
    eligible.filter(row=>!selectedIds.has(row.id)).forEach(row=>selectRow(row.id));
   }
  };
- const searchTools=<>
- <TableToolbarSearch persistent={!compactSearch} id={id+'-search'} labelText={searchLabel} placeholder={searchLabel} defaultValue={searchText} value={searchText} onChange={(event,value)=>{
+ const searchTools=canSearch&&<>
+ <TableToolbarSearch persistent={!compactSearch} id={id+'-search'} labelText={searchLabel} placeholder={searchPlaceholder??searchLabel} defaultValue={searchText} value={searchText} onChange={(event,value)=>{
   if(!event)return;
   if(selectable)batchProps.onCancel();
   setPage(1);
@@ -322,6 +329,8 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  {multiple&&sidebar.trigger}
  {single&&<ColumnFilter toolbar filter={single} options={filterOptions[single.key]} selected={filters[single.key]??[]}
   onChange={values=>applyFilters({...filters,[single.key]:values})}/>}
+ {!compactView&&columnRecovery.map(filter=><ColumnFilter key={filter.key} toolbar filter={filter} options={filterOptions[filter.key]}
+  selected={filters[filter.key]??[]} onChange={values=>applyFilters({...filters,[filter.key]:values})}/>)}
  </>;
  const content=<>
  <SelectionReset scope={selectionScope} selectable={selectable}
@@ -329,20 +338,20 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  <TableContainer {...getTableContainerProps()}>
  {toolbarHeader}
  {!externalFilters&&<ColumnFilterSummary catalog={catalog} definitions={multiple&&sidebar.filterOpen?[]:filterDefinitions} options={filterOptions} selected={filters} scopeLabel={filterScopeLabel} routeFilter={routeFilter}
-  onChange={applyFilters} focusFallbackId={multiple?id+'-filter':id+(showToolbar?'-search':'-table-region')}/>}
- {showToolbar&&<TableToolbar size={controls} aria-label={(title||id)+' controls'}>
+  onChange={applyFilters} focusFallbackId={multiple?id+'-filter':id+(showToolbar&&canSearch?'-search':'-table-region')}/>}
+ {toolbarVisible&&<TableToolbar size={controls} aria-label={(title||id)+' controls'}>
  {selectable&&<TableBatchActions {...batchProps} className="beacon-batch-actions">{batchActions.map(action=><TableBatchAction key={action.label} renderIcon={Checkmark}
   disabled={action.disabled||selectedRows.length<(action.minimum??1)||selectedRows.length>25}
   onClick={event=>action.review(selectedRows.map(row=>row.id),batchProps.onCancel,event.currentTarget)}>{action.label}</TableBatchAction>)}</TableBatchActions>}
  <TableToolbarContent className={catalog?"compact-table-tools catalog-table-tools":compactSearch?"compact-table-tools":undefined} inert={batchActive||undefined}>
- {toolbarLeading}
+ {typeof toolbarLeading==='function'?toolbarLeading(sorted,{closeFilters:sidebar.closeFilters}):toolbarLeading}
  {catalog&&tools?<div className="table-search-actions">{searchTools}</div>:searchTools}
  {typeof tools==='function'?tools(sorted,{closeFilters:sidebar.closeFilters}):tools}
  </TableToolbarContent></TableToolbar>}
  {toolbarDetails}
- {compactView&&compactControls&&<Accordion><AccordionItem title={toolbarFilters||!filterDefinitions.length?"Sort":"Sort and filter"}>
+ {compactView&&compactControls&&(hasRows||columnRecovery.length>0)&&<Accordion><AccordionItem title={!hasRows?"Filter":toolbarFilters||!filterDefinitions.length?"Sort":"Sort and filter"}>
   <Stack gap={4}>
-   <Select id={id+'-compact-sort'} labelText="Sort by" value={sort.direction==='NONE'?'':sort.key+':'+sort.direction}
+   {hasRows&&<Select id={id+'-compact-sort'} labelText="Sort by" value={sort.direction==='NONE'?'':sort.key+':'+sort.direction}
     onChange={event=>{
      const [key,direction]=event.target.value.split(':');
      changeSort(key?{key,direction}:{key:null,direction:'NONE'});
@@ -351,12 +360,12 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
     {headers.filter(([key,,sortable])=>sortable!==false&&key!=='action').flatMap(([key,label])=>
      [['ASC','ascending'],['DESC','descending']].map(([value,name])=><SelectItem key={key+value} value={key+':'+value}
       text={label+' ('+name+')'}/>))}
-   </Select>
+   </Select>}
    {!toolbarFilters&&filterDefinitions.map(filter=><ColumnFilter key={filter.key} inline filter={filter} options={filterOptions[filter.key]}
     selected={filters[filter.key]??[]} onChange={values=>applyFilters({...filters,[filter.key]:values})}/>)}
   </Stack>
  </AccordionItem></Accordion>}
- <div ref={tableScroll} className={stickyColumns?"scenario-table-scroll scenario-table-sticky-columns":"scenario-table-scroll"} id={id+'-table-region'} tabIndex={0} role="region" aria-label={(title||id)+' table'}><Table {...getTableProps()} aria-label={title||id} data-beacon-table={id}><TableHead><TableRow>{expand&&<TableExpandHeader id={id+'-expand'} aria-label="Row expansion">
+ <div ref={tableScroll} className={hasRows?(stickyColumns?"scenario-table-scroll scenario-table-sticky-columns":"scenario-table-scroll"):undefined} id={id+'-table-region'} tabIndex={hasRows?0:-1} role="region" aria-label={(title||id)+(hasRows?' table':' results')}>{hasRows?<Table {...getTableProps()} {...(catalog&&tableSize==='xl'?{isSortable:true}:{})} aria-label={title||id} data-beacon-table={id}><TableHead><TableRow>{expand&&<TableExpandHeader id={id+'-expand'} aria-label="Row expansion">
  {canBulkExpand&&<IconButton kind="ghost" size="sm" label={expandLabel} align="bottom-start" autoAlign
   aria-expanded={collapsePage} aria-controls={collapsePage?expandedOnPage.map(rowId=>id+'-row-'+rowId).join(' '):undefined}
   onClick={toggleVisibleExpansion}><BulkIcon size={16} aria-hidden="true"/></IconButton>}
@@ -365,8 +374,8 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   const {key,id:headerId,isSortable}=getHeaderProps({header:h});
   const isSortHeader=sort.key===h.key;
   const filter=!toolbarFilters&&filterDefinitions.find(definition=>definition.key===h.key);
-  const control=filter&&<ColumnFilter filter={filter} options={filterOptions[h.key]} selected={filters[h.key]??[]}
-   onChange={values=>applyFilters({...filters,[h.key]:values})}/>;
+  const control=filter?<ColumnFilter filter={filter} options={filterOptions[h.key]} selected={filters[h.key]??[]}
+   onChange={values=>applyFilters({...filters,[h.key]:values})}/>:headerDecorators[h.key];
   return <TableHeader key={key} id={headerId} className={['beacon-column-'+h.key,h.header==='Open'&&'beacon-open-column',control&&'filterable-column',h.key===primaryColumn&&'primary-text-column'].filter(Boolean).join(' ')} decorator={control||undefined} isSortable={isSortable} sortDirection={sort.direction} isSortHeader={isSortHeader} onClick={()=>{
    const direction=!isSortHeader||sort.direction==='NONE'?'ASC':sort.direction==='ASC'?'DESC':'NONE';
    changeSort({key:h.key,direction});
@@ -381,18 +390,20 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
  {row.cells.map(cell=>{
   const value=batchActive&&batchActionColumns.includes(cell.info.header)&&React.isValidElement(cell.value)
    ?React.cloneElement(cell.value,{disabled:true}):cell.value;
-  return <TableCell key={cell.id} data-table-column={cell.info.header} className={headers.some(([key,label])=>key===cell.info.header&&label==='Open')?'beacon-open-column':undefined} {...(cell.info.header===rowHeader?{as:"th",scope:"row"}:{})}>{value}</TableCell>;
+  // Carbon TableCell always renders td, so render semantic row headers natively.
+  const rowHeaderCell=cell.info.header===rowHeader;
+  const Cell=rowHeaderCell?'th':TableCell;
+  return <Cell key={cell.id} data-table-column={cell.info.header} className={headers.some(([key,label])=>key===cell.info.header&&label==='Open')?'beacon-open-column':undefined} scope={rowHeaderCell?'row':undefined}>{value}</Cell>;
  })}</>;
  const isExpanded=expandedRows.includes(row.id);
  const onExpand=()=>setExpansion(ids=>ids.includes(row.id)?ids.filter(value=>value!==row.id):[...ids,row.id]);
  const navigationHref=compactView?(data.compactHref??data.href):data.href;
- return expand?<Fragment key={key}><TableExpandRow {...props} isExpanded={isExpanded} onExpand={onExpand} className="navigable-row" onClick={event=>{if(navigationHref)followRow(event,navigationHref);else if(isRowShortcut(event))onExpand(event);}} aria-label={expandedLabel(data)} expandIconDescription={expandHint?.(isExpanded)} aria-controls={id+'-row-'+row.id}>{cells}</TableExpandRow>{isExpanded&&<TableExpandedRow id={id+'-row-'+row.id} colSpan={hs.length+1+Number(selectable)}>{expand(data,{batchActive})}</TableExpandedRow>}</Fragment>:<TableRow key={key} {...props} {...(controlledSelection?{isSelected:controlledSelection.isSelected(data)}:{})} className={navigationHref?'navigable-row':undefined} onClick={navigationHref?event=>followRow(event,navigationHref):undefined}>{cells}</TableRow>;
- })}</TableBody></Table></div></TableContainer>
- {!filtered.length&&<Stack className="table-empty-state" gap={3}>
-  <p>{emptyMessage}</p>
+ return expand?<Fragment key={key}><TableExpandRow {...props} expandHeader={id+'-expand'} isExpanded={isExpanded} onExpand={onExpand} className="navigable-row" onClick={event=>{if(navigationHref)followRow(event,navigationHref);else if(isRowShortcut(event))onExpand(event);}} aria-label={expandedLabel(data)} expandIconDescription={expandHint?.(isExpanded)} aria-controls={isExpanded?id+'-row-'+row.id:undefined}>{cells}</TableExpandRow>{isExpanded&&<TableExpandedRow id={id+'-row-'+row.id} colSpan={hs.length+1+Number(selectable)}>{expand(data,{batchActive})}</TableExpandedRow>}</Fragment>:<TableRow key={key} {...props} {...(controlledSelection?{isSelected:controlledSelection.isSelected(data)}:{})} className={navigationHref?'navigable-row':undefined} onClick={navigationHref?event=>followRow(event,navigationHref):undefined}>{cells}</TableRow>;
+ })}</TableBody></Table>:<Stack className={'table-empty-state'+(!toolbarVisible&&!toolbarHeader&&!toolbarDetails?' table-empty-state--standalone':'')} gap={3}>
+  {typeof emptyMessage==='string'?<p role="status">{emptyMessage}</p>:emptyMessage}
   {emptyAction}
- </Stack>}
- {!hasPagination&&countText&&<small className="table-results-count" role="status" aria-label={(title||id)+' result count'}>{countText}</small>}
+ </Stack>}</div></TableContainer>
+ {hasRows&&!hasPagination&&countText&&(countNote?<div className="table-count-with-note"><small className={countAssistiveOnly?"cds--assistive-text":"table-results-count"} role="status" aria-label={(title||id)+' result count'}>{countText}</small>{countNote}</div>:<small className={countAssistiveOnly?"cds--assistive-text":"table-results-count"} role="status" aria-label={(title||id)+' result count'}>{countText}</small>)}
  {hasPagination&&controlledSelection&&<div><Select id={id+'-page-size'} size={controls} inline labelText="Items per page" value={String(size)}
  onChange={event=>{const nextSize=Number(event.target.value);if(setListPosition)setListPosition(old=>({...old,page:1,size:nextSize}));else{setLocalSize(nextSize);setLocalPage(1);}}}>
  {pageSizes.map(value=><SelectItem key={value} value={String(value)} text={String(value)}/>)}</Select></div>}
@@ -402,6 +413,7 @@ export function TableView({id,headers,rows,search,onSearch,searchState,searchLab
   else{setLocalSize(pageSize);setLocalPage(nextPage);}
   returnToTable();
  }}/>}
+ {hasPagination&&countNote&&<div className="table-count-with-note">{countNote}</div>}
  {children}</>;
  return multiple?sidebar.workspace(()=>applyFilters({}),<>{filterExtras?.({closeFilters:sidebar.closeFilters})}<TableFilterFields definitions={categories}
   options={filterOptions} selected={filters} onChange={applyFilters} onRequestClose={sidebar.closeFilters}/></>,content):content;

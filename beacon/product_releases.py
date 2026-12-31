@@ -34,6 +34,17 @@ PRODUCTS = {
     "fortianalyzer": Product(
         "FortiAnalyzer", "fortianalyzer", "release-notes", "33468/supported-models", "FAZ",
     ),
+    "fortimail": Product("FortiMail", "fortimail", "release-notes", model_prefix="FML"),
+    "fortiproxy": Product("FortiProxy", "fortiproxy", "release-notes",
+                           "587449/product-integration-and-support", "FPX"),
+    "fortiweb": Product("FortiWeb", "fortiweb", "release-notes",
+                         "756870/product-integration-and-support", "FWB"),
+    "fortiadc": Product("FortiADC", "fortiadc", "release-notes",
+                       "583910/hardware-vm-cloud-platform-and-browser-support", "FAD"),
+    "fortipam": Product("FortiPAM", "fortipam", "release-notes",
+                       "572890/hardware-support", "FPA"),
+    "fortideceptor": Product("FortiDeceptor", "fortideceptor", "release-notes",
+                            "135225/compatibility-and-support", "FDC"),
     "forticlient-ems": Product("FortiClient EMS", "forticlient", "ems-release-notes"),
     "fortiauthenticator": Product(
         "FortiAuthenticator", "fortiauthenticator", "release-notes", "672076/hardware-and-vm-support", "FAC",
@@ -41,9 +52,19 @@ PRODUCTS = {
     "cisco-asa": Product("Cisco ASA", "asa", "", vendor="Cisco"),
     "cisco-ftd": Product("Cisco FTD", "ftd", "", vendor="Cisco"),
     "cisco-ise": Product("Cisco ISE", "ise", "", vendor="Cisco"),
+    "cisco-ios": Product("Cisco IOS", "ios", "", vendor="Cisco"),
+    "cisco-iosxe": Product("Cisco IOS XE", "iosxe", "", vendor="Cisco"),
+    "cisco-meraki-mx": Product("Meraki MX", "meraki-mx", "", vendor="Cisco"),
+    "cisco-meraki-z": Product("Meraki Z", "meraki-z", "", vendor="Cisco"),
+    "cisco-meraki-mr": Product("Meraki MR", "meraki-mr", "", vendor="Cisco"),
+    "cisco-meraki-ms": Product("Meraki MS", "meraki-ms", "", vendor="Cisco"),
 }
 
 LAN_PRODUCTS = {"fortiswitch", "fortiap", "fortiap-w2"}
+APPLIANCE_PRODUCTS = {"fortimail", "fortiproxy", "fortiweb", "fortiadc", "fortipam", "fortideceptor"}
+# Exact plain build spellings emitted by the picker or imported in equivalent
+# dotted form. Do not normalize leading build zeroes, F/M tags, or suffixes.
+APPLIANCE_OBSERVED = re.compile(r"v?(\d{1,2}\.\d{1,2}\.\d{1,3})(?:-build|\.)(\d{3,4})")
 
 BRANCH = r"[0-9]{1,2}\.[0-9]{1,2}"
 VERSION = BRANCH + r"\.[0-9]{1,3}"
@@ -62,7 +83,16 @@ class ProductDocument(Document):
             super().handle_starttag(tag, attrs)
 
 
-def fetch(client: httpx.Client, path: str, suffix: str | None = None) -> tuple[Document, str]:
+class ApplianceDocument(ProductDocument):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"h4", "h5", "h6"}:
+            self.tag, self.parts = tag, []
+        else:
+            super().handle_starttag(tag, attrs)
+
+
+def fetch(client: httpx.Client, path: str, suffix: str | None = None, *,
+          document: type[Document] = ProductDocument) -> tuple[Document, str]:
     url = ROOT + path
     target = url
     for _ in range(3):
@@ -81,7 +111,7 @@ def fetch(client: httpx.Client, path: str, suffix: str | None = None) -> tuple[D
                 if len(data) + len(chunk) > 2_000_000:
                     raise ValueError("Oversized documentation page")
                 data.extend(chunk)
-            return ProductDocument(data.decode()), target
+            return document(data.decode()), target
     raise ValueError("Too many documentation redirects")
 
 
@@ -257,14 +287,291 @@ def authenticator_models(page: Document, version: str) -> set[str]:
     return rows
 
 
+def _exact_list(items: list[str], pattern: str, prefix: str = "") -> set[str]:
+    if not items or any(not re.fullmatch(pattern, item) for item in items):
+        raise ValueError("Missing or unrecognized exact appliance model")
+    result = {prefix + item for item in items}
+    if len(result) != len(items):
+        raise ValueError("Duplicate appliance model")
+    return result
+
+
+def _unique_block(page: Document, tag: str, label: str) -> int:
+    matches = [i for i, block in enumerate(page.blocks) if block == (tag, label)]
+    if len(matches) != 1:
+        raise ValueError("Missing or ambiguous source section")
+    return matches[0]
+
+
+def fortimail_metadata(page: Document, version: str) -> tuple[str, set[str]]:
+    """The appliance row is exact; VM hypervisor compatibility is not a VM SKU list."""
+    titles = [text for tag, text in page.blocks if tag == "title"]
+    if len(titles) != 1 or not re.fullmatch(
+        r"Introduction and supported models \| FortiMail(?: Appliance and VM)? "
+        + re.escape(version) + r" \| Fortinet Document Library", titles[0], re.I,
+    ):
+        raise ValueError("Missing or mismatched FortiMail document identity")
+    builds = [m[1] for tag, text in page.blocks if tag == "p" and (m := re.fullmatch(
+        r"This document provides .{1,320}? in FortiMail " + re.escape(version)
+        + r"(?:(?: mature| feature) release)?, build ([0-9]{3,4})\.", text))]
+    if len(builds) != 1:
+        raise ValueError("Missing or conflicting FortiMail build")
+    start = _unique_block(page, "h2", "Supported models")
+    if len(page.blocks) <= start + 3 or page.blocks[start + 1] != ("td", "FortiMail") or (
+        page.blocks[start + 2][0] != "td" or page.blocks[start + 3] != ("td", "FortiMail VM")
+    ):
+        raise ValueError("Unrecognized FortiMail appliance table")
+    models = _exact_list([part.strip() for part in page.blocks[start + 2][1].split(",")],
+                         r"[0-9]{3,4}[A-Z](?:-[A-Z0-9]+)*", "FML-")
+    # Do not let a later special branch or applicability qualification silently
+    # convert a model into a standard-build match.
+    for index, (tag, text) in enumerate(page.blocks[start + 4:]):
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            if "special" in text.lower():
+                raise ValueError("Unrecognized special branch qualification")
+            break
+        if tag == "p" and text.startswith("©"):
+            break
+        if (tag, text) == ("p", ""):
+            continue
+        # 7.4.9 publishes the VM host list as a single marked-up table cell.
+        if index == 0 and tag == "td" and text.startswith("VMware vSphere Hypervisor") and not re.search(
+            r"\b(?:special|build|appliance|FortiMail)\b", text, re.I,
+        ):
+            continue
+        if tag != "li" or re.search(r"\b(?:special|build|appliance|FortiMail)\b", text, re.I):
+            raise ValueError("Unrecognized appliance-table qualification")
+    return builds[0], models
+
+
+def fortiproxy_metadata(page: Document, version: str) -> tuple[str, set[str]]:
+    """Only the two explicitly named FortiProxy device rows, not integrated products."""
+    _unique_block(page, "title", f"Product integration and support | FortiProxy {version} | "
+                  "Fortinet Document Library")
+    builds = [(i, m[1]) for i, (tag, text) in enumerate(page.blocks) if tag == "p" and (
+        m := re.fullmatch(r"The following table lists product integration and support information for "
+                          r"FortiProxy " + re.escape(version) + r" build ([0-9]{3,4}):", text))]
+    if len(builds) != 1:
+        raise ValueError("Missing or conflicting FortiProxy build")
+    start, build = builds[0]
+    if page.blocks[start + 1:start + 2] == [("p", "Type")]:
+        start += 1
+    if page.blocks[start + 1:start + 2] != [("td", "FortiProxy appliance")]:
+        raise ValueError("Missing FortiProxy appliance row")
+    vm = _unique_block(page, "td", "FortiProxy VM")
+    end = _unique_block(page, "td", "Fortinet products")
+    if not start + 1 < vm < end:
+        raise ValueError("Unexpected FortiProxy model table order")
+    hardware, virtual = page.blocks[start + 2:vm], page.blocks[vm + 1:end]
+    if any(tag != "li" for tag, _ in hardware + virtual):
+        raise ValueError("Unrecognized FortiProxy model qualification")
+    physical_models = _exact_list([text for _, text in hardware], r"FPX-[0-9]{3,4}[A-Z](?:-[A-Z0-9]+)*")
+    vm_models = _exact_list([text for _, text in virtual], r"FPX-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*")
+    return build, physical_models | vm_models
+
+
+def fortiweb_models(page: Document, version: str) -> set[str]:
+    """Release-specific hardware heading; hypervisor and cloud rows are not models."""
+    _unique_block(page, "title", f"Product Integration and Support | FortiWeb {version} | "
+                  "Fortinet Document Library")
+    start = _unique_block(page, "h6", "Supported Hardware:")
+    end = _unique_block(page, "h6", "Supported hypervisor versions:")
+    if end <= start:
+        raise ValueError("Unrecognized FortiWeb hardware section")
+    series = ""
+    models: set[str] = set()
+    count = 0
+    for tag, text in page.blocks[start + 1:end]:
+        if tag == "p" and (m := re.fullmatch(r"([A-Z])-Series:", text)):
+            if series and not count:
+                raise ValueError("Empty FortiWeb hardware series")
+            series, count = m[1], 0
+            continue
+        m = re.fullmatch(r"FortiWeb ([0-9]{3,4}" + re.escape(series) + r"(?:-[A-Z0-9]+)*)", text)
+        if tag != "li" or not series or not m or "FWB-" + m[1] in models:
+            raise ValueError("Unrecognized FortiWeb model qualification")
+        models.add("FWB-" + m[1])
+        count += 1
+    if not models or not count:
+        raise ValueError("No documented FortiWeb hardware model")
+    return models
+
+
+def extended_appliance_models(key: str, page: Document, version: str) -> set[str]:
+    """Accept only the complete version-specific physical hardware section."""
+    label = PRODUCTS[key].name
+    headings = {
+        "fortiadc": "Hardware, VM, cloud platform, and browser support",
+        "fortipam": "Hardware support",
+        "fortideceptor": "Compatibility and support",
+    }
+    _unique_block(page, "title", f"{headings[key]} | {label} {version} | Fortinet Document Library")
+    if key == "fortiadc":
+        start = _unique_block(page, "h6", "Supported Hardware:")
+        end = _unique_block(page, "h6", "Supported hypervisor versions:")
+        rows = page.blocks[start + 1:end]
+        if rows and rows[-1] == ("p", "For more information on the supported hardware models, "
+                                 "see FortiADC's Hardware Documents."):
+            rows = rows[:-1]
+        if not rows or any(tag != "li" for tag, _ in rows):
+            raise ValueError("Unrecognized hardware list")
+        return _exact_list([text.removeprefix(label + " ") if text.startswith(label + " ") else ""
+                            for _, text in rows], r"[0-9]{3,4}[A-Z]", "FAD-")
+    if key == "fortipam":
+        start = _unique_block(page, "p", f"{label} {version} supports the following {label} hardware models:")
+        hardware: list[str] = []
+        for tag, text in page.blocks[start + 1:]:
+            if tag == "p" and text.startswith("©"):
+                break
+            if (tag, text) == ("td", '[//]: # "[FortiPAM 100G]"'):
+                # Literal disabled Markdown cell in the published 7.0.1 table.
+                continue
+            if tag != "td" or not text.startswith(label + " "):
+                raise ValueError("Unrecognized FortiPAM hardware table")
+            hardware.append(text.removeprefix(label + " "))
+        else:
+            raise ValueError("Incomplete FortiPAM hardware table")
+        return _exact_list(hardware, r"[0-9]{3,4}[A-Z]", "FPA-")
+    start = _unique_block(page, "p", f"{label} version {version} supports the following models:")
+    end = _unique_block(page, "h2", "Product integration and support")
+    rows = page.blocks[start + 1:end]
+    if (len(rows) != 4 or rows[0] not in {("td", "FortiDeceptor harware"), ("td", "FortiDeceptor hardware")}
+            or rows[1][0] != "td" or rows[2] != ("td", "FortiDeceptor VM")
+            or rows[3][0] != "td" or not rows[3][1].startswith("FDCVME and FDCVMS. Deployable on ")):
+        raise ValueError("Unrecognized FortiDeceptor model table")
+    return _exact_list([part.strip() for part in rows[1][1].removesuffix(",").split(",")],
+                       r"(?:FDC|FDR)-[0-9]{3,4}[A-Z]")
+
+
+def extended_appliance_build(key: str, page: Document, version: str) -> str:
+    product = PRODUCTS[key]
+    heading = f"FortiPAM {version} release" if key == "fortipam" else "Introduction"
+    _unique_block(page, "title", f"{heading} | {product.name} {version} | Fortinet Document Library")
+    if key == "fortipam":
+        return build_from_note(page, product, version)
+    patterns = {
+        "fortiadc": r"This Release Notes covers .{1,320}? of FortiADC™? version " + re.escape(version)
+                    + r", Build ([0-9]{4})\.",
+        "fortideceptor": r"These release notes provide information for FortiDeceptor version "
+                         + re.escape(version) + r" build ([0-9]{4})\.",
+    }
+    builds = [m[1] for tag, text in page.blocks if tag == "p" and (m := re.fullmatch(patterns[key], text))]
+    if len(builds) != 1:
+        raise ValueError("Missing or conflicting exact build")
+    return builds[0]
+
+
+def appliance_metadata(client: httpx.Client, key: str, product: Product, version: str,
+                       note: str, page: Document, source: str) -> tuple[str, set[str], str, str]:
+    def reject_unresolved_special(document: Document) -> None:
+        if any(tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and re.search(
+            r"special (?:branch|build)", text, re.I,
+        ) for tag, text in document.blocks):
+            raise ValueError("Unrecognized appliance special build section")
+
+    reject_unresolved_special(page)
+    if key == "fortimail":
+        build, models = fortimail_metadata(page, version)
+        return build, models, source, source
+    detail = note + "/" + str(product.models)
+    if detail not in page.links:
+        raise ValueError("Missing published model-list link")
+    model_page, model_source = fetch(client, detail, document=ApplianceDocument)
+    reject_unresolved_special(model_page)
+    if key == "fortiproxy":
+        build, models = fortiproxy_metadata(model_page, version)
+        return build, models, model_source, model_source
+    if key != "fortiweb":
+        return (extended_appliance_build(key, page, version),
+                extended_appliance_models(key, model_page, version), source, model_source)
+    build = build_from_note(page, product, version)
+    return build, fortiweb_models(model_page, version), source, model_source
+
+
 def read_catalog(directory: Path) -> list[Release]:
     return releases(directory / "releases.json")
+
+
+def verified_appliance_build(product_key: str, raw: str, model: str | None) -> tuple[str, str, str] | None:
+    """Use the retained exact source-backed appliance/build/SKU, not a catalog guess."""
+    observed = APPLIANCE_OBSERVED.fullmatch(raw)
+    if product_key not in APPLIANCE_PRODUCTS or not observed or not model:
+        return None
+    product = PRODUCTS[product_key]
+    directory = directories().get(product_key)
+    if not directory or not product.model_prefix:
+        return None
+    prefix = product.model_prefix + "-"
+    sku = re.sub(r"^" + re.escape(product.name.upper()) + r"[ -]+", prefix,
+                 model.strip().upper().replace("_", "-"))
+    if product_key == "fortideceptor" and not re.fullmatch(r"(?:FDC|FDR)-[A-Z0-9-]+", model.strip().upper()):
+        return None
+    if re.fullmatch(r"[0-9][A-Z0-9-]*", sku):
+        sku = prefix + sku
+    explicit_prefix = r"(?:FDC|FDR)-" if product_key == "fortideceptor" else re.escape(prefix)
+    if not re.fullmatch(explicit_prefix + r"[A-Z0-9]+(?:-[A-Z0-9]+)*", sku):
+        return None
+    version, build = observed.groups()
+    note = ROOT + f"/document/{product.slug}/{version}/{product.notes}"
+    try:
+        rows = [row for row in read_catalog(directory) if row.get("version") == version
+                and row.get("build") == build and row.get("kind") == "standard"]
+        if len(rows) != 1 or not isinstance(rows[0].get("models"), list) or sku not in rows[0]["models"]:
+            return None
+        row = rows[0]
+        source = row.get("source")
+        compatibility = row.get("compatibility_source")
+        if not isinstance(source, str) or not re.fullmatch(
+            re.escape(note) + r"(?:/[0-9]+/[a-z0-9-]+/?)?", source,
+        ):
+            return None
+        expected = note + "/" + product.models if product.models else source
+        if compatibility == expected:
+            return version, build, sku
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        # Unavailable or unreadable local evidence cannot make an observation verified.
+        return None
+    return None
 
 
 def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = None) -> None:
     product = PRODUCTS[key]
     previous = read_catalog(directory)
     with httpx.Client(timeout=12, trust_env=False, transport=transport, follow_redirects=False) as client:
+        if key.startswith("cisco-meraki-"):
+            from beacon import meraki_releases
+
+            current = meraki_releases.discover(client, key.removeprefix("cisco-meraki-"))
+            # Historical family-version existence is retained. A revised
+            # hardware restriction is never silently carried forward as a
+            # current exact model/version pair.
+            by_version = {str(r["version"]): r for r in current}
+            for old_row in previous:
+                if str(old_row["version"]) not in by_version:
+                    historical = dict(old_row, models=[], kind="family")
+                    historical.pop("compatibility_source", None)
+                    by_version[str(old_row["version"])] = historical
+            publish(directory, list(by_version.values()))
+            return
+        if key in {"cisco-ios", "cisco-iosxe"}:
+            if key == "cisco-ios":
+                from beacon import cisco_classic_releases
+
+                current = cisco_classic_releases.discover(client)
+            else:
+                from beacon import cisco_iosxe_releases
+
+                current = cisco_iosxe_releases.discover(client)
+
+            index = {(str(row["platform"]), str(row["version"])): row for row in current}
+            if len(index) != len(current) or not current:
+                raise ValueError("Duplicate or missing IOS release identities")
+            for retained in previous:
+                key_ = str(retained.get("platform")), str(retained["version"])
+                if key_ not in index or not set(retained["models"]) <= set(index[key_]["models"]):
+                    raise ValueError("Previously documented IOS compatibility disappeared")
+            publish(directory, current)
+            return
         if key in {"cisco-asa", "cisco-ftd", "cisco-ise"}:
             from beacon import cisco_asa_releases, cisco_ftd_releases, cisco_ise_releases
 
@@ -282,8 +589,11 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
         checked = 0
         for version in discover(client, product):
             note = f"/document/{product.slug}/{version}/{product.notes}"
+            models: set[str] = set()
+            model_source = ""
             try:
-                page, source = fetch(client, note, r"/[0-9]+/[a-z0-9-]+/?")
+                document = ApplianceDocument if key in APPLIANCE_PRODUCTS else ProductDocument
+                page, source = fetch(client, note, r"/[0-9]+/[a-z0-9-]+/?", document=document)
                 if key in LAN_PRODUCTS:
                     introductions = [link for link in page.links if re.fullmatch(
                         re.escape(note) + r"/[0-9]+/introduction", link)]
@@ -291,11 +601,16 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
                         if len(introductions) != 1:
                             raise ValueError("No unique published introduction link")
                         page, source = fetch(client, introductions[0])
-                build = build_from_note(page, product, version)
+                if key in APPLIANCE_PRODUCTS:
+                    build, models, source, model_source = appliance_metadata(
+                        client, key, product, version, note, page, source,
+                    )
+                else:
+                    build = build_from_note(page, product, version)
             except (ValueError, httpx.HTTPError) as exc:
                 print(product.name, version, type(exc).__name__, "retaining previous release", flush=True)
                 continue
-            groups: dict[str, set[str]] = {build: set()}
+            groups: dict[str, set[str]] = {build: models if key in APPLIANCE_PRODUCTS else set()}
             if key in LAN_PRODUCTS:
                 try:
                     groups = lan_groups(page, product, version, build)
@@ -304,7 +619,7 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
                     continue
                 # A complete, exact model-list revision supersedes the older mapping.
                 rows = {identity: row for identity, row in rows.items() if identity[0] != version}
-            if product.models and note + "/" + product.models in page.links:
+            if key not in APPLIANCE_PRODUCTS and product.models and note + "/" + product.models in page.links:
                 try:
                     model_page, _ = fetch(client, note + "/" + product.models)
                     groups = model_groups(model_page, product, version, build)
@@ -328,6 +643,8 @@ def refresh(key: str, directory: Path, transport: httpx.BaseTransport | None = N
                 rows[identity] = dict(
                     version=version, build=revision, models=sorted(models), source=source, kind=kind,
                 )
+                if key in APPLIANCE_PRODUCTS:
+                    rows[identity]["compatibility_source"] = model_source
             checked += 1
         if not checked:
             raise ValueError("No release identities verified")

@@ -151,7 +151,8 @@ def refresh_git_once(engine: Engine, cache: GitCache) -> GitSnapshot | None:
             ).one()
             prior = (
                 GitSnapshot(
-                    status.git_commit, status.git_tree, status.published_at.isoformat(), status.git_cache
+                    status.git_commit, status.git_tree,
+                    status.published_at.astimezone(UTC).isoformat(), status.git_cache
                 )
                 if status.git_commit and status.git_tree and status.git_cache and status.published_at
                 else None
@@ -177,9 +178,10 @@ def refresh_git_once(engine: Engine, cache: GitCache) -> GitSnapshot | None:
                     ORDER BY coverage_details->>'vendor',completed_at DESC,id DESC
                 ) recent WHERE status='FAILED' AND coverage_details->>'archive_kind'='automatic_git'
                     AND coverage_details->>'cache'=:cache AND coverage_details->>'fault'='integrity'
-                    AND coverage_details->>'vendor' IN (SELECT vendor FROM cve_selection WHERE enabled))
+                    AND coverage_details->>'vendor' IN (SELECT vendor FROM cve_selection
+                        WHERE enabled AND vendor=ANY(:vendors)))
             """),
-                {"cache": status.git_cache},
+                {"cache": status.git_cache, "vendors": sorted(ARCHIVE)},
             )
             requested = status.recovery_requested > status.recovery_completed
             # A persistent unrecognised upstream structural change must not

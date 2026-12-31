@@ -42,9 +42,9 @@ export function FindingAlertSettings({smtpEnabled,workerReady,internalOnly=false
   }catch{setNotice({kind:'error',title:'Unable to save notification settings.',subtitle:'Check the recipient and priority selections.'});}
   finally{setBusy(false);}
  }
- return <Tile aria-label="Vulnerability notifications"><Stack gap={5}><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
-  <h2>{internalOnly?'Legacy internal notifications':'Vulnerability notifications'}</h2>
-  <p className="settings-section-description">{internalOnly?'Manage existing internal customer notification rules. For new personal subscriptions, use My notifications.':'Manage external email contacts for a single customer.'}</p>
+ return <Tile aria-label={internalOnly?'Vulnerability notifications':undefined}><Stack gap={5}><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
+  <h2>{internalOnly?'Legacy internal notifications':'Single-customer notification contacts'}</h2>
+  <p className="settings-section-description">{internalOnly?'Manage existing internal customer notification rules. For new personal subscriptions, use My notifications.':'External email contacts for the selected customer, without Beacon access.'}</p>
   {smtpEnabled===false&&<InlineNotification kind="info" lowContrast hideCloseButton title="SMTP delivery is paused." subtitle="Turn on SMTP delivery to send future notifications."/>}
   {smtpEnabled===null&&<p>SMTP delivery is controlled by the installation configuration.</p>}
   {workerReady===false&&<InlineNotification kind="info" lowContrast hideCloseButton title="SMTP worker unavailable." subtitle="No notifications can be sent while the service is offline."/>}
@@ -71,7 +71,7 @@ export function FindingAlertSettings({smtpEnabled,workerReady,internalOnly=false
     <Checkbox id="alert-kev" labelText="CISA KEV" checked={form.kev} disabled={busy||!form.enabled} onChange={(_,event)=>update('kev',event.checked)}/>
    </fieldset>
    <div><Button type="submit" disabled={busy||(form.enabled&&(!form.critical&&!form.high&&!form.kev||!data.recipients.some(item=>item.principal_id===form.recipient)))}>{busy?'Saving…':'Save notifications'}</Button></div>
-   <p role="status">Last result: {labels[data.last_result?.status]??'No notifications yet'}{data.last_result&&' · '+formatRegionalDateTime(data.last_result.completed_at??data.last_result.created_at)}</p>
+   <p role="status">Last result: {labels[data.last_result?.status]??'No notifications yet'}{data.last_result&&', '+formatRegionalDateTime(data.last_result.completed_at??data.last_result.created_at)}</p>
    <p className="settings-section-description">Up to 25 matches per email, at most once every 15 minutes per customer. Email includes the customer name, CVE IDs and match counts, never hostnames or IP addresses. Relay acceptance does not guarantee delivery.</p>
   </Stack></Form>}
   {notice?.kind==='success'&&<p role="status">{notice.title} {notice.subtitle}</p>}

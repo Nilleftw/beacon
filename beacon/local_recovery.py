@@ -87,7 +87,10 @@ def _validate_origin(origin: str) -> str:
             or parsed.query or parsed.fragment or parsed.port == 0
             or not re.fullmatch(r"[a-zA-Z0-9.\[\]:-]+", parsed.netloc)):
         raise ValueError("Recovery requires a configured HTTPS origin")
-    return "https://" + parsed.netloc
+    authority = parsed.netloc.lower()
+    if parsed.port == 443:
+        authority = authority.rsplit(":", 1)[0]
+    return "https://" + authority
 
 
 def _issue(

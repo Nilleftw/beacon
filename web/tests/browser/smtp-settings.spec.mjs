@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {assertBlankToggleArea} from './toggle-hitarea.mjs';
 
 for(const width of [1512,390,320])test('SMTP save and explicit test email at '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:982});
@@ -34,7 +35,11 @@ for(const width of [1512,390,320])test('SMTP save and explicit test email at '+w
  await expect(main.getByRole('heading',{name:'SMTP',level:1})).toBeVisible();
  const smtp=page.locator('[aria-label="SMTP"]');
  await expect(smtp).toContainText('No settings saved here.');
+ await expect(main).not.toContainText('Configure email delivery and send a test email.');
+ await expect(smtp.getByText('Leave blank if the relay does not require sign-in.')).toHaveCount(0);
  await expect(page.locator('html')).toHaveClass('cds--g100');
+ await assertBlankToggleArea(page,smtp.getByRole('switch',{name:'SMTP delivery'}),{lightReviewPath:width===1512?testInfo.outputPath('smtp-switch-light.png'):undefined});
+ expect(saves).toBe(0);expect(posts).toBe(0);
  await smtp.getByRole('switch',{name:'SMTP delivery'}).press('Space');
  await smtp.getByLabel('SMTP server').fill('smtp.example.net');
  await smtp.getByLabel('Encryption').selectOption('implicit');
@@ -50,6 +55,8 @@ for(const width of [1512,390,320])test('SMTP save and explicit test email at '+w
  await expect(smtp.getByLabel('Password or SMTP token')).toHaveValue('');
  expect(saves).toBe(1);expect(posts).toBe(0);
  await expect(smtp.getByRole('button',{name:'Send test email'})).toBeEnabled();
+ await expect(smtp.getByText('Leave blank to keep the saved credential if the server, port, encryption and username are unchanged.')).toBeVisible();
+ await expect(smtp.getByText('Send a Beacon test message to the address below using the saved SMTP settings.')).toHaveCount(0);
  await smtp.locator('label[for="smtp-enabled"] .cds--toggle__switch').click({timeout:4000});
  await expect(smtp).toContainText('Save your changes before sending a test email.');
  await expect(smtp.getByRole('button',{name:'Send test email'})).toBeDisabled();

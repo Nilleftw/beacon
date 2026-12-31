@@ -1,4 +1,4 @@
-import React, {useEffect,useRef,useState} from 'react';
+import React, {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Accordion,AccordionItem,Button,Checkbox,ComboBox,FormGroup,InlineNotification,Modal,Pagination,Stack,TextInput} from '@carbon/react';
 import {ColumnAlignedDetails,RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
 import {firmwareLabel,isFortios,versionsForProduct} from './firmware-releases.mjs';
@@ -119,7 +119,7 @@ function DestinationReview({result,mappings,onMap,pending,approvedCustomers,appr
  return <section aria-labelledby="import-destination-heading" className="import-destinations">
   <Stack gap={4}>
    <div><h2 id="import-destination-heading">Review destinations</h2>
-    <p role="status">{quantity(pendingCustomers.size,'pending customer')} · {quantity(pendingSites,'pending site')} · {quantity(waiting,'device awaiting destination review','devices awaiting destination review')}</p>
+    <p role="status">{quantity(pendingCustomers.size,'pending customer')}, {quantity(pendingSites,'pending site')}, {quantity(waiting,'device awaiting destination review','devices awaiting destination review')}</p>
    </div>
    {(customers.size>0||sites.size>0)&&<FormGroup legendText="Approve new destinations in this file">
     {bulk(result.customer_proposals,approvedCustomers,setCustomers,'import-all-customers',
@@ -133,11 +133,11 @@ function DestinationReview({result,mappings,onMap,pending,approvedCustomers,appr
      const pendingSiteCount=[...group.sites].filter(key=>!approvedSites.includes(key)).length;
      const status=[...group.references].some(key=>pendingCustomers.has(key))?'Customer review needed':'';
      return <AccordionItem key={group.key} title={<span>{[title,status,pendingSiteCount?quantity(pendingSiteCount,'pending site'):'',
-      quantity(group.rows.length,'device')].filter(Boolean).join(' · ')}</span>}>
+      quantity(group.rows.length,'device')].filter(Boolean).join(', ')}</span>}>
       <Stack gap={4}>
        {[...group.references].map(key=>{
         const item=review.get(key);
-        const label=[item.code,item.name,item.cmdb_id].filter(Boolean).join(' · ')||'Customer reference';
+        const label=[item.code,item.name,item.cmdb_id].filter(Boolean).join(', ')||'Customer reference';
         return <Stack gap={3} key={key}>
          {customers.has(key)?<Checkbox id={'import-customer-'+key} labelText={'Create '+label}
           checked={approvedCustomers.includes(key)} disabled={pending}
@@ -163,7 +163,7 @@ function DestinationReview({result,mappings,onMap,pending,approvedCustomers,appr
          </Stack>}
         </Stack>;
        })}
-       {group.sites.size>0&&<FormGroup legendText="New sites">
+       {group.sites.size>0&&<FormGroup legendText={<>New sites<span className="cds--visually-hidden"> for {title}{rows.filter(item=>(item.label||'Customer reference')===title).length>1?', customer group '+(rows.indexOf(group)+1):''}</span></>}>
         {[...group.sites].map(key=>{
          const site=sites.get(key);
          return <Checkbox key={key} id={'import-site-'+key} labelText={'Create '+site.name+(site.site_code?' ('+site.site_code+')':'')}
@@ -181,7 +181,7 @@ function DestinationReview({result,mappings,onMap,pending,approvedCustomers,appr
  </section>;
 }
 
-export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onChooseUpdates,pending,focusReview}){
+export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onChooseUpdates,pending,focusReview,onReadiness}){
  const compactQuery='(width < 82rem)';
  const compact=useCompactLayout(compactQuery);
  const template=result.template_fields??Object.keys(labels).filter(key=>key!=='customer_cmdb_id');
@@ -202,6 +202,9 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
  const errors=editing?errorsFor(editing,form):{};
  const canImport=result.rows.filter(row=>!row.issue&&(!row.new_customer||approvedCustomers.includes(row.new_customer))&&
   (!row.new_site||approvedSites.includes(row.new_site))).length;
+ // Only the visual action hierarchy depends on readiness; the existing approval
+ // calculation remains the sole authority for the import button and payload.
+ useLayoutEffect(()=>{onReadiness?.({result,ready:canImport>0});},[result,canImport,onReadiness]);
  const existingRows=result.rows.filter(row=>row.can_update_existing);
  const selectedUpdates=existingRows.filter(row=>row.updating_existing).map(row=>row.row);
  const skipped=result.rows.filter(row=>row.issue==='DEVICE_ALREADY_EXISTS').length;
@@ -216,7 +219,7 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
    row.new_customer&&!approvedCustomers.includes(row.new_customer)?'Customer approval required':
    row.new_site&&!approvedSites.includes(row.new_site)?'Site approval required':row.updating_existing?'Ready to update':'Ready to import',
   action:<Stack gap={2}>
-    <Button size="sm" kind="ghost" disabled={pending} aria-label={'Edit device fields on row '+row.row}
+    <Button size="sm" kind="ghost" disabled={pending} aria-label={'Edit fields on row '+row.row}
      onClick={()=>{setForm(Object.fromEntries(fields.map(field=>[field,editValue(row,field)])));setRepeat(false);edit(row);}}>Edit fields</Button>
     {row.can_update_existing&&<Checkbox id={'import-update-existing-'+row.row}
      labelText="Update existing device" aria-label={'Update existing device on row '+row.row}
@@ -231,7 +234,7 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
   return {...row,source:row,...cells,sortValues:{...cells,hostname:row.hostname},
    hostname:compact?<div className="inventory-record">
     <strong>{cells.hostname}</strong>
-    <span>CSV row {row.row} · {row.state}</span>
+    <span>CSV row {row.row}, {row.state}</span>
     <Facts row={row} keys={[...sources,...compactFields]}/>
     {row.action}
    </div>:cells.hostname};
@@ -242,7 +245,7 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
    {problems>0&&canImport>0&&' You can import the approved rows now. Rows with errors will be skipped.'}
    {skipped>0&&(' '+quantity(skipped,'existing device')+' will be skipped.')}
    {selectedUpdates.length>0&&(' '+quantity(selectedUpdates.length,'existing device')+' selected for update.')}</p>
-  <p>Use a Customer ID or customer CMDB ID, or a source customer ID from a Beacon export. Customer name is required only for new customers. Blank versions import as Unknown.</p>
+  <p>Identify customers by Customer ID, customer CMDB ID or a Beacon export’s source customer ID. Customer names are required only for new customers; blank versions become Unknown.</p>
   {existingRows.length>0&&<FormGroup legendText="Existing devices">
    <Stack gap={3}>
     <p>Existing devices are skipped unless selected. An update can change the installed version or model. It keeps the device identity, history and assignments.</p>
@@ -252,7 +255,7 @@ export function DirectoryImportReview({result,mappings,onMap,onEdit,onImport,onC
      onClick={()=>onChooseUpdates?.([])}>Skip all existing devices</Button></div>}
    </Stack>
   </FormGroup>}
-  <div><Button disabled={!canImport||pending} onClick={()=>onImport(approvedCustomers,approvedSites)}>
+  <div><Button kind={canImport?"primary":"secondary"} disabled={!canImport||pending} onClick={()=>onImport(approvedCustomers,approvedSites)}>
    {selectedUpdates.length?'Apply '+quantity(canImport,'approved change'):
     canImport===1?'Import 1 approved device':'Import '+canImport+' approved devices'}
   </Button></div>

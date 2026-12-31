@@ -47,8 +47,8 @@ const ciscoAdvisoryProductLabels=[
  [/^(?:Cisco )?(?:IOS)(?: Software)?$/i,'Cisco IOS'],
  [/^(?:Cisco )?(?:NX-OS)(?: Software)?$/i,'Cisco NX-OS'],
 ];
-export function advisoryProductLabels({vendor,product}){
- const names=product?.split(', ')??[];
+export function advisoryProductLabels({vendor,product,affectedProducts}){
+ const names=affectedProducts?.length?affectedProducts:product?.split(', ')??[];
  if(vendor?.toLowerCase()!=='cisco')return names;
  return names.map(name=>ciscoAdvisoryProductLabels.find(([pattern])=>pattern.test(name))?.[1]??name);
 }
@@ -63,7 +63,7 @@ export function advisoryProductPreview(advisory,limit){
 }
 
 export function advisoryProductOptions(advisory,{group=false}={}){
- const raw=advisory.product?.split(', ')??[];
+ const raw=advisory.affectedProducts?.length?advisory.affectedProducts:advisory.product?.split(', ')??[];
  const display=advisoryProductLabels(advisory);
  const option=(value,alias)=>({value,label:value,aliases:[alias]});
  return group?[option(advisory.product??'',display.join(', '))]:raw.map((value,index)=>option(value,display[index]));

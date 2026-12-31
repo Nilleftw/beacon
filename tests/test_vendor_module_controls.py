@@ -11,6 +11,7 @@ import yaml
 from beacon.vendor_modules import (
     ARCHIVE,
     NATIVE,
+    PUBLIC,
     initial_selection,
     projected_enabled,
     projected_product_generation,
@@ -23,7 +24,8 @@ def test_initial_selection_requires_supported_deployment():
     assert initial_selection("", archive=False) is None
     assert initial_selection("none", archive=False) == frozenset()
     assert initial_selection("fortinet,cisco,microsoft", archive=False) == NATIVE
-    assert initial_selection("palo_alto,ubiquiti,juniper", archive=True) == ARCHIVE
+    assert initial_selection("palo_alto,ubiquiti,juniper,mikrotik", archive=True) == ARCHIVE
+    assert initial_selection("palo_alto,ubiquiti,juniper,mikrotik,hpe,netgate", archive=True) == PUBLIC
     with pytest.raises(ValueError):
         initial_selection("palo_alto", archive=False)
     with pytest.raises(ValueError):

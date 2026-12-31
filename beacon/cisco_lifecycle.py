@@ -51,6 +51,12 @@ class Lifecycle(TypedDict, total=False):
     panMinimums: dict[str, str | None]
     catalog_state: str
     documented_release_count: int
+    vendor_lifecycle: str
+    lifecycle_retained: bool
+    vendor_last_supported_train: str
+    hardware_eol: str
+    hardware_eos: str
+    hardware_eol_source: str
 
 
 # Hardware dates are explicitly Last Date of Support, not End of Sale,
@@ -209,11 +215,23 @@ def lifecycle_for_model(
         return None
     product = {"cisco asa": "asa", "cisco ftd": "ftd", "cisco ios xe": "ios_xe",
                "cisco ios": "ios"}.get(family.casefold(), inventory_product("cisco", family))
-    if product not in {"asa", "ios_xe", "ftd", "ios"}:
+    from beacon.meraki_lifecycle import PRODUCTS as MERAKI_PRODUCTS
+    from beacon.meraki_lifecycle import SOURCE as MERAKI_SOURCE
+    from beacon.meraki_lifecycle import lookup
+    if product not in {"asa", "ios_xe", "ftd", "ios"} | MERAKI_PRODUCTS:
         return None
     now = now or datetime.now(UTC)
     if lookup_after is not None and lookup_after > now:
         return {"state": "pending", "lookup_after": lookup_after.isoformat()}
+    if product in MERAKI_PRODUCTS:
+        dates = lookup(product, model)
+        if dates is None:
+            return {"state": "unverified"}
+        return {
+            "state": "end_of_support" if date.fromisoformat(dates["support"]) < now.date() else "announced",
+            "end_of_support": dates["support"], "support_source": MERAKI_SOURCE,
+            "hardware_eos": dates["sale"], "hardware_eol_source": MERAKI_SOURCE,
+        }
     model = _key(model)
     out: Lifecycle = {"state": "unverified"}
     support = (_ASA_EOL if product == "asa" else _IOS_XE_EOL if product == "ios_xe" else {}).get(model)

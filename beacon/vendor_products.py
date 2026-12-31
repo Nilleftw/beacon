@@ -37,16 +37,26 @@ PRODUCTS = {
               "meraki_ms": "Meraki MS"},
     "microsoft": WINDOWS,
     "palo_alto": {"pan-os": "PAN-OS"},
-    "juniper": {"junos os": "Junos OS", "junos os evolved": "Junos OS Evolved"},
+    "juniper": {"junos os": "Junos OS", "junos os evolved": "Junos OS Evolved",
+                "junos space": "Junos Space"},
     "ubiquiti": {family.casefold(): family for family in FAMILIES},
+    "hpe": {"aos-cx": "AOS-CX", "aos-s": "AOS-Switch (AOS-S)"},
+    "mikrotik": {"routeros": "RouterOS"},
+    "netgate": {"pfsense ce": "pfSense CE", "pfsense plus": "pfSense Plus"},
 }
 
 # The catalog key is not always an inventory or advisory product identity.
 NATIVE_CATALOG_PRODUCTS = {"fortios": "fortios", "fortiswitch": "fortiswitch", "fortiap": "fortiap",
                            "fortiap-w2": "fortiap_w2", "fortimanager": "fortimanager",
                            "fortianalyzer": "fortianalyzer", "forticlient-ems": "forticlient_ems",
-                           "fortiauthenticator": "fortiauthenticator", "cisco-asa": "asa",
-                           "cisco-ftd": "ftd", "cisco-ise": "ise"}
+                           "fortiauthenticator": "fortiauthenticator", "fortimail": "fortimail",
+                           "fortiproxy": "fortiproxy", "fortiweb": "fortiweb",
+                           "fortiadc": "fortiadc", "fortipam": "fortipam",
+                           "fortideceptor": "fortideceptor", "cisco-asa": "asa",
+                           "cisco-ftd": "ftd", "cisco-ise": "ise",
+                           "cisco-ios": "ios", "cisco-iosxe": "ios_xe",
+                           "cisco-meraki-mx": "meraki_mx", "cisco-meraki-z": "meraki_z",
+                           "cisco-meraki-mr": "meraki_mr", "cisco-meraki-ms": "meraki_ms"}
 
 
 CatalogKind = Literal["firmware", "software", "none"]
@@ -63,10 +73,15 @@ def catalog_kind(vendor: str, product: str) -> CatalogKind:
         vendor == "juniper" and product in {"junos os", "junos os evolved"}
     ):
         return "firmware"
+    if (vendor == "mikrotik" and product == "routeros") or (vendor == "hpe" and product == "aos-cx"):
+        return "firmware"
+    if vendor == "netgate" and product in {"pfsense ce", "pfsense plus"}:
+        return "software"
     if vendor == "ubiquiti":
         if product in {"unifi network application", "unifi os server"}:
             return "software"
-        if product in {"unifi os", "unifi access points", "unifi switches", "unifi gateways"}:
+        if product in {"unifi os", "unifi access points", "unifi switches", "unifi gateways",
+                       "unifi protect cameras", "edgerouter"}:
             return "firmware"
     return "none"
 
@@ -82,6 +97,15 @@ def canonical(vendor: str, product: str) -> str:
 class ProductPolicy:
     products: frozenset[str] | None
     generation: int = 0
+    excluded: frozenset[str] | None = None
+
+    @classmethod
+    def resolve(cls, vendor: str, products: list[str] | None, generation: int,
+                excluded: list[str] | None) -> "ProductPolicy":
+        # Resolve against this build's registry, never an inventory or a catalog snapshot.
+        if excluded:
+            return cls(frozenset(PRODUCTS[vendor]).difference(excluded), generation, frozenset(excluded))
+        return cls(None if products is None else frozenset(products), generation)
 
     def includes(self, vendor: str, products: Iterable[str], *, complete: bool = True) -> bool:
         if self.products is None:
@@ -98,15 +122,17 @@ def policy(connection: Connection, vendor: str) -> ProductPolicy:
     if vendor not in PRODUCTS:
         return ProductPolicy(None)
     row = connection.execute(text(
-        "SELECT products,generation FROM vendor_product_settings WHERE vendor=:vendor"
+        "SELECT products,generation,excluded_products FROM vendor_product_settings WHERE vendor=:vendor"
     ), {"vendor": vendor}).one()
-    return ProductPolicy(None if row.products is None else frozenset(row.products), row.generation)
+    return ProductPolicy.resolve(vendor, row.products, row.generation, row.excluded_products)
 
 
 def all_policies(connection: Connection) -> dict[str, ProductPolicy]:
-    rows = connection.execute(text("SELECT vendor,products,generation FROM vendor_product_settings"))
-    return {row.vendor: ProductPolicy(None if row.products is None else frozenset(row.products),
-                                      row.generation) for row in rows}
+    rows = connection.execute(text(
+        "SELECT vendor,products,generation,excluded_products FROM vendor_product_settings"
+    ))
+    return {row.vendor: ProductPolicy.resolve(row.vendor, row.products, row.generation, row.excluded_products)
+            for row in rows}
 
 
 def validate(vendor: str, selected: list[str] | None) -> list[str] | None:
@@ -114,7 +140,8 @@ def validate(vendor: str, selected: list[str] | None) -> list[str] | None:
         raise ValueError("Unsupported vendor")
     if selected is None:
         return None
-    if not selected or len(selected) != len(set(selected)) or not set(selected) <= PRODUCTS[vendor].keys():
+    if (not selected or len(selected) > 64 or len(selected) != len(set(selected))
+            or not set(selected) <= PRODUCTS[vendor].keys()):
         raise ValueError("Select known product identities or all products")
     return sorted(selected)
 

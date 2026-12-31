@@ -25,8 +25,8 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
   });
   await page.goto('/#/settings/sources');
   await expect(page.locator('html')).toHaveClass('cds--g100');
-  await expect(page.getByRole('heading',{name:'Vendor modules',exact:true})).toBeVisible();
-  const search=page.getByRole('searchbox',{name:'Search vendor modules'});
+  await expect(page.getByRole('heading',{name:'Vendors',exact:true})).toBeVisible();
+  const search=page.getByRole('searchbox',{name:'Search vendors'});
   await expect(search).toBeVisible();
   await expect(page.getByText('Not indexed',{exact:true}).first()).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -36,20 +36,37 @@ for(const [width,operator] of [[1512,true],[1065,true],[390,true],[320,false]]){
   await search.fill('Palo Alto');
   await expect(page.getByText(/227 \(last indexed\)/).first()).toBeVisible();
   if(operator){
-   const enable=page.getByRole('button',{name:'Enable Palo Alto Networks'});
-   await enable.press('Enter');
+   const enable=page.getByRole('switch',{name:'Automatic sync for Palo Alto Networks'});
+   await enable.press('Space');
    await expect(page.getByText('Index pending',{exact:true})).toBeVisible();
-   await expect(page.getByRole('table',{name:'Vendor modules'}).getByText('Syncing',{exact:true}).first()).toBeVisible();
+   await expect(page.getByRole('table',{name:'Vendors'}).getByText('Syncing',{exact:true}).first()).toBeVisible();
    await page.screenshot({path:testInfo.outputPath('enabled.png'),animations:'disabled'});
-   await page.getByRole('button',{name:'Pause Palo Alto Networks'}).click();
+   await page.getByRole('switch',{name:'Automatic sync for Palo Alto Networks'}).locator('..').locator('.cds--toggle__appearance').click();
    await expect(page.getByText(/227 \(last indexed\)/).first()).toBeVisible();
    expect(calls).toEqual([['palo_alto','enabled'],['palo_alto','disabled']]);
   }else{
-   await expect(page.getByRole('button',{name:/Enable Palo Alto|Pause Palo Alto/})).toHaveCount(0);
+   await expect(page.getByRole('switch',{name:'Automatic sync for Palo Alto Networks'})).toHaveCount(0);
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-  await page.getByRole('button',{name:'Coverage for Palo Alto Networks'}).press('Enter');
-  await expect(page.getByText(/83 models, 648 documented releases/)).toBeVisible();
+  const table=page.getByRole('table',{name:'Vendors'});
+  await expect(table.getByRole('rowheader',{name:/Palo Alto Networks/})).toBeVisible();
+  expect(await table.locator('tbody td.cds--table-expand').evaluateAll(cells=>cells.every(cell=>{
+   const header=document.getElementById(cell.getAttribute('headers'));
+   return header?.matches('th[scope="col"]')&&header.closest('table')===cell.closest('table');
+  }))).toBe(true);
+  const expander=page.getByRole('button',{name:'Coverage for Palo Alto Networks'});
+  await expect(expander).toHaveAttribute('aria-expanded','false');
+  await expect(expander).not.toHaveAttribute('aria-controls',/.+/);
+  await expander.press('Enter');
+  await expect(expander).toHaveAttribute('aria-expanded','true');
+  expect(await expander.evaluate(el=>document.getElementById(el.getAttribute('aria-controls'))?.matches('tr[data-child-row]'))).toBe(true);
+  await table.getByRole('button',{name:'Coverage details',exact:true}).press('Enter');
+  const coverage=page.getByRole('cell').filter({has:page.getByRole('heading',{name:'Catalog coverage'})});
+  await expect(table.locator('tr[data-parent-row=true]').filter({hasText:'Palo Alto Networks'})).toContainText('648 releases, 83 models');
+  await expect(coverage.getByText('Documented releases',{exact:true})).toHaveCount(0);
+  await expect(coverage.getByText('Models',{exact:true})).toHaveCount(0);
+  await expect(coverage.getByText('With lifecycle evidence',{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('filtered-off.png'),animations:'disabled'});
+  await expander.press('Enter');await expect(expander).not.toHaveAttribute('aria-controls',/.+/);
  });
 }

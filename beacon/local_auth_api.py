@@ -69,6 +69,7 @@ from beacon.managed_accounts import (
     lock_account_changes,
 )
 from beacon.password_policy import PasswordPolicyError, origin_context, validate_new_password
+from beacon.session_policy import policy_for_login
 from beacon.sessions import (
     COOKIE_NAME,
     CSRF_COOKIE_NAME,
@@ -127,6 +128,13 @@ class EntraAccountComment(BaseModel):
 class ApiAccessChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
+
+
+class ApiTokenCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    scopes: list[str] = Field(min_length=1, max_length=6)
+    days: Literal[30, 90, 180, 365] = 30
 
 
 class RoleCreate(BaseModel):
@@ -224,6 +232,7 @@ def create_local_auth_app(
                    or (operator and principal == settings.auth.principal_id
                        and settings.auth.can_change_password) else {}),
                 **({"can_manage_accounts": True} if operator else {}),
+                **({"api_tokens_available": True} if access is not None else {}),
                 **({"feature_permissions": sorted(access.permissions),
                     "restricted_features": not access.legacy_read}
                    if access is not None and not access.unrestricted_write else {})}
@@ -241,6 +250,103 @@ def create_local_auth_app(
         if ((actor.entra_session_hash is not None and account_actor(request) != actor)
                 or not operator_session_valid(connection, settings.auth, actor, cookie)):
             raise HTTPException(status_code=403, detail={"code": "ACCOUNT_ADMIN_DENIED"})
+
+    def own_token_actor(request: Request, *, write: bool = False) -> UUID:
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        if request.headers.getlist("authorization"):
+            raise HTTPException(403, detail={"code": "API_SCOPE_DENIED"})
+        scope = session_scope(engine, settings.auth.session_key, cookie)
+        if scope is None or scope[0].tenant_id.int:
+            raise HTTPException(403, detail={"code": "API_TOKENS_UNAVAILABLE"})
+        principal = scope[0].principal_id
+        if settings.auth.username_for(principal) is not None:
+            raise HTTPException(403, detail={"code": "API_TOKENS_UNAVAILABLE"})
+        if write:
+            verify_csrf(engine, settings.auth.session_key, cookie,
+                        request.headers.get("X-CSRF-Token", ""), request.headers.get("Origin"),
+                        settings.auth.allowed_origins)
+        return principal
+
+    def check_token_owner(connection: Connection, request: Request, principal: UUID) -> None:
+        # Keep the account row locked across issuance/revocation. Gate changes,
+        # password reset and blocking serialize against this same row.
+        valid = connection.scalar(select(Account.principal_id).where(
+            Account.principal_id == principal, Account.blocked_at.is_(None),
+            Account.removed_at.is_(None), Account.temporary_until.is_(None),
+        ).with_for_update())
+        if valid is None or not active_local_session(
+            connection, settings.auth.session_key, request.cookies.get(COOKIE_NAME, ""), principal,
+        ):
+            raise HTTPException(403, detail={"code": "API_TOKENS_UNAVAILABLE"})
+
+    @app.get("/api/account/api-tokens")
+    def own_api_tokens(request: Request) -> dict[str, object]:
+        from beacon.api_tokens import metadata
+
+        principal = own_token_actor(request)
+        with engine.begin() as connection:
+            check_token_owner(connection, request, principal)
+            return metadata(connection, principal)
+
+    @app.post("/api/account/api-tokens", status_code=201)
+    def create_api_token(request: Request, body: ApiTokenCreate) -> dict[str, object]:
+        from beacon.api_tokens import create
+
+        principal = own_token_actor(request, write=True)
+        with engine.begin() as connection:
+            lock_account_changes(connection)
+            check_token_owner(connection, request, principal)
+            token, item = create(connection, principal, body.name, body.scopes, body.days)
+            authorize(connection, TrustedPrincipal(principal), settings.auth.customer_tenant_id)
+            record_audit(connection, settings.auth.customer_tenant_id, principal,
+                         "API_TOKEN_CREATED", cast(UUID, item["id"]))
+        return {"token": token, "item": item}
+
+    @app.delete("/api/account/api-tokens/{identifier}", status_code=204)
+    def revoke_own_api_token(request: Request, identifier: UUID) -> Response:
+        from beacon.api_tokens import revoke
+
+        principal = own_token_actor(request, write=True)
+        with engine.begin() as connection:
+            check_token_owner(connection, request, principal)
+            if revoke(connection, principal, identifier):
+                authorize(connection, TrustedPrincipal(principal), settings.auth.customer_tenant_id)
+                record_audit(connection, settings.auth.customer_tenant_id, principal,
+                             "API_TOKEN_REVOKED", identifier)
+        return Response(status_code=204)
+
+    @app.get("/api/system/accounts/{principal}/api-tokens")
+    def managed_api_tokens(request: Request, principal: UUID) -> dict[str, object]:
+        from beacon.api_tokens import metadata
+
+        actor = account_actor(request)
+        with engine.begin() as connection:
+            check_operator(connection, request, actor)
+            username = connection.scalar(select(Account.username).where(
+                Account.principal_id == principal,
+            ))
+            if username is None:
+                raise HTTPException(404, detail={"code": "ACCOUNT_ACTION_NOT_FOUND"})
+            return {**metadata(connection, principal), "account_name": username}
+
+    @app.delete("/api/system/accounts/{principal}/api-tokens/{identifier}", status_code=204)
+    def revoke_managed_api_token(request: Request, principal: UUID, identifier: UUID) -> Response:
+        from beacon.api_tokens import revoke
+
+        actor = account_actor(request, write=True)
+        with engine.begin() as connection:
+            lock_account_changes(connection)
+            check_operator(connection, request, actor)
+            account = connection.scalar(select(Account.principal_id).where(
+                Account.principal_id == principal,
+            ).with_for_update())
+            if account is None:
+                raise HTTPException(404, detail={"code": "ACCOUNT_ACTION_NOT_FOUND"})
+            if revoke(connection, principal, identifier):
+                authorize(connection, actor, settings.auth.customer_tenant_id)
+                record_audit(connection, settings.auth.customer_tenant_id, actor.id,
+                             "API_TOKEN_REVOKED", identifier)
+        return Response(status_code=204)
 
     def team_directory() -> UUID | None:
         try:
@@ -590,6 +696,9 @@ def register_local_login(
             if primary:
                 encoded, initial, initial_valid = bootstrap_login_credential(connection, settings.auth, mode)
             if change_cookie is not None:
+                # Match the policy setter's policy->session lock order before
+                # password rotation can lock/delete an existing browser session.
+                policy_for_login(connection, settings.auth.deployment_maximum_minutes)
                 if managed:
                     if managed.temporary_until is not None or not lock_managed_session(
                         connection, change_cookie, identity.principal_id,
@@ -610,6 +719,9 @@ def register_local_login(
             if not login_protection.result(connection, identity.username, valid):
                 return None
             tenant = account.customer_tenant_id if account else settings.auth.customer_tenant_id
+            # Initial setup and temporary-password rotation can also revoke
+            # old sessions. Acquire the shared policy lock before mutations.
+            policy_for_login(connection, settings.auth.deployment_maximum_minutes)
             if primary and (initial == encoded or change_cookie is not None):
                 if new_password is None:
                     return "PASSWORD_SETUP_REQUIRED"
@@ -652,7 +764,8 @@ def register_local_login(
             if emergency:
                 require_bootstrap(connection, settings.auth, identity.principal_id, tenant)
             return issue_local_login(connection, settings.auth.session_key,
-                                     identity.principal_id, tenant, minutes=settings.auth.session_minutes)
+                                     identity.principal_id, tenant,
+                                     minutes=settings.auth.deployment_maximum_minutes)
 
     @app.post("/auth/local/password")
     @app.post("/auth/local/login")
@@ -725,8 +838,8 @@ def register_local_login(
             await run_in_threadpool(lambda: revoke_renewable(engine, entra, settings.auth,
                                                             request, replacement=True))
         response = Response(status_code=204)
-        set_session_cookie(response, tokens.cookie, minutes=settings.auth.session_minutes)
-        set_csrf_cookie(response, tokens.csrf, minutes=settings.auth.session_minutes)
+        set_session_cookie(response, tokens.cookie, seconds=tokens.cookie_seconds)
+        set_csrf_cookie(response, tokens.csrf, seconds=tokens.cookie_seconds)
         return response
 
     @app.post("/auth/local/activity")

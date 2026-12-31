@@ -23,6 +23,24 @@ for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[3
  const rolesSection=page.getByRole('region',{name:'Roles',exact:true});
  const rolesTable=rolesSection.getByRole('table',{name:'Roles',exact:true});
  await expect(rolesTable.locator('tbody tr')).toHaveCount(3);
+ const operatorRole=rolesTable.getByRole('row').filter({has:page.locator('.builtin-role-name').filter({hasText:/^Operator$/})});
+ const technicianRole=rolesTable.getByRole('row').filter({has:page.locator('.builtin-role-name').filter({hasText:/^Technician$/})});
+ const expectedRead=['Read across all customers'];
+ const expectedTechnician=[...expectedRead,'Edit inventory and findings','Change customer teams','Decommission records','Create customers','Import devices across customers'];
+ await expect(operatorRole.locator('.role-access-list li')).toHaveText([...expectedTechnician,'Manage accounts and roles','Permanently remove eligible inventory']);
+ await expect(technicianRole.locator('.role-access-list li')).toHaveText(expectedTechnician);
+ const standard=await technicianRole.locator('.builtin-role-name').evaluate(el=>{
+  const range=document.createRange();range.selectNodeContents(el);return [...range.getClientRects()].filter(rect=>rect.width>0).length;
+ });
+ expect(standard).toBe(1);
+ if(width>=1065){
+  const inset=await operatorRole.locator('.role-access-list').evaluate(list=>{
+   const cell=list.closest('td'),a=cell.getBoundingClientRect(),b=list.getBoundingClientRect();
+   return [b.top-a.top,a.bottom-b.bottom];
+  });
+  expect(inset.every(value=>value>=8)).toBe(true);
+ }
+
  await expect(rolesSection).toContainText('No custom roles created yet.');
  await rolesSection.getByRole('button',{name:'Create role',exact:true}).press('Enter');
  const dialog=page.getByRole('dialog',{name:'Create role'});
@@ -42,6 +60,7 @@ for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[3
  await expect(created).toContainText('Devices: Read');
  await expect(created).toContainText('Devices: Write');
  await expect(created).toContainText('Firmware catalog: Read');
+ await expect(created.locator('.role-access-list li')).toHaveText(['Devices: Read','Devices: Write','Firmware catalog: Read']);
  await expect(rolesSection).not.toContainText('No custom roles created yet.');
  await page.screenshot({path:info.outputPath('created-role.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Actions for lab-user'}).press('Enter');
@@ -55,7 +74,7 @@ for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[3
  const menuItem=page.getByRole('menuitem',{name:'API access'});
  if(width<600)await menuItem.click();else await menuItem.press('Enter');
  const apiDialog=page.getByRole('dialog',{name:'API access'});
- await expect(apiDialog.getByText('Programmatic credentials are not available in this release.')).toBeVisible();
+ await expect(apiDialog.getByText('Allow this account to create and use programmatic credentials.',{exact:false})).toBeVisible();
  await apiDialog.locator('label[for=account-api-access]').click();
  await apiDialog.screenshot({path:info.outputPath('api-access.png'),animations:'disabled'});
  await apiDialog.getByRole('button',{name:'Save',exact:true}).click();
@@ -118,6 +137,8 @@ for(const width of [1512,320])test('long and dense custom roles stay searchable 
  await expect(table.locator('tbody tr')).toHaveCount(1);
  await expect(table).toContainText(name);
  await expect(table).toContainText('Reports and export');
+ await expect(table.locator('.role-access-list li')).toHaveCount(custom[0].permissions.length);
+ await expect(table.locator('.role-access-list li').filter({hasText:'Reports and export'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await section.scrollIntoViewIfNeeded();
  await page.screenshot({path:info.outputPath('dense-role-search.png'),animations:'disabled'});

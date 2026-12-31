@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from beacon import junos_version, panos, ubiquiti
+from beacon import junos_space, junos_version, mikrotik, panos, ubiquiti
 from beacon.fortinet import PRODUCTS, no_duplicate_keys
 from beacon.matching import Applicability, AssetSoftware
 from beacon.software_identity import inventory_product
@@ -52,6 +52,15 @@ EXACT_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.()_+/-]{0,95}")
 QUALIFIERS = ("platforms", "modules", "programFiles", "programRoutines")
 STATUSES = {"affected", "unaffected", "unknown"}
 CVE_MATCHER_REVISION = "cvelist-experiment-v4"
+
+
+def assessment_revision(vendor: str, product: str) -> str:
+    """Change only assessments whose exact product now requires scope review."""
+    if vendor == "ubiquiti" and inventory_product(vendor, product) in ubiquiti.REVIEW_REQUIRED:
+        return CVE_MATCHER_REVISION + ":ubiquiti-scope-review-v1"
+    if vendor == "juniper" and inventory_product(vendor, product) == "junos space":
+        return CVE_MATCHER_REVISION + ":junos-space-base-v1"
+    return CVE_MATCHER_REVISION
 
 
 def is_cvelist(url: object) -> bool:
@@ -134,6 +143,8 @@ def _identity(item: dict[str, Any]) -> tuple[str, str, str | None] | None:
              else inventory_product(vendor, label)),
             None,
         )
+    if vendor == "mikrotik" and label not in mikrotik.PRODUCT_ALIASES:
+        return None
     return vendor, product, platform
 
 
@@ -262,6 +273,34 @@ def evaluate(record: Record, vendor: str, software: AssetSoftware) -> Applicabil
     if record.state != "PUBLISHED":
         return verdict("UNKNOWN", "CVE record rejected; historical evaluation withdrawn")
     product = inventory_product(vendor, software.product)
+    if vendor in {"hpe", "netgate"}:
+        return verdict("UNKNOWN", "Historical CVE List record is not authoritative vendor evidence")
+    if vendor == "mikrotik":
+        if (product != "routeros" or software.platform or software.edition
+                or not mikrotik.authoritative(record.cna, record.cve)):
+            return verdict("UNKNOWN", "RouterOS CNA scope not verified against vendor evidence")
+        matches = [(index, mikrotik.evaluate_row(row, software.version))
+                   for index, row, identity, _ in scoped_rows(record, vendor) if identity == product]
+        if not matches or any(result is None for _, result in matches):
+            return verdict("UNKNOWN", "RouterOS version evidence requires review")
+        confirmed = [(i, result) for i, result in matches if result is not None]
+        states = {result[0] for _, result in confirmed}
+        if len(states) != 1:
+            return verdict("UNKNOWN", "RouterOS conflicting version evidence")
+        fixes = {result[1] for _, result in confirmed}
+        return verdict("AFFECTED" if states == {"affected"} else "NOT_AFFECTED",
+                       "RouterOS CNA version scope corroborated by vendor security advisory",
+                       [f"/containers/cna/affected/{i}{result[2]}" for i, result in confirmed],
+                       next(iter(fixes)) if states == {"affected"} and len(fixes) == 1 else None)
+    if vendor == "ubiquiti" and product in ubiquiti.REVIEW_REQUIRED:
+        return verdict("UNKNOWN", "Ubiquiti product version and advisory scope require review")
+    if vendor == "juniper" and product == "junos space":
+        space_result = (junos_space.evaluate(record.cve, record.cna, software.version)
+                  if not software.platform and not software.edition else None)
+        if space_result is None:
+            return verdict("UNKNOWN", "Junos Space CNA evidence or installed release requires review")
+        state, pointer, space_fixed = space_result
+        return verdict(state, "Reviewed Junos Space CNA base-platform version scope", [pointer], space_fixed)
     junos = vendor == "juniper" and product in {"junos os", "junos os evolved"}
     compare = (junos_version.match if junos else panos.match
                if (vendor, product) == ("palo_alto", "pan-os") else _range)
@@ -701,6 +740,8 @@ def metadata(record: Record, vendor: str) -> dict[str, Any]:
         "advisory_severity": grade,
         "advisory_cvss_base_score": score,
         "advisory_cvss_rating": rating,
-        "source_incomplete": record.state != "PUBLISHED" or not rows,
+        "source_incomplete": (record.state != "PUBLISHED" or not rows or vendor in {"hpe", "netgate"}
+                              or (vendor == "mikrotik"
+                                  and not mikrotik.authoritative(record.cna, record.cve))),
         "source_format": "CVE_LIST",
     }

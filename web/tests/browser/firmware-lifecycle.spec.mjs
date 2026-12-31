@@ -111,7 +111,7 @@ test('desktop Dark shows the exact FTD reference build, scope, date and source w
   .locator('[data-table-column="installed"]')).toHaveText('0');
  await table.getByRole('link',{name:'Browse Cisco FTD 7.6 releases',exact:true}).click();
  const row=table.getByRole('row').filter({hasText:'7.6.10'});
- await expect(row).toContainText('Reference only · 7.6 Firepower 1000');
+ await expect(row).toContainText('Reference only, 7.6 Firepower 1000');
  await expect(row).toContainText('7.6.10 build 30');
  await expect(row).toContainText('Not tracked');
  await expect(row.getByRole('link',{name:/installed device/})).toHaveCount(0);

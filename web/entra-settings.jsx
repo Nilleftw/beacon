@@ -48,9 +48,9 @@ function GraphAuthorization(){
  return <Tile className="entra-graph-settings" role="region" aria-label="Microsoft advisory notification authorization"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
   <h2>Advisory notification authorization</h2>
   <div role="status"><Tag type={state.enabled?'green':'gray'}>{state.enabled?'On':'Off'}</Tag></div>
-  <p className="settings-section-description">Enable automatic access checks for Microsoft accounts that opt in to advisory notifications. This requires a separate Microsoft Entra application with read-only Microsoft Graph application permissions.</p>
+  <p className="settings-section-description">Microsoft advisory subscribers require automatic access checks through a separate Entra application with read-only Graph permissions.</p>
   {!state.available?<InlineNotification kind="info" lowContrast title="Notification authorization is unavailable in this deployment." hideCloseButton/>:<>
-   <p className="settings-section-description">Grant admin consent for Application.Read.All and User.Read.All on the separate app registration. Assign Beacon app roles directly to users; group-only assignments are not supported. Local sign-in and local notifications are unaffected.</p>
+   <p className="settings-section-description">Grant admin consent for Application.Read.All and User.Read.All. Assign Beacon app roles directly to users; group-only assignments are unsupported. Local sign-in and local notifications are unaffected.</p>
    <a className="cds--link" href="https://github.com/Nilleftw/beacon/blob/main/docs/vulnerability-notifications.md" target="_blank" rel="noopener noreferrer">Configuration guide <Launch size={16}/></a>
    {error&&<InlineNotification kind="error" lowContrast title={error} hideCloseButton/>}
    {editing?<Form onSubmit={save}><Stack gap={4}>
@@ -72,7 +72,7 @@ function GraphAuthorization(){
      <div className="entra-draft-actions"><Button size="md" kind="secondary" disabled={!person||busy||state.test==='PENDING'} onClick={()=>mutate('test',{revision:state.draft.revision,person:person.id})}>Test Graph access</Button>
       <Button size="md" disabled={!ready||busy} onClick={()=>mutate('enable',{revision:state.draft.revision})}>Enable notifications</Button></div>
     </Stack>}
-    {state.enabled&&<p className="settings-section-description">Microsoft subscribers are checked automatically before mail is sent. If authorization cannot be confirmed, no message is sent.</p>}
+    {state.enabled&&<p className="settings-section-description">Microsoft subscribers are checked automatically before delivery; no message is sent without confirmed authorization.</p>}
     <div className="entra-draft-actions"><Button size="md" kind="ghost" disabled={busy} onClick={()=>setEditing(true)}>Edit draft</Button>
      {state.enabled&&<Button size="md" kind="danger--ghost" disabled={busy} onClick={()=>setConfirm(true)}>Disable authorization</Button>}</div>
    </>}
@@ -210,16 +210,13 @@ function EntraConfiguration(){
    <InlineNotification kind="error" lowContrast title="Single sign-on settings are unavailable." hideCloseButton/>:<>
    <Toggle id="entra-sign-in-enabled" labelText="Microsoft sign-in" labelA="Off" labelB="On"
     toggled={state.active===true} disabled={switchDisabled} aria-describedby="entra-sign-in-prerequisite" onToggle={toggleSignIn}/>
-   <p id="entra-sign-in-prerequisite" className="settings-section-description">{state.managed?'Managed by the server.':!state.available?'Single sign-on setup is unavailable.':state.active?'Microsoft sign-in is active.':canEnable?'The saved draft passed the test. Turn on Microsoft sign-in to activate it.':'Save and test a configuration draft before turning on Microsoft sign-in.'} Local sign-in remains available. Saving a draft does not change the active sign-in settings.</p>
-   {!state.managed&&<p className="settings-section-description">Assign a Microsoft Entra application role to each user before testing: Beacon.Viewer, Beacon.Technician or Beacon.Operator.</p>}
-
-
-   {state.managed&&<p>Microsoft sign-in is configured on the Beacon server and cannot be changed here.</p>}
+   <p id="entra-sign-in-prerequisite" className="settings-section-description">{state.managed?'Microsoft sign-in is managed on the Beacon server. ':!state.available?'':state.active?'':canEnable?'Draft tested. Turn on Microsoft sign-in to activate it. ':'Save and test a draft before enabling Microsoft sign-in. '}Local sign-in remains available.{state.available&&!state.managed&&editing&&' Saving a draft does not change the active sign-in settings.'}</p>
+   {state.available&&!state.managed&&(editing||pendingDraft)&&<p className="settings-section-description">Before testing, assign each user a Microsoft Entra application role: Beacon.Viewer, Beacon.Technician or Beacon.Operator.</p>}
    {!state.available&&!state.managed&&<InlineNotification kind="info" lowContrast title="Setup is unavailable."
     subtitle="Set Beacon’s external HTTPS address and allow single sign-on setup on the server first." hideCloseButton/>}
    {state.redirect_uri&&<Stack gap={3}>
     <TextInput id="entra-redirect-uri" labelText="Redirect URI" readOnly value={state.redirect_uri} ref={copy}
-     helperText="In Microsoft Entra, add this exact URL as a Web redirect URI on the app registration for this directory."/>
+     helperText="Register this exact URL as a Web redirect URI in the Entra app for this directory."/>
     <div><Button kind="ghost" size="sm" renderIcon={Copy} onClick={copyUri}>Copy redirect URI</Button></div>
    </Stack>}
    {notice&&<InlineNotification lowContrast hideCloseButton {...notice}/>}
@@ -269,7 +266,7 @@ function EntraConfiguration(){
 export function EntraSettings({Page,operator}){
  const result=new URLSearchParams(location.search).get('entra-test');
  const returning=['passed','failed','missing-role'].includes(result);
- return <Page title="Single sign-on" description="Set up and test Microsoft Entra ID sign-in for Beacon.">
+ return <Page title="Single sign-on">
   {operator&&returning?<Stack gap={4}>
    <InlineNotification lowContrast kind={result==='passed'?'success':'error'} hideCloseButton
     title={result==='passed'?'Microsoft test sign-in passed.':result==='missing-role'?'Microsoft sign-in worked, but no Beacon role is assigned.':'Microsoft test sign-in did not pass.'}

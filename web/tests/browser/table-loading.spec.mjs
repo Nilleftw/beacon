@@ -10,11 +10,11 @@ const routes=[
  {path:'customers/sites',title:'All sites',url:'/api/msp/overview',label:'Loading sites',table:'Sites'},
  {path:'customers/customer-a/site-a/details',title:site.name,url:'/api/assets',label:'Loading devices',table:'Devices'},
  {path:'assets',title:'Inventory',url:'/api/assets',label:'Loading inventory devices',table:'Devices',tab:'Devices'},
- {path:'assets/firmware',title:'Inventory',url:'/api/assets',label:'Loading firmware inventory',empty:/No releases yet/,tab:'Firmware catalog'},
+ {path:'assets/firmware',title:'Inventory',url:'/api/assets',label:'Loading firmware inventory',empty:/No releases yet/,tab:'Firmware'},
  {path:advisoryRoute,title:advisory.title,url:'/api/findings',label:'Loading assessed devices',table:'Devices and customers'},
- {path:advisoryRoute,title:advisory.title,url:'/revisions/',label:'Loading vendor versions',button:'Details',empty:/No affected or fixed versions could be displayed/},
+ {path:advisoryRoute,title:advisory.title,url:'/revisions/',label:'Loading vendor versions',openTab:'Vendor advisory',tab:'Vendor advisory',empty:/No affected or fixed versions could be displayed/},
  {path:'system',title:'System status',url:'/api/context',label:'Loading advisory sources',table:'Advisory sources',tab:'Sources'},
- {path:'system',title:'System status',url:'/api/context',label:'Loading sync history',openTab:'Sync history',table:'Sync history'},
+ {path:'system',title:'System status',url:'/api/sources/sync-history',label:'Loading sync history',openTab:'Sync history',table:'Sync history'},
  {path:'system',title:'System status',url:'/api/notifications',label:'Loading notification delivery',openTab:'Notification delivery',table:'Notification delivery'},
  {path:'system/audit',title:'Audit log',url:'/api/audit',label:'Loading audit events',table:'Audit events'},
 ];
@@ -39,6 +39,7 @@ for(const width of [1512,390])for(const entry of routes){
     case '/api/assets':return route.fulfill({json:items([{id:'device-a',site_id:site.id,tenant_id:customer.id,
      hostname:'synthetic.example.test',vendor:'fortinet',product:'fortios',version:'7.4.9'}])});
     case '/api/context':return route.fulfill({json:{tenant_id:customer.id,name:customer.name,source_health_by_vendor:{}}});
+    case '/api/sources/sync-history':return route.fulfill({json:{items:[],total:0}});
     case '/api/audit':return route.fulfill({json:items([{id:'audit-a',action:'CREATED',created_at:'2026-01-10T10:00:00Z'}])});
     case '/api/notifications':return route.fulfill({json:items([{id:'notification-a',asset_hostname:'synthetic.example.test',status:'FAILED',created_at:'2026-01-10T10:00:00Z'}])});
     default:return route.fulfill({json:url.pathname.includes('/revisions/')?{}:items([])});

@@ -29,6 +29,8 @@ const cases=[
  ['cisco','cisco-sa-demo-asa-01',2,1,0,'lab-1-vpn.example'],['cisco','cisco-sa-demo-iosxe-02',2,1,0],
  ['juniper','CVE-2099-91010',2,0,1,'lab-1-juniper-ex.example'],['palo_alto','CVE-2099-91011',2,0,1,'lab-1-pan-edge.example'],
  ['ubiquiti','CVE-2099-91012',1,0,1,'lab-1-unifi-gateway.example'],['ubiquiti','CVE-2099-91013',1,0,1],['ubiquiti','CVE-2099-91014',1,0,1],
+ ['mikrotik','CVE-2099-91015',1,0,0,'lab-1-routeros.example'],['hpe','SYN-HPE-2099-001',1,0,0,'lab-2-aos-cx.example'],
+ ['netgate','SYN-NETGATE-2099-001',1,0,0],['netgate','SYN-NETGATE-2099-002',1,0,0],
  ['microsoft','CVE-2099-91007',2,1,0,'lab-1-srv.example'],['microsoft','CVE-2099-91008',2,1,0],
  ['microsoft','CVE-2099-91009',2,1,0],
 ];
@@ -44,7 +46,7 @@ try{
   const choose=async(button)=>width===1512?button.press('Enter'):button.click();
   const summary=main.getByRole('region',{name:'Assessment overview',exact:true});
   const list=main.getByRole('table',{name:'Advisories',exact:true});
-  const totals=main.locator('dl[aria-label="Assessed device totals"]');
+  const totals=main.getByRole('table',{name:'Devices and customers',exact:true});
   const rowFor=(table,key)=>table.getByRole('row').filter({has:page.getByRole('link',{name:'Open '+key,exact:true})});
   const assertCounts=async(row,remaining,completed)=>{
    if(remaining+completed===0){await expect(row.getByText('Not assessed',{exact:true})).toBeVisible();return;}
@@ -52,28 +54,31 @@ try{
    await expect(row.locator('.advisory-list-total')).toHaveText('/'+(remaining+completed));
   };
   const assertDetail=async(remaining,completed,unaffected)=>{
-   await expect(totals.locator('.overview-metric').filter({hasText:'Work remaining'}).locator('.advisory-work-value')).toHaveText(String(remaining));
-   const done=totals.locator('.overview-metric').filter({hasText:'Completed'});
-   await expect(done.locator('.advisory-work-value')).toHaveText(String(completed));
-   await expect(done.locator('.advisory-completed-total')).toHaveText('/'+(remaining+completed));
+   const labels=['Assessed devices ('+(remaining+completed+unaffected)+')','Work remaining ('+remaining+')','Completed ('+completed+')','Not affected ('+unaffected+')'];
+   if(width===1512)await expect(main.getByRole('tablist',{name:'Filter by device status'}).getByRole('tab')).toHaveText(labels);
+   else await expect(main.getByRole('combobox',{name:'Filter by device status'}).locator('option')).toHaveText(labels);
    const table=main.getByRole('table',{name:'Devices and customers',exact:true});
-   await expect(table.locator('tbody>tr')).toHaveCount(remaining+completed+unaffected);
+   if(remaining+completed+unaffected===0){
+    await expect(table).toHaveCount(0);
+    await expect(main.getByText(/No devices have been assessed in this scope/)).toBeVisible();
+   }else await expect(table.locator('tbody>tr')).toHaveCount(remaining+completed+unaffected);
   };
-  const assertReport=async(vendor,key,remaining,completed)=>{
-   if(!['fortinet','cisco','microsoft'].includes(vendor))return; // archive reports deliberately unavailable
+  const assertReport=async(vendor,key,remaining,completed,unaffected)=>{
    const menu=main.getByRole('button',{name:'Reports & export',exact:true});await choose(menu);
    await page.getByRole('menuitem',{name:'Create internal report',exact:true}).click();
    const report=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Internal advisory report',exact:true})}),preview=report.getByRole('region',{name:'Formatted email preview'});
-   const review=key==='CVE-2099-91009'?2:0;
-   for(const [label,count] of [['Work remaining',remaining-review],['Needs review',review],['Completed',completed],['Not affected',0]])
+   const review=key==='CVE-2099-91009'?2:key==='CVE-2099-91011'||vendor==='netgate'?1:0;
+   for(const [label,count] of [['Work remaining',remaining-review],['Needs review',review],['Completed',completed],['Not affected',unaffected]])
     await expect(preview.getByRole('row').filter({has:page.getByRole('rowheader',{name:label,exact:true})}).getByRole('cell')).toHaveText(String(count));
    if(key==='CVE-2099-91007'||key==='FG-IR-99-003')await shot(key+'-report');
    await choose(report.getByRole('tab',{name:'Plain text',exact:true}));
    await expect(report.getByRole('textbox',{name:'Email summary'})).toHaveValue(new RegExp('Completed: '+completed+'(?:\\n|$)'));
    await report.getByRole('button',{name:'Close',exact:true}).last().click();await expect(report).toHaveCount(0);
+   // The next keyboard action must not race the report's animation-frame focus restoration.
+   await expect(menu).toBeFocused();
   };
   const openList=async(area)=>{await page.goto(base+area+'#/advisories');await expect(main.getByRole('heading',{name:'Advisories',exact:true})).toBeVisible();await choose(main.getByRole('tab',{name:'All',exact:true}));};
-  const detail=async(area,vendor,key)=>{await page.goto(base+area+'#/advisories/'+encodeURIComponent(vendor+':'+key)+'/home');await expect(totals).toBeVisible();};
+  const detail=async(area,vendor,key)=>{await page.goto(base+area+'#/advisories/'+encodeURIComponent(vendor+':'+key)+'/home');await expect(main.getByRole('region',{name:/^Devices and customers (table|results)$/})).toBeVisible();};
   for(const [area,selected] of [['?area=network',cases.filter(c=>c[0]!=='microsoft')],['?area=servers',cases.filter(c=>c[0]==='microsoft')]]){
    await page.goto(base+area+'#/');await expect(page.locator('html')).toHaveClass('cds--g100');
    await expect(summary.locator('.overview-metric').filter({hasText:'Work remaining'}).locator('.overview-metric-value')).toHaveText(String(selected.reduce((n,c)=>n+c[2],0)));
@@ -96,7 +101,7 @@ try{
      await assertDetail(remaining,completed,unaffected);
      if(key==='CVE-2099-91011'||key==='FG-IR-99-003')await shot(key+'-detail');
     }
-    await assertReport(vendor,key,remaining,completed);
+    await assertReport(vendor,key,remaining,completed,unaffected);
     if(!host)continue;
     // Explicit closure changes work counts but not underlying Match State.
     const dropdown=main.getByRole('combobox',{name:'Change status for '+host});
@@ -109,7 +114,7 @@ try{
      await expect(dropdown).toContainText(state);
      await assertDetail(nextRemaining,nextCompleted,unaffected);
      if(key==='CVE-2099-91011')await shot('pan-'+state);
-     await assertReport(vendor,key,nextRemaining,nextCompleted);
+     await assertReport(vendor,key,nextRemaining,nextCompleted,unaffected);
      await openList(area);await assertCounts(rowFor(list,key),nextRemaining,nextCompleted);
      await page.goto(base+area+'#/');await expect(summary.locator('.overview-metric').filter({hasText:'Work remaining'}).locator('.overview-metric-value')).toHaveText(String(selected.reduce((n,c)=>n+c[2],0)-(remaining-nextRemaining)));
      const priorityRow=rowFor(priority,key);if(await priorityRow.count())await assertCounts(priorityRow,nextRemaining,nextCompleted);
@@ -127,6 +132,6 @@ try{
    }
   }
   expect(network).toEqual([]);expect(errors).toEqual([]);expect(failed).toEqual([]);
-  await page.close();console.log(width+'px: all 14 advisory list/detail counts, overview priority counts, six vendors workflow transitions and reset verified.');
+  await page.close();console.log(width+'px: all 18 advisory list/detail counts, overview priority counts, vendor workflow transitions and reset verified.');
  }
 }finally{await browser.close();await new Promise(r=>server.close(r));}

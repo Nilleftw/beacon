@@ -13,35 +13,60 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from sqlalchemy import Engine, text
 
-from beacon import juniper_catalog, ubiquiti
+from beacon import (
+    hpe_aruba,
+    hpe_catalog,
+    juniper_catalog,
+    mikrotik_catalog,
+    netgate_catalog,
+    network_lifecycle,
+    ubiquiti,
+)
 from beacon.importer import engine_from_env
 from beacon.vendor_catalog import MAX_BYTES, PAN_URLS, build_panos
-from beacon.vendor_products import ProductPolicy, policy
+from beacon.vendor_modules import archive_configured
+from beacon.vendor_products import PRODUCTS, ProductPolicy, catalog_kind, policy
 from tools.cve_archive_worker import start as start_archive_worker
 from tools.cvelist_lab import SourcePaused
+from tools.direct_vendor_source import Summary, synchronize_netgate
+from tools.direct_vendor_source import synchronize as synchronize_direct
 
 INTERVAL = 24 * 3600
 RETRY = 15 * 60
-VENDORS = ("palo_alto", "ubiquiti", "juniper")
+VENDORS = ("palo_alto", "ubiquiti", "juniper", "mikrotik", "netgate", "hpe")
 
 
 def fetch(client: httpx.Client, url: str) -> bytes:
     allowed = {urlsplit(value).netloc for value in PAN_URLS}
     allowed.update({"www.ui.com", "ui.com", urlsplit(juniper_catalog.URL).netloc})
+    exact = {*hpe_catalog.URLS, *mikrotik_catalog.URLS, netgate_catalog.URL, *netgate_catalog.HARDWARE_URLS,
+             network_lifecycle.PAN_SOFTWARE_URL, *network_lifecycle.JUNOS_URLS.values(),
+             *network_lifecycle.JUNIPER_HARDWARE_URLS, network_lifecycle.UI_LIFECYCLE_API}
     current = url
     for _ in range(4):
         parsed = urlsplit(current)
-        if parsed.scheme != "https" or parsed.netloc not in allowed or parsed.username or parsed.password:
+        if (parsed.scheme != "https" or parsed.username or parsed.password
+                or (current not in exact if url in exact else parsed.netloc not in allowed)):
             raise ValueError("Unapproved catalog URL")
         if parsed.netloc in {"www.ui.com", "ui.com"} and not (
             parsed.path.startswith("/download/") or parsed.path.startswith("/us/en/download/")
         ):
             raise ValueError("Unexpected UniFi catalog path")
-        with client.stream("GET", current, headers={"Accept-Encoding": "identity"}) as response:
+        headers = {"Accept-Encoding": "identity"}
+        if url == network_lifecycle.UI_LIFECYCLE_API:
+            headers["Accept"] = "application/json"
+        elif current in hpe_catalog.URLS:
+            headers.update({"User-Agent": hpe_catalog.USER_AGENT, "Accept": "*/*"})
+        with client.stream("GET", current, headers=headers) as response:
             if response.is_redirect:
+                if url in exact:
+                    raise ValueError("Unexpected catalog redirect")
                 current = urljoin(current, response.headers.get("location", ""))
                 continue
             response.raise_for_status()
+            if url == network_lifecycle.UI_LIFECYCLE_API and (
+                    response.headers.get("content-type", "").split(";")[0].strip() != "application/json"):
+                raise ValueError("Unexpected lifecycle response type")
             chunks = bytearray()
             for chunk in response.iter_bytes():
                 chunks.extend(chunk)
@@ -60,10 +85,31 @@ def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None
                 raise SourcePaused
             return fetch(client, url)
 
+        if vendor == "hpe":
+            if not selection.catalog_includes(vendor, "AOS-CX"):
+                raise SourcePaused
+            return hpe_catalog.build_catalog(*(selected_fetch(url) for url in hpe_catalog.URLS))
+        if vendor == "mikrotik":
+            return mikrotik_catalog.build_catalog(*(selected_fetch(url) for url in mikrotik_catalog.URLS))
+        if vendor == "netgate":
+            hardware = (
+                [selected_fetch(url) for url in netgate_catalog.HARDWARE_URLS]
+                if selection.catalog_includes(vendor, "pfSense Plus") else []
+            )
+            return netgate_catalog.build_catalog(selected_fetch(netgate_catalog.URL), *hardware)
         if vendor == "palo_alto":
-            return build_panos(*(selected_fetch(url) for url in PAN_URLS))
+            return build_panos(*(selected_fetch(url) for url in PAN_URLS),
+                               software_lifecycle=selected_fetch(network_lifecycle.PAN_SOFTWARE_URL))
         if vendor == "juniper":
-            return juniper_catalog.build_catalog(selected_fetch(juniper_catalog.URL))
+            return juniper_catalog.build_catalog(
+                selected_fetch(juniper_catalog.URL),
+                software_lifecycle={
+                    product: selected_fetch(url) for product, url in network_lifecycle.JUNOS_URLS.items()
+                    if selection.catalog_includes(vendor, product)
+                },
+                hardware_lifecycle={url: selected_fetch(url)
+                                    for url in network_lifecycle.JUNIPER_HARDWARE_URLS},
+            )
         if vendor == "ubiquiti":
 
             def product(url: str) -> bytes | None:
@@ -78,9 +124,28 @@ def retrieve(vendor: str = "palo_alto", *, keep_going: Callable[[], bool] | None
 
             # Network Application releases share hardware download pages. The
             # product data is filtered after verification in that case.
-            include = None if selection.catalog_includes(vendor, "unifi network application") else (
-                lambda name: selection.catalog_includes(vendor, name))
-            return ubiquiti.build_catalog(selected_fetch(ubiquiti.INDEX), product, include_family=include)
+            # Application releases may appear on the existing UniFi network
+            # hardware pages, not Protect cameras or UISP EdgeRouter pages.
+            include = None if selection.products is None else (
+                lambda name: selection.catalog_includes(vendor, name) or (
+                    selection.catalog_includes(vendor, "unifi network application")
+                    and name in {"UniFi OS", "UniFi Access Points", "UniFi Switches", "UniFi Gateways",
+                                 "UniFi OS Server"}))
+            catalog = ubiquiti.build_catalog(selected_fetch(ubiquiti.INDEX), product,
+                                            include_family=include, lifecycle=None)
+            if any(selection.catalog_includes(vendor, family) for family in (
+                    "UniFi OS", "UniFi Access Points", "UniFi Switches", "UniFi Gateways",
+                    "UniFi Protect Cameras")):
+                try:
+                    network_lifecycle.merge_unifi_lifecycle_article(
+                        catalog, selected_fetch(network_lifecycle.UI_LIFECYCLE_API), include)
+                except (httpx.HTTPError, ValueError):
+                    # An optional lifecycle lookup never invalidates verified releases.
+                    # SourcePaused escapes, preventing publication after a pause.
+                    catalog["lifecycle_refresh_state"] = "failed"
+                    catalog["limitations"].append(
+                        "Lifecycle lookup failed; prior verified statuses retained if available.")
+            return catalog
     raise ValueError("Unsupported catalog vendor")
 
 
@@ -93,9 +158,11 @@ def retain_excluded_catalog(vendor: str, latest: dict[str, Any], prior: dict[str
         return latest  # PAN-OS is the sole verified catalog family.
     old = prior or {}
     result = dict(latest)
-    for field in ("models", "releases"):
+    for field in ("models", "releases", "software_lifecycle"):
+        if field not in latest and field not in old:
+            continue
         result[field] = (
-            [row for row in latest[field] if selection.catalog_includes(vendor, row["product"])] +
+            [row for row in latest.get(field, []) if selection.catalog_includes(vendor, row["product"])] +
             [row for row in old.get(field, []) if not selection.catalog_includes(vendor, row["product"])]
         )
     result["unresolved_model_groups"] = sorted(set(latest.get("unresolved_model_groups", [])) |
@@ -120,6 +187,9 @@ def synchronize(
         if not conn.scalar(text("SELECT enabled FROM cve_selection WHERE vendor=:vendor"), params):
             return False
         selection = policy(conn, vendor)
+        if not any(catalog_kind(vendor, product) != "none" and selection.catalog_includes(vendor, product)
+                   for product in PRODUCTS[vendor]):
+            return False  # Advisory-only selection must not trigger catalog requests.
         due = conn.scalar(
             text("""
             SELECT NOT EXISTS (SELECT FROM vendor_catalog_snapshots WHERE vendor=:vendor
@@ -162,6 +232,9 @@ def synchronize(
                 raise SourcePaused
             prior = conn.scalar(text("SELECT payload FROM vendor_catalog_snapshots WHERE vendor=:vendor"),
                                 params)
+            if vendor == "ubiquiti":
+                network_lifecycle.retain_unifi_lifecycle(
+                    catalog, prior, lambda family: selection.catalog_includes(vendor, family))
             catalog = retain_excluded_catalog(vendor, catalog, prior, selection)
             if vendor == "palo_alto":
                 conn.execute(
@@ -215,10 +288,44 @@ def synchronize(
         return False
 
 
+def synchronize_hpe(engine: Engine, *, force: bool = False,
+                    transport: httpx.BaseTransport | None = None) -> bool:
+    from datetime import UTC, datetime
+
+    def discover(cutoff: int, fetch: Callable[[str], bytes]) -> list[Summary]:
+        rows = []
+        for year in range(cutoff, datetime.now(UTC).year + 1):
+            # Directory dates are file-modification metadata, not necessarily
+            # publication dates. The immutable document supplies both dates.
+            for url, token in hpe_aruba.index_observations(fetch(hpe_aruba.index_url(year)), year):
+                rows.append(Summary(hpe_aruba.source_id(url), url, None, None, token))
+        return rows
+
+    def allowed(url: str) -> bool:
+        return hpe_aruba.is_source(url) or url in {
+            hpe_aruba.index_url(year)
+            for year in range(datetime.now(UTC).year - 2, datetime.now(UTC).year + 1)
+        }
+
+    return synchronize_direct(engine, "hpe", discover, hpe_aruba.parse, allowed,
+                              force=force, transport=transport)
+
+
+def direct_loop(engine: Engine, stop: threading.Event, sync: Callable[[Engine], bool]) -> None:
+    while not stop.is_set():
+        try:
+            sync(engine)
+        except Exception as exc:
+            # Do not log public response bodies, database credentials or private paths.
+            print("Direct vendor synchronization failed:", type(exc).__name__, flush=True)
+        stop.wait(10)
+
+
 def main() -> None:
     engine = engine_from_env()
     stop = threading.Event()
     archive_thread = None
+    direct_threads: list[threading.Thread] = []
     # Only one active catalog worker may take the lease. Public metadata only;
     # no customer inventory or tenant credential is passed to the HTTP client.
     try:
@@ -237,14 +344,23 @@ def main() -> None:
                     )
                 )
             archive_thread = start_archive_worker(engine, stop)
+            if archive_configured():
+                for name, sync in (("hpe", synchronize_hpe), ("netgate", synchronize_netgate)):
+                    thread = threading.Thread(target=direct_loop, args=(engine, stop, sync),
+                                              daemon=True, name=f"{name}-public-advisories")
+                    direct_threads.append(thread)
+                    thread.start()
             while True:
                 for vendor in VENDORS:
-                    synchronize(engine, vendor=vendor)
+                    if vendor not in {"mikrotik", "netgate", "hpe"} or archive_configured():
+                        synchronize(engine, vendor=vendor)
                 time.sleep(10)
     finally:
         stop.set()
         if archive_thread is not None:
             archive_thread.join(timeout=1)
+        for thread in direct_threads:
+            thread.join(timeout=1)
         engine.dispose()
 
 

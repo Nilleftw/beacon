@@ -52,6 +52,8 @@ class TrustedPrincipal:
     feature_permissions: frozenset[str] | None = None
     restricted_features: bool = False
     required_feature_permissions: tuple[str, ...] = ()
+    api_token_id: UUID | None = None
+    api_token_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,15 @@ def global_role(principal_id: UUID, entra_session_hash: str | None = None) -> Co
     return func.coalesce(configured, active)
 
 
+def _verify_api_grant(connection: Connection, principal: TrustedPrincipal) -> None:
+    if principal.api_token_id is not None and principal.api_token_scope is not None:
+        from beacon.api_tokens import TokenAccess, revalidate
+
+        revalidate(connection, TokenAccess(principal.id, principal.api_token_id, principal.api_token_scope))
+
+
 def set_directory_scope(connection: Connection, principal: TrustedPrincipal) -> None:
+    _verify_api_grant(connection, principal)
     connection.execute(select(func.set_config("beacon.directory_principal_id", str(principal.id), True)))
     connection.execute(select(func.set_config(
         "beacon.directory_entra_session", principal.entra_session_hash or "", True,
@@ -127,6 +137,7 @@ def authorize(
 ) -> TenantScope:
     """Set transaction-local RLS scope, then verify the principal's tenant grant."""
     connection.execute(select(func.set_config("beacon.tenant_id", str(tenant_id), True)))
+    _verify_api_grant(connection, principal)
     if write:
         # Keep the managed grant stable for the whole inventory mutation.
         connection.scalar(select(ManagedLocalAccount.principal_id).where(
@@ -518,6 +529,7 @@ def update_asset_version(
 def _record_version_change(
     connection: Connection, scope: TenantScope, principal: TrustedPrincipal,
     asset_id: UUID, old_version: str, new_version: str,
+    *, source: Literal["MANUAL", "NETBOX"] = "MANUAL",
 ) -> UUID:
     """Apply an already validated, row-locked version change in one transaction."""
     now = datetime.now(UTC)
@@ -527,7 +539,7 @@ def _record_version_change(
     observation_id = uuid4()
     connection.execute(insert(AssetObservation).values(
         tenant_id=scope.tenant_id, id=observation_id, asset_id=asset_id,
-        actor_id=principal.id, source="MANUAL", old_version=old_version, new_version=new_version,
+        actor_id=principal.id, source=source, old_version=old_version, new_version=new_version,
     ))
     connection.execute(update(EvaluationJob).where(
         EvaluationJob.tenant_id == scope.tenant_id, EvaluationJob.asset_id == asset_id,

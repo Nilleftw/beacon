@@ -513,16 +513,16 @@ def install_managed_routes(app: FastAPI, engine: Engine, local: LocalAuthSetting
             with store.active_login(revision):
                 tokens = complete_login(
                     engine, local.session_key, pending, identity, config.tenant_id, workspace,
-                    managed_app_role=role, renewal=renewal_data, minutes=local.session_minutes,
+                    managed_app_role=role, renewal=renewal_data, minutes=local.deployment_maximum_minutes,
                 )
                 bind_mail(tokens.cookie)
                 discard_replaced(engine, local, state, request)
             response = _flow_result(False, "passed")
-            minutes = local.session_minutes if renewal_data is not None else min(30, local.session_minutes)
-            set_session_cookie(response, tokens.cookie, minutes=minutes)
-            set_csrf_cookie(response, tokens.csrf, minutes=minutes)
+            seconds = tokens.cookie_seconds
+            set_session_cookie(response, tokens.cookie, seconds=seconds)
+            set_csrf_cookie(response, tokens.csrf, seconds=seconds)
             response.set_cookie(ACTIVATION_COOKIE, _digest(local.session_key,
-                                f"entra-active:{revision}:{tokens.cookie}"), max_age=minutes * 60,
+                                f"entra-active:{revision}:{tokens.cookie}"), max_age=seconds,
                                 path="/", secure=True, httponly=True, samesite="lax")
             return response
         except OidcSourceError:

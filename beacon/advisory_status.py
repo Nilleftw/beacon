@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, Select, case, func, select, tuple_
 
 from beacon import cvelist
+from beacon import direct_vendor_evidence as direct
 from beacon.advisory_revisions import advisory_revision_order
 from beacon.cisco_matching import CiscoMetadata, cisco_evidence_indices, cisco_finding_metadata
 from beacon.csaf import normalize_csaf
@@ -34,12 +35,27 @@ from beacon.inventory import TrustedPrincipal, global_role, team_scope_condition
 from beacon.kev_db import matched_kev_entries
 from beacon.matching import DOCUMENTED_FORTIOS_FIX, NO_FORTIOS_STATUS_REASON, reviewed_fixed_release_floor
 from beacon.msp_overview import msp_workspaces
-from beacon.software_identity import inventory_product, inventory_product_sql
+from beacon.software_identity import (
+    inventory_product,
+    inventory_product_sql,
+    inventory_vendor,
+    inventory_vendor_sql,
+)
 from beacon.windows import WindowsEvidence, verified_covered_update
 from beacon.workflow_status import COMPLETED_DECISIONS, current_workflow_state, latest_workflow_for_assets
 
 Revision = tuple[str, str, str]
 Evidence = tuple[str, tuple[str, ...]]
+ModelIdentity = tuple[str, str, str]
+MODEL_OPTIONS_LIMIT = 5000
+MODEL_SELECTION_LIMIT = 50
+
+
+def _model_conditions(models: tuple[ModelIdentity, ...]) -> tuple[Any, ...]:
+    if not models:
+        return ()
+    vendor = inventory_vendor_sql(Asset.vendor)
+    return (tuple_(vendor, inventory_product_sql(vendor, Asset.product), Asset.model).in_(models),)
 
 
 @dataclass(frozen=True)
@@ -127,6 +143,9 @@ class CatalogIndices:
                 try:
                     if cvelist.is_cvelist(url):
                         index = CveIndex.cvelist(cvelist.parse(raw, url))
+                    elif direct.is_source(vendor, url):
+                        index = CveIndex({}, direct.evidence_map(vendor, raw, url,
+                                                                expected_digest=digest, expected_id=name))
                     elif vendor == "microsoft":
                         from beacon.windows import PRODUCTS
 
@@ -139,7 +158,7 @@ class CatalogIndices:
                         index = CveIndex.csaf(
                             cast(list[dict[str, object]], normalize_csaf(raw, url)["entries"])
                         )
-                except (ValueError, TypeError, UnicodeError, RecursionError):
+                except direct.SOURCE_ERRORS:
                     index = CveIndex({})
                 found[vendor, name, digest] = index
                 self.put((vendor, name, digest), index)
@@ -215,7 +234,8 @@ def workspace_teams(engine: Engine, principal: TrustedPrincipal) -> dict[str, ob
     return {"items": sorted(teams)}
 
 
-def _windows_status_query(tenant: UUID, team: str | None, windows: WindowsEvidence) -> Select[Any]:
+def _windows_status_query(tenant: UUID, team: str | None, windows: WindowsEvidence,
+                          models: tuple[ModelIdentity, ...] = ()) -> Select[Any]:
     # Compare observation time before grouping. Affected devices retain their
     # identity and pointers for workflow and KEV, even on identical builds.
     affected = Finding.match_state == "AFFECTED"
@@ -232,7 +252,7 @@ def _windows_status_query(tenant: UUID, team: str | None, windows: WindowsEviden
         select(*columns, func.count().label("devices"))
         .join(Asset, (Asset.tenant_id == Finding.tenant_id) & (Asset.id == Finding.asset_id))
         .where(Finding.tenant_id == tenant, Finding.vendor == "microsoft",
-               Asset.retired_at.is_(None), *team_scope_conditions(team, tenant))
+               Asset.retired_at.is_(None), *team_scope_conditions(team, tenant), *_model_conditions(models))
         .group_by(*columns)
         .subquery()
     )
@@ -261,9 +281,13 @@ def _windows_status_query(tenant: UUID, team: str | None, windows: WindowsEviden
 
 def advisory_status(
     engine: Engine, principal: TrustedPrincipal, team: str | None, indices: CatalogIndices,
-    *, servers: bool = False,
+    *, servers: bool = False, models: tuple[ModelIdentity, ...] = (),
 ) -> dict[str, object]:
     validate_team_scope(team)
+    if len(models) > MODEL_SELECTION_LIMIT:
+        raise ValueError("model selection limit exceeded")
+    model_options: set[ModelIdentity] = set()
+    model_options_truncated = False
     comparisons: dict[tuple[str, str, str, str], bool] = {}
     groups: dict[tuple[str, str], dict[str, int]] = {}
     evidence: dict[Revision, set[Evidence]] = defaultdict(set)
@@ -274,7 +298,7 @@ def advisory_status(
         windows = evidence_context(conn, servers)
         snapshot = conn.scalar(select(func.max(KevSnapshot.released_at)))
         for tenant in _scopes(conn, engine, principal):
-            query = _windows_status_query(tenant, team, windows) if servers else (
+            query = _windows_status_query(tenant, team, windows, models) if servers else (
                 select(
                     Finding.asset_id,
                     Finding.vendor,
@@ -298,12 +322,23 @@ def advisory_status(
                     Finding.vendor != "microsoft",
                     Asset.retired_at.is_(None),
                     *team_scope_conditions(team, tenant),
+                    *_model_conditions(models),
                     ~_outside_current_product_scope(),
                 )
             )
             affected = []
             for row in conn.execute(query).mappings():
                 vendor, name, digest = row.vendor, row.vendor_advisory_id, row.latest_revision_sha256
+                # Only persisted assessments in this authorized area/team contribute
+                # choices; model catalog compatibility is not assessment evidence.
+                if not models and not model_options_truncated and row.model and row.model.strip():
+                    identity = (inventory_vendor(row.asset_vendor),
+                                inventory_product(row.asset_vendor, row.product), row.model)
+                    if len(model_options) < MODEL_OPTIONS_LIMIT or identity in model_options:
+                        model_options.add(identity)
+                    else:
+                        model_options.clear()
+                        model_options_truncated = True
                 counts = groups.setdefault(
                     (vendor, name),
                     dict.fromkeys(
@@ -378,7 +413,9 @@ def advisory_status(
                 counts["open_decisions"] += 1
                 if state in {"NEEDS_REVIEW", "AWAITING_VERIFICATION"}:
                     counts["workflow_review_assets"] += 1
-                if snapshot and vendor in {"fortinet", "cisco", "microsoft"}:
+                if snapshot and vendor in {
+                    "fortinet", "cisco", "microsoft", *direct.VENDORS, *cvelist.VENDORS,
+                }:
                     evidence[vendor, name, digest].add(
                         (
                             inventory_product(vendor, row.product),
@@ -392,6 +429,8 @@ def advisory_status(
         matches = {(v, a): sorted(values.intersection(kev))[:20] for (v, a, _), values in cves.items()}
         return {
             "kev_catalog_released_at": snapshot,
+            "assessed_models": sorted(model_options),
+            "assessed_models_truncated": model_options_truncated,
             "items": [
                 {"vendor": v, "advisory_id": a, **counts, "open_kev_cves": matches.get((v, a), [])}
                 for (v, a), counts in sorted(groups.items())

@@ -1,7 +1,8 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Checkbox,ComboBox,IconButton,InlineNotification,Modal,Stack,TextInput} from '@carbon/react';
 import {Add,Edit} from '@carbon/react/icons';
 import {api,endpoint} from './live-api.mjs';
+import {catalogModelsForProduct} from './firmware-releases.mjs';
 
 const compare=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
 
@@ -41,15 +42,15 @@ export function ModelNameDialog({id,model,workspace,vendor,family,name:initialNa
  </Modal>;
 }
 
-export function DeviceModelPicker({id,workspace,vendor,family,value,onChange,disabled=false,onManageModel,allowCatalogManagement=true}){
+export function DeviceModelPicker({id,workspace,vendor,family,value,onChange,disabled=false,onManageModel,allowCatalogManagement=true,label='Model',placeholder='Search or enter a model'}){
  const [selected,setSelected]=useState(value||null);
  const [catalog,setCatalog]=useState({items:[],can_edit:false});
  const [dialog,setDialog]=useState(null);
  const [refresh,setRefresh]=useState(0);
- const launcher=useRef(null);
+ const launcher=useRef(null),downshiftActions=useRef(null);
  const search=value===selected?'':value;
  useEffect(()=>{
-  if(!family)return;
+  if(!family||!workspace)return;
   const controller=new AbortController();
   const params=new URLSearchParams({workspace_id:workspace,vendor,family,search});
   const timer=setTimeout(async()=>{
@@ -63,8 +64,20 @@ export function DeviceModelPicker({id,workspace,vendor,family,value,onChange,dis
   return ()=>{clearTimeout(timer);controller.abort();};
  },[workspace,vendor,family,search,refresh]);
  const entry=catalog.items.find(item=>item.id&&compare(item.name)===compare(value));
- const matches=catalog.search===search?catalog.items.map(item=>item.name):[];
+ const registered=catalog.search===search?catalog.items.map(item=>item.name):[];
+ const publicModels=catalogModelsForProduct(vendor,family).filter(name=>!search||compare(name).includes(compare(search)));
+ const matches=[...new Map([...publicModels,...registered].map(name=>[compare(name),name])).values()];
  const options=!search&&selected&&!matches.some(name=>compare(name)===compare(selected))?[selected,...matches]:matches;
+ // A search response can shrink/reorder Carbon's externally supplied options
+ // after Downshift computed its active index. Reset only on actual option changes;
+ // leave Carbon in charge of selection, typing, focus and subsequent navigation.
+ const optionKey=JSON.stringify(options);
+ const previousOptions=useRef(optionKey);
+ useLayoutEffect(()=>{
+  if(previousOptions.current===optionKey)return;
+  previousOptions.current=optionKey;
+  downshiftActions.current?.setHighlightedIndex(-1);
+ },[optionKey]);
  const title=entry?'Edit catalog model':'Add model to catalog';
  function open(){
   const target={model:entry,name:entry?.name??value.trim(),vendor,family,workspace};
@@ -81,10 +94,12 @@ export function DeviceModelPicker({id,workspace,vendor,family,value,onChange,dis
   setSelected(saved.name);onChange(saved.name);close();
  }
  return <>
-  <div className="device-model-picker">
-   <ComboBox id={id} titleText="Model" placeholder="Search or enter a model"
+  <div className="device-model-picker" onKeyDownCapture={event=>{
+   if(event.key==='Enter'&&event.target.id===id&&!event.nativeEvent.isComposing)event.preventDefault();
+  }}>
+   <ComboBox id={id} titleText={label} placeholder={placeholder}
     disabled={disabled||!family} allowCustomValue inputProps={{maxLength:80}}
-    items={options} selectedItem={selected}
+    items={options} selectedItem={selected} downshiftActions={downshiftActions}
     shouldFilterItem={()=>true} onInputChange={onChange}
     onChange={({selectedItem,inputValue})=>{
      const next=selectedItem??inputValue??'';

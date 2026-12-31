@@ -2,7 +2,7 @@
 
 Presets and legacy grants retain their existing policy. A custom-only role does
 not implicitly inherit Viewer. API access is an independent account capability;
-there is no non-browser API credential issuer/authenticator in this release.
+programmatic credentials are additionally bounded by the explicit bearer route policy.
 """
 
 from dataclasses import dataclass
@@ -159,6 +159,7 @@ _read(
         "/api/evaluation-jobs",
         "/api/notifications",
         "/api/sources/fortinet/review",
+        "/api/sources/sync-history",
         "/api/kev/sync",
         "/api/fortios-releases/sync",
         "/api/product-releases/{product}/sync",

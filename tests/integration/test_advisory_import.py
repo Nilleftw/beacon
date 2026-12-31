@@ -22,6 +22,7 @@ from beacon.source_health import (
     last_complete_cisco_sync,
     latest_source_run,
     record_fortinet_history,
+    source_run_history,
 )
 from beacon.source_sync import RSS_URL
 from tools.check_cisco_source_health import main as check_cisco_health
@@ -965,3 +966,95 @@ def test_reimport_meraki_hardening_indexes_previous_unscoped_revision(engine, mo
         for family in ("meraki_mr", "meraki_ms", "meraki_mx", "meraki_z", "ios_xe"):
             assert is_indexed_candidate(connection, "cisco", advisory_id, digest, family)
         assert connection.scalar(select(func.count()).select_from(AdvisoryRevision)) == 1
+
+
+def test_cisco_worker_persists_safe_failure_reason_and_real_retry_interval(engine, tmp_path, monkeypatch):
+    from tools import run_cisco_source_worker as worker
+
+    summary = {"status": "FAILED", "indexed_count": 1, "attempted": 1, "imported": 0,
+               "failure_count": 1, "pending": 1, "history_cutoff_year": 2026,
+               "failures": [{"path": "2026/cisco-sa-synthetic-checksum.json",
+                             "type": "CiscoChecksumMismatchError", "message": "secret request"}]}
+    monkeypatch.setattr(worker, "_sync_checkpoint", lambda *args, **kwargs: summary)
+    worker.sync_cycle(engine, tmp_path, 1, retry_interval_seconds=1800)
+    with engine.connect() as connection:
+        latest = latest_source_run(connection, "CISCO_IOS_XE")
+        assert latest["status"] == "FAILED"
+        assert latest["failure_details"] == [{"category": "CHECKSUM_MISMATCH",
+                                               "advisory_id": "cisco-sa-synthetic-checksum"}]
+        assert latest["retry_interval_seconds"] == 1800
+        assert "secret" not in repr(latest)
+        assert connection.scalar(select(func.count()).select_from(AdvisoryRevision)) == 0
+    summary.update(status="COMPLETE", failure_count=0, pending=0, failures=[])
+    worker.sync_cycle(engine, tmp_path, 1, retry_interval_seconds=1800)
+    with engine.connect() as connection:
+        latest = latest_source_run(connection, "CISCO_IOS_XE")
+        assert latest["status"] == "COMPLETE"
+        assert "failure_details" not in latest and "retry_interval_seconds" not in latest
+
+
+def test_fortinet_catalog_error_records_only_safe_reason_on_active_retry(engine):
+    report = {
+        "outcomes": {"PENDING": 5}, "discovered_ids": 5, "catalog_total": 10,
+        "catalog_discovered": False, "catalog_error": "URLError",
+        "failures": [], "products": ["FortiOS"], "complete": False,
+    }
+    record_fortinet_history(engine, report, 20, automatic_retry=True)
+    with engine.connect() as connection:
+        latest = fortinet_history_coverage(connection)["latest"]
+        assert latest["status"] == "FAILED"
+        assert latest["failure_details"] == [{"category": "NETWORK_REQUEST"}]
+        assert latest["automatic_retry"] is True
+    record_fortinet_history(engine, {**report, "catalog_error": None}, 20, automatic_retry=True)
+    with engine.connect() as connection:
+        latest = fortinet_history_coverage(connection)["latest"]
+        assert latest["status"] == "PENDING"
+        assert "failure_details" not in latest and "automatic_retry" not in latest
+
+def test_sync_history_real_rows_scope_pagination_and_sanitized_diagnostics(engine):
+    from datetime import UTC, datetime
+
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    with engine.begin() as conn:
+        def add(source, status, seconds, details=None, error=None):
+            identifier = uuid4()
+            conn.execute(IngestionRun.__table__.insert().values(
+                id=identifier, source=source, status=status, discovered=1, attempted=1,
+                imported=0 if status == "FAILED" else 1, failure_count=int(status == "FAILED"),
+                pending_count=None, limit_requested=10, completed_at=timestamp+timedelta(seconds=seconds),
+                coverage_details=details, error_type=error,
+            ))
+            return identifier
+
+        first = add("CISCO_IOS_XE", "FAILED", 4, {
+            "failure_details": [
+                {"category": "CHECKSUM_MISMATCH", "advisory_id": "cisco-sa-safe"},
+                {"category": "secret", "advisory_id": "https://secret.test/token"},
+            ], "retry_interval_seconds": 1800, "private_path": "/secret",
+        })
+        second = add("CISCO_IOS_XE", "COMPLETE", 3)
+        third = add("FORTINET_HISTORY", "COMPLETE", 2, {"confirmed": 1})
+        fourth = add("CVE_LIST_LAB", "PARTIAL", 1, {"vendor": "juniper", "shared_parse_failures": 2})
+        fifth = add("MSRC", "COMPLETE", 0, {"month": "INDEX"})
+        all_runs = source_run_history(conn, 100, 0)
+        assert all_runs["total"] == 5
+        assert [row["id"] for row in all_runs["items"]] == [first, second, third, fourth, fifth]
+        first_page = source_run_history(conn, 1, 0, vendor="cisco")
+        next_page = source_run_history(conn, 1, 1, vendor="cisco")
+        assert first_page["total"] == next_page["total"] == 2
+        assert first_page["items"][0]["id"] == first
+        assert next_page["items"][0]["id"] == second
+        assert first_page["items"][0]["imported"] == 0
+        assert first_page["items"][0]["pending_count"] is None
+        assert first_page["items"][0]["retry_interval_seconds"] == 1800
+        assert first_page["items"][0]["failure_details"] == [
+            {"category": "CHECKSUM_MISMATCH", "advisory_id": "cisco-sa-safe"},
+        ]
+        assert "secret" not in repr(all_runs)
+        assert source_run_history(conn, 1, 3, vendor="cisco") == {"items": [], "total": 2}
+        assert source_run_history(conn, 25, 0, vendor="cvelist")["items"][0]["id"] == fourth
+        assert source_run_history(conn, 25, 0, vendor="cisco", archive_only=True) == {"items": [], "total": 0}
+        assert source_run_history(conn, 25, 0, vendor="juniper")["items"][0]["shared_parse_failures"] == 2
+        assert all_runs["items"][2]["kind"] == "history"
+        assert all_runs["items"][4]["kind"] == "index"
+        conn.execute(IngestionRun.__table__.delete())

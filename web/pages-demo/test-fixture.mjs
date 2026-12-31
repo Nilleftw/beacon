@@ -42,6 +42,8 @@ test('real model evidence, absent verification, and fictional retirement stay di
  assert.equal(model('FPR1010').lifecycle.verified_release,'9.24(10)');
  assert.equal(model('FPR4110').lifecycle.last_train,'9.18');
  assert.equal(model('FPR4110').devices,0);
+ assert.equal(model('FPR4110').active_devices,0);
+ assert.ok(model('FortiGate 60F').active_devices>0);
  assert.deepEqual(model('C9200-24P').lifecycle,{state:'unverified'});
  assert.equal(model('Synthetic firewall (retired model)').lifecycle.state,'end_of_support');
  assert.match(model('Synthetic firewall (retired model)').lifecycle.support_source,/^https:\/\/example\.invalid\//);
@@ -51,13 +53,13 @@ test('real model evidence, absent verification, and fictional retirement stay di
 test('expanded archive fixture has coherent synthetic inventory, catalog, ratings and assessment counts',async()=>{
  const network=(await get('/api/assets')).items,servers=(await get('/api/assets?area=servers')).items;
  const vendors=['juniper','palo_alto','ubiquiti'];
- assert.equal(network.length,25);assert.equal(servers.length,6);
- assert.deepEqual(new Set(network.map(a=>a.vendor)),new Set(['fortinet','cisco',...vendors]));
+ assert.equal(network.length,29);assert.equal(servers.length,6);
+ assert.deepEqual(new Set(network.map(a=>a.vendor)),new Set(['fortinet','cisco','mikrotik','hpe','netgate',...vendors]));
  assert.equal(network.filter(a=>vendors.includes(a.vendor)).length,12);
  const advisories=(await get('/api/advisories')).items;
- assert.equal(advisories.length,11);assert.equal((await get('/api/advisories?area=servers')).items.length,3);
+ assert.equal(advisories.length,15);assert.equal((await get('/api/advisories?area=servers')).items.length,3);
  const expanded=advisories.filter(a=>vendors.includes(a.vendor));assert.equal(expanded.length,5);
- const catalogs=(await get('/api/vendor-catalogs')).items;assert.equal(catalogs.length,3);
+ const catalogs=(await get('/api/vendor-catalogs')).items;assert.equal(catalogs.length,5);
  assert.ok(catalogs.every(c=>c.state==='paused'&&c.success_at===null));
  loadVendorCatalogs(catalogs);
  const findings=(await get('/api/findings')).items.filter(f=>vendors.includes(f.vendor));
@@ -105,6 +107,8 @@ const cases=[
  ['cisco','cisco-sa-demo-asa-01',2,1,0,0],['cisco','cisco-sa-demo-iosxe-02',2,1,0,0],
  ['juniper','CVE-2099-91010',2,0,0,1],['palo_alto','CVE-2099-91011',1,0,1,1],
  ['ubiquiti','CVE-2099-91012',1,0,0,1],['ubiquiti','CVE-2099-91013',1,0,0,1],['ubiquiti','CVE-2099-91014',1,0,0,1],
+ ['mikrotik','CVE-2099-91015',1,0,0,0],['hpe','SYN-HPE-2099-001',1,0,0,0],
+ ['netgate','SYN-NETGATE-2099-001',0,0,1,0],['netgate','SYN-NETGATE-2099-002',0,0,1,0],
  ['microsoft','CVE-2099-91007',2,1,0,0],['microsoft','CVE-2099-91008',2,1,0,0],
  ['microsoft','CVE-2099-91009',0,1,2,0],
 ];
@@ -150,7 +154,28 @@ async function setWorkflow(f,state){
   expected_revision_sha256:f.latest_revision_sha256,expected_asset_fingerprint:f.latest_asset_fingerprint})});
  return response;
 }
-test('workflow changes update completion without changing match evidence across all six vendors; unaffected and unknown cannot become completed',async()=>{
+test('new vendor fixture has revision-bound evidence and no model compatibility inference',async()=>{
+ const {items}=await get('/api/vendor-modules');
+ assert.equal(items.length,9);assert.ok(items.every(r=>!r.enabled&&!r.deployment_available));
+ for(const [vendor,key,fix,format] of [
+  ['mikrotik','CVE-2099-91015','7.24.2','cvelist'],
+  ['hpe','SYN-HPE-2099-001','10.13.2000','HPE_CSAF'],
+  ['netgate','SYN-NETGATE-2099-001',undefined,'NETGATE_ASC'],
+  ['netgate','SYN-NETGATE-2099-002',undefined,'NETGATE_ASC'],
+ ]){
+  const [f]=(await get('/api/findings?vendor='+vendor+'&advisory_id='+key)).items;
+  assert.equal(f.source_format,format);
+  const a={vendorKey:vendor,key,revision:f.latest_revision_sha256};
+  assert.equal(firstFixed(a,f)?.version,fix);
+  assert.equal(firstFixed(a,{...f,version:f.version+'-changed'})?.version,undefined);
+  assert.equal(catalogRelease(vendor,f.product,f.version,f.model),null);
+  const revision=await get('/api/advisories/'+vendor+'/'+key+'/revisions/'+f.latest_revision_sha256);
+  assert.equal(revision.source_format,format);
+  if(vendor==='hpe')assert.equal(revision.direct_vendor_solutions[0].versions[0],fix);
+ }
+});
+
+test('workflow changes update completion without changing match evidence across supported vendor workflow fixtures; unaffected and unknown cannot become completed',async()=>{
  for(const [vendor,key,unresolved,fixed,review,unaffected] of cases.filter(([v,k])=>['FG-IR-99-001','cisco-sa-demo-asa-01','CVE-2099-91010','CVE-2099-91011','CVE-2099-91012','CVE-2099-91007'].includes(k))){
   const path='/api/findings?'+area(vendor)+'vendor='+vendor+'&advisory_id='+key;
   const items=(await get(path)).items;
@@ -178,4 +203,33 @@ test('historical closure, stale evidence and risk acceptance remain distinct fro
  assert.equal(outcome({...base,match_state:'NOT_AFFECTED',workflow_state:'RESOLVED'}).bucket,'Not affected');
  assert.equal(outcome({...base,match_state:'NOT_AFFECTED',fixed_firmware_from:'7.4.13',evaluation_stale:true}).bucket,'Needs review');
  assert.equal(outcome({...base,vendor:'microsoft',match_state:'NOT_AFFECTED',fixed_build:'20348.8200',fix_kb:'KB9999001'}).bucket,'Not affected');
+});
+
+test('demo session duration is synthetic, validated and independent of local sign-in protection',async()=>{
+ const path='/api/settings/session-policy',local=await get('/api/settings/security');
+ const defaults={idle_minutes:30,maximum_minutes:480,effective_idle_minutes:30,effective_maximum_minutes:480,deployment_maximum_minutes:null};
+ assert.deepEqual(await get(path),defaults);
+ const put=values=>window.fetch(path,{method:'PUT',body:JSON.stringify(values)});
+ for(const body of [{idle_minutes:4,maximum_minutes:480},{idle_minutes:60,maximum_minutes:15},{idle_minutes:'30',maximum_minutes:480},{idle_minutes:30,maximum_minutes:480,unexpected:true}]){
+  assert.equal((await put(body)).status,422);assert.deepEqual(await get(path),defaults);
+ }
+ assert.equal((await put({idle_minutes:20,maximum_minutes:120})).status,200);
+ assert.deepEqual(await get(path),{idle_minutes:20,maximum_minutes:120,effective_idle_minutes:20,effective_maximum_minutes:120,deployment_maximum_minutes:null});
+ assert.deepEqual(await get('/api/settings/security'),local);
+ assert.equal((await put({idle_minutes:30,maximum_minutes:480})).status,200);
+});
+
+test('NetBox is unavailable in the interactive demo and all operations are disabled',async()=>{
+ assert.deepEqual(await get('/api/settings/netbox'),{available:false});
+ for(const path of ['/api/settings/netbox','/api/settings/netbox/test','/api/settings/netbox/devices','/api/settings/netbox/import/preview','/api/settings/netbox/import/commit','/api/settings/netbox/writeback/preview','/api/settings/netbox/writeback/commit']){
+  const response=await window.fetch(path,{method:path==='/api/settings/netbox'?'PUT':'POST',body:'{}'});
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).error.code,'DEMO_ACTION_DISABLED');
+ }
+ assert.deepEqual(await get('/api/settings/netbox'),{available:false});
+});
+
+test('demo sync history reports no actual provider runs',async()=>{
+ assert.deepEqual(await get('/api/sources/sync-history?limit=25&offset=0'),{items:[],total:0});
+ assert.deepEqual(await get('/api/sources/sync-history?limit=25&offset=0&vendor=cisco'),{items:[],total:0});
 });

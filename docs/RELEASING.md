@@ -52,6 +52,27 @@ image digest in the GitHub Release body. Resolve relative links against the
 tagged source. Link to that immutable release record from the version note;
 do not require a separate source commit or retag just to add publication metadata.
 
+### Release notification classification
+
+Record the actual release version in `pyproject.toml` and explicitly classify
+that same version before building it. This is not inferred from the version
+number (especially while Beacon is pre-1.0). For example:
+
+```toml
+[tool.beacon.release]
+version = "0.2.0"
+kind = "feature"  # patch, feature, or major
+summary = ["Short, factual user-facing summary"]
+```
+
+Only matching, valid artifact metadata can show the one-time What's new dialog.
+Use a short list of up to six plain-text lines; the full version-specific notes
+remain on GitHub. Patch and unclassified releases show a lightweight confirmation.
+The first build supporting notices establishes a baseline, so it does not guess
+whether an existing installation was upgraded from an earlier unrecorded version.
+Later upgrades, skipped versions and rollbacks are evaluated against that persisted
+baseline. Changing only a build revision is not a new numbered release.
+
 ## Container images
 
 Once explicitly enabled, **Publish Docker image** runs after successful push CI on the current
@@ -63,9 +84,9 @@ repositories require `BEACON_PUBLISH_VISIBILITY` to be set explicitly. Use the r
 moving tag, to identify an exact deployment or rollback candidate. The target
 package name is `ghcr.io/nilleftw/beacon-app`. The archived private package remains separate and private.
 It does not change a running instance; the operator explicitly pulls and recreates the stack.
-**Settings → System status** shows the short revision baked into the running web image.
-This identifies the web build, not the digest or sync state of another service.
-Unstamped builds display **Not recorded** rather than guessing from the repository.
+**Settings → System status** links to **Help → About** for the running version.
+**Copy version information** also includes the recorded revision baked into the web image.
+It identifies the web build, not another service's digest or sync state. Missing revisions are reported as **Not recorded** rather than guessed.
 A passing publish workflow does not certify production SSO, cold-pull
 network rules or restore on the intended host.
 
@@ -152,7 +173,10 @@ both with the same project. Never point a fresh install at populated volumes.
 
 Use `BEACON_` settings for installations. Internal service credential
 projections use `BEACON_RUNTIME_`; never expose them as public settings.
-An explicitly empty session duration remains invalid. A blank
+Starting with schema `0123_session_policy`, an unset or empty
+`BEACON_LOCAL_SESSION_MINUTES` uses the saved GUI session policy. Earlier
+images rejected empty values; use the matching image and Compose release files.
+Explicit numeric deployment ceilings remain enforced. A blank
 `BEACON_INITIAL_OPERATOR_PASSWORD` requests generation on a fresh install.
 Never use the installer password to reset an existing installation. Preserve
 credential boundaries and use one spelling per setting.

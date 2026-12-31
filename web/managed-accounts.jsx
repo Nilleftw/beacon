@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Checkbox,InlineLoading,InlineNotification,Modal,OverflowMenuItem,Select,SelectItem,Stack,Table,TableBody,TableCell,TableHead,TableHeader,TableRow,TextInput} from '@carbon/react';
+import {Button,Checkbox,InlineLoading,InlineNotification,Modal,OverflowMenuItem,Select,SelectItem,Stack,UnorderedList,ListItem,Table,TableBody,TableCell,TableHead,TableHeader,TableRow,TextInput} from '@carbon/react';
 import {Add,Copy} from '@carbon/react/icons';
 import {api,readPages} from './live-api.mjs';
 import {RowOverflowMenu,TableView,useCompactLayout} from './data-table.jsx';
@@ -61,7 +61,7 @@ const messages={
  INVITATION_RATE_LIMIT:'Too many invitations were requested. Wait before trying again.',
  INVALID_CUSTOM_ROLE:'Choose a unique role name and at least one permission.',
 };
-const usernameHelp='3–20 characters: letters A–Z, digits 0–9, dots (.), underscores (_) and hyphens (-). No spaces or other special characters. Saved in lowercase.';
+const usernameHelp='3–20 characters: A–Z, 0–9, dots (.), underscores (_) or hyphens (-). No spaces; saved lowercase.';
 const usernameInvalidText='Use 3–20 characters: A–Z, 0–9, dots (.), underscores (_) or hyphens (-). No spaces.';
 const commentHelp='Up to 80 characters. No line breaks or control characters.';
 const usernameFormat=value=>/^[a-zA-Z0-9_.-]{3,20}$/.test(value.trim());
@@ -106,6 +106,7 @@ function AccountActions({row,compact,onOpen,teamReady}){
   {!row.protected&&!blocked&&invited&&row.invitation_status!=='CANCELLED'&&<OverflowMenuItem itemText="Revoke invitation" onClick={()=>onOpen('cancel-invitation',row,button.current)}/>}
   {!row.protected&&!blocked&&<OverflowMenuItem itemText="Assign roles" onClick={()=>onOpen('roles',row,button.current)}/>}
   {!row.protected&&!blocked&&<OverflowMenuItem itemText="API access" onClick={()=>onOpen('api',row,button.current)}/>}
+  {!row.protected&&!invited&&<OverflowMenuItem itemText="API tokens" onClick={()=>{location.hash="#/system/users/api-tokens/"+encodeURIComponent(row.id);requestAnimationFrame(()=>document.getElementById("main-content")?.focus({preventScroll:true}));}}/>}
   {teamReady&&<OverflowMenuItem itemText="Assign team" onClick={()=>onOpen('team',row,button.current)}/>}
   {!row.protected&&!blocked&&!row.is_self&&<OverflowMenuItem itemText="Block" hasDivider isDelete onClick={()=>onOpen('block',row,button.current)}/>}
   {!row.protected&&!row.is_self&&<OverflowMenuItem itemText="Remove account" hasDivider={blocked} isDelete onClick={()=>onOpen('remove',row,button.current)}/>}
@@ -234,7 +235,7 @@ export function ManagedAccounts({Page}){
    row.roles?canonicalRoles(row.roles).map(role=>choices.find(([id])=>id===role)?.[1]).join(', '):'Configured';
   const action=<AccountActions row={row} compact={compact} onOpen={open} teamReady={Boolean(membership)}/>;
   return {...row,team:membership?(row.team??'Unassigned'):'—',roles:roleNames,action,sortValues:{username:row.username},
-   username:compact?<div className="managed-account-compact"><Stack gap={2}><strong>{row.username}</strong><span>{row.status} · {roleNames}</span>{membership&&<span>{row.team??'Unassigned'}</span>}{row.comment&&<span className="account-comment">{row.comment}</span>}</Stack>{action}</div>:row.username};
+   username:compact?<div className="managed-account-compact"><Stack gap={2}><strong>{row.username}</strong><span>{row.status}, {roleNames}</span>{membership&&<span>{row.team??'Unassigned'}</span>}{row.comment&&<span className="account-comment">{row.comment}</span>}</Stack>{action}</div>:row.username};
  });
 
  const microsoftRows=(membership?.items??[]).filter(row=>row.provider==='entra').map(row=>{
@@ -250,12 +251,16 @@ export function ManagedAccounts({Page}){
  // The existing role catalog is the same evidence used by Assign roles.
  // Built-in summaries use the existing effective-permissions presentation.
  const roleRows=[
-  ...presets.map(([id,name])=>({id,name,kind:'Built-in',access:effective([id],custom).join('; ')})),
-  ...custom.map(role=>({id:role.id,name:role.name,kind:'Custom',access:role.permissions.map(id=>permissionLabels[id]||id).join('; ')})),
- ].map(role=>({...role,sortValues:{name:role.name},searchValues:[role.name,role.kind,role.access],
-  name:compact?<div className="system-record"><strong>{role.name}</strong><span>{role.kind}</span><span>{role.access}</span></div>:role.name}));
+  ...presets.map(([id,name])=>({id,name,kind:'Built-in',access:effective([id],custom)})),
+  ...custom.map(role=>({id:role.id,name:role.name,kind:'Custom',access:role.permissions.map(id=>permissionLabels[id]||id)})),
+ ].map(role=>{
+  const access=<UnorderedList className="role-access-list">{role.access.map((permission,index)=><ListItem key={index}>{permission}</ListItem>)}</UnorderedList>;
+  const name=<span className={role.kind==='Built-in'?'builtin-role-name':undefined}>{role.name}</span>;
+  return {...role,sortValues:{name:role.name},searchValues:[role.name,role.kind,role.access.join('; ')],access,
+   name:compact?<div className="system-record"><strong>{name}</strong><span>{role.kind}</span>{access}</div>:name};
+ });
 
- return <Page className="settings-subpage" title="Users & roles" returnLink={['#/settings','Settings']} description="Manage accounts, local roles and team membership."
+ return <Page className="settings-subpage" title="Users & roles" returnLink={['#/settings','Settings']}
   actions={rows&&<Button ref={create} renderIcon={Add} onClick={event=>open('create',null,event.currentTarget)}>Create account</Button>}>
   <Stack gap={4}>
    <Feedback message={loadError}/><Feedback message={membershipError}/>
@@ -266,10 +271,9 @@ export function ManagedAccounts({Page}){
      rowHeader="username" compactColumns={['username']}/>
     </Stack></section>:!loadError&&<InlineLoading description="Loading accounts and roles…"/>}
    {membership&&<section aria-label="Microsoft accounts"><Stack gap={3}><h2>Microsoft accounts</h2>
-    <p className="settings-section-description">Roles reflect the last verified sign-in. Manage roles and sign-in access in Entra ID.</p>
-    <p className="settings-section-description">Personal advisory email for Microsoft accounts requires automatic directory authorization. Users opt in from Account; manage sign-in permissions in Microsoft Entra ID.</p>
+    <p className="settings-section-description">Roles reflect the last verified sign-in; manage roles and sign-in access in Entra ID. Microsoft advisory email requires automatic directory authorization; users opt in from Account.</p>
     <TableView id="microsoft-accounts" title="Microsoft accounts" searchLabel="Search Microsoft accounts" rows={microsoftRows} headers={[[ 'name','Name'],['handle','Account'],['role','Role'],['team','Team'],['comment','Comment'],['action','Actions',false]]}
-     rowHeader="name" compactColumns={['name']} emptyMessage="No Microsoft users have signed in yet."/>
+     rowHeader="name" compactColumns={['name']} emptyMessage={!microsoftRows.length?"No Microsoft users have signed in yet.":undefined}/>
    </Stack></section>}
    {rows&&<section aria-labelledby="managed-roles-heading"><Stack gap={3}>
     <h2 id="managed-roles-heading">Roles</h2>
@@ -310,13 +314,13 @@ export function ManagedAccounts({Page}){
       <SelectItem value="" text="Unassigned"/>{membership?.teams.map(team=><SelectItem key={team} value={team} text={team}/>)}
      </Select>
     </>:dialog.action==='entraComment'?<>
-     <p><strong>{dialog.row.name}</strong>{dialog.row.handle&&dialog.row.handle!==dialog.row.name?' · '+dialog.row.handle:''}</p>
+     <p><strong>{dialog.row.name}</strong>{dialog.row.handle&&dialog.row.handle!==dialog.row.name?', '+dialog.row.handle:''}</p>
      <TextInput id="managed-account-comment" labelText="Comment (optional)" maxLength={80} value={comment} onChange={event=>changeComment(event.target.value)}
       invalid={Boolean(commentProblem)} invalidText={commentProblem} helperText={commentHelp}/>
     </>:dialog.action==='profile'?<>
      <TextInput id="managed-account-edit-name" labelText="Username" maxLength={Math.max(20,existingName?.length??0)} value={username} onChange={event=>changeUsername(event.target.value)}
       onBlur={()=>touchUsername(true)} invalid={Boolean(usernameProblem)} invalidText={usernameProblem}
-      helperText={usernameHelp+(existingName?.length>20?' You may keep the existing longer username.':' Changing this changes the username used to sign in.')}/>
+      helperText={usernameHelp+(existingName?.length>20?' You may keep the existing longer username.':'')+' Changes affect sign-in.'}/>
      <TextInput id="managed-account-comment" labelText="Comment (optional)" maxLength={Math.max(80,existingComment.length)} value={comment} onChange={event=>changeComment(event.target.value)}
       invalid={Boolean(commentProblem)} invalidText={commentProblem} helperText={commentHelp+(existingComment.length>80?' You may keep the existing longer comment.':'')}/>
     </>:dialog.action==='create'?<><TextInput id="managed-account-name" labelText="Username" autoComplete="off"
@@ -347,9 +351,9 @@ export function ManagedAccounts({Page}){
       value={username} onChange={event=>setUsername(event.target.value)}/>
      <PermissionMatrix permissions={permissions} setPermissions={setPermissions}/>
     </>:dialog.action==='api'?<>
-     <p>Allow this account to use future programmatic credentials. This does not grant feature permissions. Browser sign-in and the web interface do not depend on this setting.</p>
+     <p>Allow this account to create and use programmatic credentials. This does not grant feature permissions. Browser sign-in and the web interface do not depend on this setting.</p>
      <Checkbox id="account-api-access" labelText="API access" checked={apiEnabled} onChange={(_, {checked})=>setApiEnabled(checked)}/>
-     <InlineNotification kind="info" lowContrast hideCloseButton title="Programmatic credentials are not available in this release."/>
+     {dialog.row.api_access&&!apiEnabled&&<InlineNotification kind="warning" lowContrast hideCloseButton title="Disabling API access permanently revokes this account’s tokens." subtitle="Enabling access again does not restore revoked tokens."/>}
     </>:dialog.action==='remove'?<>
      <p>Remove sign-in access for <strong>{dialog.row.username}</strong>. This cannot be undone. Their notes and activity history stay visible.</p>
      <TextInput id="managed-account-remove-name" labelText="Enter the username to confirm" autoComplete="off"

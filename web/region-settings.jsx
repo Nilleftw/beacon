@@ -25,11 +25,11 @@ export function RegionSettings({Page}){
   setNotice(saveRegion(defaultRegion)?'reset':'temporary');
   setDraft(defaultRegion);
  }
- return <Page title="Region settings" description="Choose how dates and times appear in this browser."
+ return <Page title="Region settings"
   returnLink={['#/settings','Settings']}>
   <Tile aria-label="Regional display"><Grid fullWidth><Column sm={4} md={6} lg={8}>
    <Form onSubmit={apply}><Stack gap={5}>
-    <p className="settings-section-description">These preferences apply to this browser, not your account. They do not change stored data. Audit dates use the selected time zone.</p>
+    <p className="settings-section-description">These preferences apply to this browser, not your account or stored data; audit dates use the selected time zone.</p>
     <ComboBox id="region-time-zone" titleText="Time zone" items={zones}
      placeholder="Search time zones" allowCustomValue={false} autoAlign
      helperText="Search by city or choose the browser time zone."

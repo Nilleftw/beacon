@@ -57,6 +57,18 @@ export function confirmedSupportEnded(details,today=new Date().toISOString().sli
    ||(Boolean(details.extended_support_source)&&dated(details.extended_support)&&details.extended_support<today));
 }
 
+// Advisory details only surface confirmed support limitations, not ordinary
+// future dates or absent evidence. Security-fix retirement and standard support
+// expiry (including a possible extended support entitlement) remain distinct.
+export function advisorySupportNotice(details,today=new Date().toISOString().slice(0,10)){
+ const dated=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+ const ended=value=>dated(value)&&value<today;
+ if(typeof details?.support_source!=='string'||!details.support_source.startsWith('https://'))return false;
+ return Boolean((details.state==='end_of_support'&&ended(details.end_of_support))||
+  (details.security_support_ended===true&&ended(details.security_support))||
+  details.state==='vendor_eol'||details.vendor_lifecycle==='legacy');
+}
+
 // Cisco publishes this evidence for the ASA software train, not a particular
 // patch in the firmware catalogue. Never interpret another product's version.
 export function asaInstalledFirmwareLifecycle({vendor,product,version},today){

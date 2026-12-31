@@ -5,6 +5,8 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
+from test_tenant_isolation import tenant_context  # noqa: F401
 
 from tools.vendor_catalog_worker import synchronize
 
@@ -261,6 +263,131 @@ def test_module_pause_and_resume_retains_evidence(tmp_path):
             assert conn.scalar(text("SELECT count(*) FROM advisory_revisions")) == 2
             conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='palo_alto'"))
         assert synchronize(source, lambda: {"models": [{"name": "PA-9998"}], "releases": []})
+    finally:
+        owner.dispose()
+        source.dispose()
+
+
+def test_netgate_plus_hardware_catalog_scope_and_retained_metadata(monkeypatch, tenant_context):  # noqa: F811
+    monkeypatch.setenv("BEACON_VENDOR_MODULES_ARCHIVE", "1")
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    from beacon.vendor_catalog import public_network_model_evidence
+    from beacon.vendor_products import ProductPolicy
+    from tools.vendor_catalog_worker import retrieve
+
+    owner_url = os.environ.get("BEACON_DATABASE_URL")
+    source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
+    if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not owner_url or not source_url:
+        pytest.skip("isolated catalog owner/source PostgreSQL URLs not configured")
+    owner, source = create_engine(owner_url), create_engine(source_url)
+    catalog = {
+        "models": [{"name": "Netgate 3100", "product": "pfSense Plus",
+                    "compatibility_known": False, "release_count": 0,
+                    "hardware_eol": "2023-10-22", "hardware_eos": "2021-10-22",
+                    "hardware_eol_source": "https://www.netgate.com/support/product-lifecycle"}],
+        "releases": [{"product": "pfSense CE", "version": "2.9.2", "models": []},
+                     {"product": "pfSense Plus", "version": "26.07.2", "models": []}],
+        "sources": [], "limitations": [], "unresolved_model_groups": [],
+    }
+    try:
+        # This isolated schema initially has no Netgate model catalog.
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=false WHERE vendor='netgate'"))
+        assert not synchronize(source, lambda: pytest.fail("paused vendor fetched"), vendor="netgate")
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE cve_selection SET enabled=true WHERE vendor='netgate'"))
+            conn.execute(text("""
+                UPDATE vendor_product_settings SET products=ARRAY['pfsense ce'],generation=generation+1
+                WHERE vendor='netgate'
+            """))
+        # Network entry point must not contact Plus-only hardware endpoints on CE-only selection.
+        from beacon import netgate_catalog
+        urls = []
+        def fake_fetch(_client, url):
+            urls.append(url)
+            return b"fixture"
+        monkeypatch.setattr("tools.vendor_catalog_worker.fetch", fake_fetch)
+        monkeypatch.setattr(netgate_catalog, "build_catalog", lambda raw, *hw: {"hardware": len(hw)})
+        assert retrieve("netgate", selection=ProductPolicy(frozenset({"pfsense ce"}))) == {"hardware": 0}
+        assert urls == [netgate_catalog.URL]
+        assert retrieve("netgate", selection=ProductPolicy(frozenset({"pfsense plus"}))) == {
+            "hardware": len(netgate_catalog.HARDWARE_URLS)}
+        assert urls[1:] == [*netgate_catalog.HARDWARE_URLS, netgate_catalog.URL]
+        assert synchronize(source, lambda: catalog, vendor="netgate")
+        with owner.begin() as conn:
+            assert not conn.scalar(text("SELECT count(*) FROM device_models WHERE vendor='netgate'"))
+            conn.execute(text("""
+                UPDATE vendor_product_settings SET products=NULL,generation=generation+1
+                WHERE vendor='netgate'
+            """))
+        assert synchronize(source, lambda: catalog, vendor="netgate")
+        with owner.begin() as conn:
+            assert conn.scalar(text("""
+                SELECT count(*) FROM device_models
+                WHERE vendor='netgate' AND family='pfSense Plus' AND name='Netgate 3100'
+            """)) == 1
+            evidence = public_network_model_evidence(conn)[("netgate", "pfSense Plus", "netgate 3100")]
+            assert evidence["hardware_eol"] == "2023-10-22"
+            assert "end_of_support" not in evidence
+            conn.execute(text("""
+                UPDATE vendor_product_settings SET products=ARRAY['pfsense ce'],generation=generation+1
+                WHERE vendor='netgate'
+            """))
+        # Exercise the actual authenticated Inventory/catalog APIs with synthetic
+        # model and firmware inventory, not merely the snapshot parser.
+        from fastapi.testclient import TestClient
+
+        from beacon.api import ApiSettings, create_app
+
+        _, _, tenant, _other, operator, (_, viewer) = tenant_context
+        settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
+                               tenant, operator.id)
+        with TestClient(create_app(settings)) as client:
+            response = client.get("/api/vendor-catalogs")
+            assert response.status_code == 200
+            netgate = next(row for row in response.json()["items"] if row["vendor"] == "netgate")
+            assert netgate["payload"]["models"] == catalog["models"]
+            site = client.post("/api/sites", json={"name": "Synthetic Netgate lifecycle site"})
+            assert site.status_code == 201
+            body = {"site_id": site.json()["id"], "hostname": "netgate.example", "vendor": "netgate",
+                    "product": "pfSense Plus", "version": "26.07.2", "model": "Netgate 3100"}
+            response = client.post("/api/assets", json=body)
+            assert response.status_code == 201, response.text
+            row = client.get("/api/assets").json()["items"][0]
+            assert row["model_lifecycle"]["hardware_eol"] == "2023-10-22"
+            assert "end_of_support" not in row["model_lifecycle"]
+            assert "documented_release_count" not in row["model_lifecycle"]
+        viewer_settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
+                                      tenant, viewer.id)
+        with TestClient(create_app(viewer_settings)) as client:
+            assert client.get("/api/vendor-catalogs").status_code == 200
+            assert client.post("/api/assets", json={**body, "hostname": "denied.example"}).status_code == 403
+        assert synchronize(source, lambda: {**catalog, "models": []}, vendor="netgate")
+        with owner.begin() as conn:
+            assert conn.scalar(text("""
+                SELECT payload->'models' FROM vendor_catalog_snapshots WHERE vendor='netgate'
+            """)) == catalog["models"]
+            conn.execute(text("""
+                UPDATE vendor_catalog_snapshots SET attempted_at=now()-interval '25 hours'
+                WHERE vendor='netgate'
+            """))
+        def unavailable():
+            raise ValueError("synthetic upstream failure")
+        assert not synchronize(source, unavailable, vendor="netgate")
+        with owner.begin() as conn:
+            assert conn.scalar(text("""
+                SELECT payload->'models' FROM vendor_catalog_snapshots WHERE vendor='netgate'
+            """)) == catalog["models"]
+        for family, name in (("pfSense CE", "Netgate 3100"), ("pfSense Plus", "Unverified model")):
+            with pytest.raises(DBAPIError), source.begin() as conn:
+                conn.execute(text(
+                    "SELECT seed_public_network_models('netgate',:family,CAST(:names AS jsonb))"),
+                    {"family": family, "names": '["' + name + '"]'})
+        with source.begin() as conn:
+            assert not conn.scalar(text(
+                "SELECT has_table_privilege(current_user,'public.device_models','INSERT')"))
+            assert not conn.scalar(text("SELECT has_table_privilege(current_user,'public.assets','SELECT')"))
     finally:
         owner.dispose()
         source.dispose()

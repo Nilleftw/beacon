@@ -30,19 +30,23 @@ Follow [backup and restore](#upgrades-and-backups) for the full installation.
 
 ## Vendor modules
 
-Select the vendors relevant to the installation in Settings → Sources → Vendor modules. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Microsoft, Palo Alto Networks, Ubiquiti and Juniper are off by default. Upgrades keep Microsoft off if its former automatic-sync preference was off. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for incremental Git transfer, cache storage, coverage limits and pause behavior.
+Select the vendors relevant to the installation in Settings → Sources → Vendors. The existing Fortinet, Cisco and Microsoft source configuration is preserved on upgrade. Microsoft, Palo Alto Networks, Ubiquiti, Juniper, HPE Aruba, MikroTik and Netgate are off by default. Upgrades keep Microsoft off if its former automatic-sync preference was off. For a fresh install, set `BEACON_INITIAL_VENDOR_MODULES=none` or a comma-separated selection in the protected .env before the first Compose Up. Existing saved selections are not overwritten. The shared CVE archive is downloaded and verified automatically only when an archive-backed module is enabled. See [Vendor modules](VENDOR_MODULES.md) for incremental Git transfer, cache storage, coverage limits and pause behavior.
 
-## Local session policy
+## Session duration policy
 
-Both stacks pass the optional `BEACON_LOCAL_SESSION_MINUTES` from the
-installation’s existing `.env` to the web service. Leave it unset for the
-[application defaults](AUTH.md#session-limits-for-local-accounts) of 30 minutes
-idle and 8 hours maximum, also used by managed Entra renewal sessions. An explicit
-value such as 90 shortens the absolute
-limit to 90 minutes. Recreate the web service and sign in again after a change.
+Use **Settings → Security → Session duration** to set the session idle and maximum
+limits without a restart; the defaults remain 30 minutes idle and 8 hours maximum.
+The saved policy applies to local sessions and managed Entra renewal sessions.
+The optional existing deployment input `BEACON_LOCAL_SESSION_MINUTES` (15–480
+whole minutes) remains an absolute ceiling. Leave it unset to use the saved
+policy, including after upgrade. Setting it explicitly clips both effective
+limits as needed; the UI identifies the ceiling when it constrains the saved or
+proposed policy. Recreate the web service
+after changing this deployment input. A tighter cap shortens existing sessions;
+a looser cap only affects fresh authentication.
 
-An older image can still use its previous timeout. Changing Compose alone
-cannot add activity tracking; verify the running image supports this setting.
+See [session limits](AUTH.md#session-limits-for-local-accounts) for bounds,
+activity, identity-provider restrictions, and audit/recovery behavior.
 
 ## Prebuilt Docker install
 
@@ -128,7 +132,7 @@ run offline.
 | Optional Cisco Software Checker | GUI opt-in | GUI opt-in |
 | Optional Microsoft Entra sign-in | Available with a matching image | Available |
 | SMTP test delivery and local password recovery | GUI tests and self-service recovery | GUI tests and self-service recovery |
-| Microsoft MSRC and Windows build catalog | Manual or opt-in automatic sync | Manual or opt-in automatic sync |
+| Microsoft MSRC and Windows build catalog | Opt-in automatic sync (manual via API) | Opt-in automatic sync (manual via API) |
 | Microsoft advisory email authorization | Separate opt-in Graph worker | Worker absent |
 | Online backups and isolated recovery | Operator backup and host recovery | Services absent |
 
@@ -266,12 +270,151 @@ The address is used by both HTTPS and login, and is fixed at first setup;
 re-running with a different address does not silently rotate the certificate
 or replace the existing installation.
 
-Both modes use a self-signed certificate. Verify it before trusting it; export
+By default both modes use a self-signed certificate. For a trusted CA-issued
+certificate see [Trusted HTTPS certificates](#trusted-https-certificates).
+Verify the bootstrap certificate before trusting it; export
 the public certificate (not the key) if you need to check it on another device:
 
     docker compose exec -T web cat /run/beacon/tls/server.crt > beacon-local.crt
 
 No host Python, Node.js, pilot account or Cisco credentials are needed.
+
+## Trusted HTTPS certificates
+
+Beacon can serve a CA-issued certificate directly, without a separate reverse
+proxy. The native listener remains on unprivileged TCP 8443 inside the
+container; map host port 443 (when the engine/host permits it) or a port
+1024–65535 on the existing private bind address. The DNS name must resolve to
+that address for clients. Do not expose an internal installation to the
+internet simply to obtain a certificate.
+
+Use the `compose.tls.yaml` overlay from the **same release** as your base
+Compose file. Prebuilt installations use the files from `deploy/compose/`;
+source installations use the matching files at the repository root. Keep the
+usual Compose project, volumes, `.env`, credentials and offline overlay (if
+used). The default without the TLS overlay is the existing self-signed
+bootstrap certificate. An invalid managed certificate never silently falls
+back to it.
+
+### Provision a managed certificate
+
+Obtain a server certificate for the exact DNS name (or IPv4 SAN) you use to
+access Beacon, signed by your public or enterprise CA. Prepare a dedicated
+host directory for each immutable certificate generation. Copy regular files
+(non-symlinks) from your certificate manager; do not bind an entire certificate
+manager directory. Required files:
+
+- Leaf-first PEM full chain (`fullchain.pem`), followed by every required
+  intermediate in issuer order, without unrelated certificates.
+- Matching unencrypted PEM private key (`server.key`). Use RSA ≥2048 bits,
+  ECDSA P-256/P-384/P-521, or Ed25519/Ed448 when supported by the installed TLS
+  stack. Restrict key access to the host administrator and the container's
+  service user (UID/GID 10001; account for container ID mapping). For example,
+  on a rootful Linux deployment a host-admin-owned `0640` key with group 10001
+  allows only the intended group to read. A `0600` key owned by the mapped
+  service UID also works. Do not relax permissions to world-readable.
+- For a private enterprise CA, its trust-anchor PEM bundle (`ca.pem`). This
+  is not the CA's private key. Use the additional matching `compose.tls-ca.yaml`
+  overlay; clients must separately trust that CA through their normal trust
+  store. For public CAs, omit the extra overlay and use the image's system
+  trust store.
+
+For a fresh source build, run `./deploy/start.sh --configure-only --lan` with
+your private LAN IPv4 address and `--port 443` first (or choose an allowed high
+port); this builds the image and creates the protected deployment credentials
+without starting services. Add only the TLS-related settings to that generated
+`.env` and keep its bind/port settings. For a fresh prebuilt install, use the
+normal protected `.env` procedure. In either case, configure these host-specific
+values (example only):
+
+```dotenv
+BEACON_BIND_ADDRESS=192.168.1.10
+BEACON_HTTPS_PORT=443
+BEACON_PUBLIC_ORIGIN=https://beacon.example.test
+BEACON_TLS_CHAIN_FILE=/srv/beacon/tls/generation-1/fullchain.pem
+BEACON_TLS_KEY_FILE=/srv/beacon/tls/generation-1/server.key
+# Optional, with compose.tls-ca.yaml only:
+BEACON_TLS_CA_FILE=/srv/beacon/tls/generation-1/ca.pem
+```
+
+Use a bare lowercase HTTPS origin, with a non-default host port if required
+(e.g. `https://beacon.example.test:19444`). Port 443 is canonical without an
+explicit port. The origin controls local login, secure session/origin checks,
+recovery/invitation URLs and the Entra redirect URI; update Entra's registered
+redirect URI when changing it. The bind address is not required in the DNS
+certificate. A host that disallows low-numbered ports (e.g. rootless engine)
+must use an allowed high port or an already approved host-port arrangement;
+Beacon does not require privileged container access or change host policy.
+
+Before first installation or renewal, validate staged files with the same
+image and Compose configuration. Include the optional CA overlay/offline
+overlay on every command when required:
+
+```sh
+docker compose -f compose.yaml -f compose.tls.yaml run --rm --no-deps \
+  --entrypoint python web -m tools.compose_service tls-validate
+```
+
+This command checks the exact SAN, validity, leaf/key match, certificate usage,
+ordered chain and verified CA trust, along with TLS engine compatibility. It
+prints **only public certificate metadata** and the SHA-256 fingerprint, not
+key material. A failure leaves the existing listener and credentials untouched.
+There is no network CA acquisition or insecure verification mode. For a first
+startup or an upgrade, use the normal installation/upgrade command with the
+same overlays after validation. The setup and web services validate again;
+only those two services receive the narrow read-only PEM mounts.
+
+After startup, verify the real serving certificate from a client with normal
+CA validation, then sign in and open **Settings → HTTPS certificate**. The
+view reports the native listener's active certificate and renewal warning;
+it does not claim that a remote reverse proxy or every user's device trusts it.
+
+### Renew, activate and roll back
+
+Renewals are host-controlled, not automatic. Keep the existing working
+certificate generation and a protected prior `.env` copy. Prepare the replacement
+pair (and private CA bundle if needed) in a new directory. Temporarily override
+`BEACON_TLS_CHAIN_FILE`, `BEACON_TLS_KEY_FILE` and, if used, `BEACON_TLS_CA_FILE`
+with the candidate paths for the validation command above. Compare its public
+fingerprint/validity with the intended issued certificate. Do not overwrite or
+swap files under a running bind mount.
+
+When validation passes, atomically replace the protected `.env` with the new
+paths. Recreate only the web service with the same Compose project and overlays:
+
+```sh
+docker compose -f compose.yaml -f compose.tls.yaml up -d --no-deps --force-recreate web
+```
+
+This is a controlled brief reconnect, not a hot reload. The native launcher
+copies only the exact validated PEM bytes into private container tmpfs for
+this process, and its health check connects over loopback using the configured
+DNS/IP identity and correct CA trust; it verifies the actual serving leaf.
+Check the new fingerprint from a trusted client and the Operator view. If the
+new listener does not become healthy or cannot be trusted, restore the previous
+`.env` paths and repeat the same recreate command. The old working files remain
+available to a host administrator even if the GUI is unreachable. The existing
+bootstrap certificate is also retained in its own volume; using it requires an
+explicit host-managed return to the default configuration, not an automatic
+fallback after failure. The web application cannot write to the mounted files,
+issue arbitrary host commands or activate a new key. CSR generation and GUI
+certificate activation are not implemented in this deployment-managed workflow.
+
+### Back up managed TLS
+
+For a complete installation backup, use the encrypted host backup described in
+[Operations](OPERATIONS.md#encrypted-full-installation-recovery-compose), passing
+all matching Compose overlays (`-f` for each one). The host backup includes
+regular read-only bind files and verifies their checksums during restore. Keep
+certificate generations, backup passphrases and `.env` protected locally and
+recover the exact bind files before restoring the installation. Test restore in
+an isolated project. The online application backup preserves the separate
+bootstrap certificate in its TLS volume, but **does not contain external
+host-managed PEM files**; it is not sufficient by itself to recover managed TLS.
+Never paste keys into a support log, public demo, API response or unencrypted
+backup. Existing reverse-proxy deployments remain supported: keep the proxy's
+external origin configured and make it validate the native upstream HTTPS
+certificate without insecure certificate bypass.
 
 ## Post-quantum-ready TLS
 
@@ -319,14 +462,20 @@ start. If an override already exists, keep it and include both override files
 explicitly in every Compose command. Stop running jobs before switching:
 
 ```sh
-docker compose stop fortinet fortinet-history cisco msrc kev fortios-catalog fortinet-lifecycle checker checker-plan smtp recovery-mail
+docker compose stop fortinet fortinet-history cisco msrc kev fortios-catalog fortinet-lifecycle cvelist vendor-catalog checker checker-plan smtp recovery-mail
 # Matching prebuilt stack only
 docker compose stop entra-sync
 ```
 
+Bring up the remaining services with the matching offline override so the
+web container is recreated if its environment changes. There is no separate
+release-notice service to stop; the offline web environment disables this check.
 The override keeps previously imported data and named volumes. Do not opt in to
 its `enable-public-advisories` profile when staying offline. It is not a network
-deny rule. Pre-stage any required registry and build dependencies. The offline overlay also excludes
+deny rule. It also forces optional Beacon release checking off. The check is off by default
+otherwise and can be enabled by an Operator under Settings → System status;
+`BEACON_RELEASE_CHECK_ENABLED=0` enforces offline behavior without changing the saved choice.
+Pre-stage any required registry and build dependencies. The offline overlay also excludes
 Checker and SMTP diagnostics unless you explicitly select `checker` or
 `smtp`. Remove any inherited profile selections, including `recovery` and `entra-sync`, for
 a fully offline start. Explicitly targeting a service can also start it.
@@ -447,7 +596,7 @@ verify a recovery email under Account and request a reset from the login page.
 Saving settings does not enqueue a test. Starting workers can process eligible queued mail.
 
 Reset links use the trusted deployment HTTPS address (configured proxy origin,
-otherwise the bind address and HTTPS port). Set `BEACON_LOCAL_RECOVERY_ORIGIN`
+otherwise the canonical `BEACON_PUBLIC_ORIGIN`, or the bind address and HTTPS port). Set `BEACON_LOCAL_RECOVERY_ORIGIN`
 explicitly if a different allowed origin is required. Enroll and verify from
 that address. No request-derived hostname is used to construct reset links.
 
@@ -491,7 +640,7 @@ KEV schedule, if the service is running.
 
 ## Additional firmware catalogs
 
-Under **Settings → Sources → Vendor modules**, Operators select products once
+Under **Settings → Sources → Vendors**, Operators select products once
 for both advisory imports and available verified firmware or software release
 catalogs. FortiManager, FortiAnalyzer, FortiClient EMS, FortiAuthenticator,
 FortiSwitchOS, FortiAP, FortiAP-W2, Cisco ISE, Cisco ASA and Cisco FTD have
@@ -548,3 +697,7 @@ check the inbox before sending another message. Access to the private
 `smtp_settings` volume, including backups, must be restricted as it holds
 relay credentials. The recovery worker uses this override in `auto` mode.
 An explicitly host-managed recovery relay stays separate.
+
+### Optional NetBox integration
+
+The deployment administrator must set the exact private HTTPS `BEACON_NETBOX_ALLOWED_ORIGIN`; no connection is enabled by default. For a private PKI, include the matching `compose.netbox-ca.yaml` overlay and set `BEACON_NETBOX_CA_FILE` to the host CA bundle. Standard offline overrides always disable this integration. See [NetBox integration](NETBOX.md) for permissions, supported versions and the deliberate exclusion of integration credentials from recovery archives.

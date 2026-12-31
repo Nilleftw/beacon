@@ -22,6 +22,13 @@ for(const width of [1512,390,320])test('Cisco lifecycle evidence at '+width+'px'
    {id:'new',vendor:'cisco',family:'Cisco ASA',name:'Synthetic new model',devices:0,lifecycle:{state:'pending'}},
    {id:'unverified',vendor:'cisco',family:'Cisco ASA',name:'Synthetic no source',devices:0,lifecycle:{state:'unverified'}},
    {id:'fortinet',vendor:'fortinet',family:'FortiGate',name:'FortiGate 60F',devices:0},
+   {id:'ubiquiti',vendor:'ubiquiti',family:'UniFi Access Points',name:'UAP-Pro',devices:0,lifecycle:{
+    state:'vendor_legacy',vendor_lifecycle:'legacy',lifecycle_retained:true,catalog_state:'success',
+    documented_release_count:2,compatibility_source:'https://www.ui.com/download/software/uap-pro',
+    support_source:'https://help.ui.com/hc/en-us/articles/1500001268521-Ubiquiti-s-Vintage-and-Legacy-Products'}},
+   {id:'ubiquiti-fresh',vendor:'ubiquiti',family:'UniFi Switches',name:'US-L2-24-POE',devices:0,lifecycle:{
+    state:'vendor_vintage',vendor_lifecycle:'vintage',catalog_state:'success'}},
+
   ]);
   return items([]);
  });
@@ -30,10 +37,10 @@ for(const width of [1512,390,320])test('Cisco lifecycle evidence at '+width+'px'
  const cisco=table.getByRole('row').filter({hasText:'ASA 5505'});
  await expect(cisco.getByText('Support ended',{exact:true})).toBeVisible();
  await expect(cisco.locator('time')).toHaveText('2022-08-31');
- await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2 · Last compatible branch');
+ await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2, Last compatible branch');
  await expect(table.getByText('Support ends soon',{exact:true})).toBeVisible();
  await expect(table.getByText('Support ends',{exact:true})).toBeVisible();
- await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8 · Last compatible release');
+ await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8, Last compatible release');
  await expect(table.locator('a[href^="https://"]')).toHaveCount(0);
  if(width===1512)await expect(table.getByRole('columnheader',{name:'Firmware compatibility',exact:true})).toBeVisible();
  const evidence=async model=>{
@@ -71,6 +78,15 @@ for(const width of [1512,390,320])test('Cisco lifecycle evidence at '+width+'px'
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(replace).toBeFocused();
  }
+ await expect(table.getByText('Legacy (retained)',{exact:true})).toBeVisible();
+ await expect(table.getByText('Vintage',{exact:true})).toBeVisible();
+ const retained=await evidence('UAP-Pro');
+ await expect(retained.panel.getByRole('region',{name:'Lifecycle',exact:true})).toContainText('Latest lookup failed.');
+ await expect(retained.panel.getByRole('region',{name:'Firmware compatibility',exact:true})).not.toContainText('latest refresh failed');
+ await expect(retained.panel.getByRole('link',{name:'Ubiquiti support notice',exact:true})).toHaveAttribute('href','https://help.ui.com/hc/en-us/articles/1500001268521-Ubiquiti-s-Vintage-and-Legacy-Products');
+ await page.screenshot({path:info.outputPath('ubiquiti-retained-evidence.png'),animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(retained.trigger).toBeFocused();
  await expect(table.getByText('Lifecycle check pending',{exact:true})).toBeVisible();
  await expect(table.getByRole('row').filter({hasText:'Synthetic no source'}).getByText('Not verified',{exact:true})).toHaveCount(2);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -117,4 +133,50 @@ test('lifecycle preserves unknown applicability and gives an actionable step',as
  await table.getByRole('button',{name:'Details for affected.example',exact:true}).click();
  await expect(table.getByRole('region',{name:'Next step'}).filter({hasText:'Plan replacement.'})).toContainText('Cisco does not list a compatible patch for this model.');
  await page.screenshot({path:info.outputPath('lifecycle-next-step.png'),animations:'disabled'});
+});
+
+for(const [width,light] of [[1512,false],[390,false],[320,true]])test('Meraki exact hardware lifecycle remains separate from firmware compatibility '+width,async({page},info)=>{
+ const source='https://documentation.meraki.com/Platform_Management/Product_Information/End-of-Life_Notices/Meraki_End-of-Life_%28EOL%29_Products_and_Dates';
+ await page.setViewportSize({width,height:900});
+ await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
+ const evidence=(sale,support,state)=>({state,end_of_support:support,support_source:source,hardware_eos:sale,hardware_eol_source:source});
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const q=route.request(),u=new URL(q.url());
+  if(q.method()!=='GET')return route.abort();
+  const items=rows=>route.fulfill({json:{items:rows,has_more:false,total:rows.length}});
+  if(u.pathname==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+  if(u.pathname==='/api/msp/workspaces')return items([{id:'fixture',name:'Synthetic customer'}]);
+  if(u.pathname==='/api/model-catalogue')return items([
+   {id:'mr',vendor:'cisco',family:'Meraki MR',name:'MR36',devices:1,lifecycle:evidence('2026-12-31','2031-12-31','announced')},
+   {id:'mx',vendor:'cisco',family:'Meraki MX',name:'MX84',devices:1,lifecycle:evidence('2021-10-31','2026-10-31','end_of_support')},
+   {id:'z',vendor:'cisco',family:'Meraki Z',name:'Z3C',devices:0,lifecycle:{state:'unverified'}},
+  ]);
+  return items([]);
+ });
+ await page.goto('/#/assets/models');
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ const table=page.getByRole('table',{name:'Models',exact:true});
+ const row=name=>table.getByRole('row').filter({has:page.getByText(name,{exact:true})});
+ await expect(row('MR36')).toContainText('2031-12-31');
+ await expect(row('MR36')).toContainText('Hardware end of sale');
+ await expect(row('MX84')).toContainText('Support ended');
+ await expect(row('Z3C').getByText('Not verified',{exact:true})).toHaveCount(2);
+ await expect(table.locator('a[href^="https://"]')).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('meraki-models.png'),animations:'disabled'});
+ const trigger=table.getByRole('button',{name:'Actions for MR36',exact:true});
+ await trigger.press('Enter');
+ await page.getByRole('menuitem',{name:'View evidence',exact:true}).press('Enter');
+ const panel=page.getByRole('dialog',{name:'MR36',exact:true});
+ const lifecycle=panel.getByRole('region',{name:'Lifecycle',exact:true});
+ await expect(lifecycle).toContainText('Hardware end of sale2026-12-31');
+ await expect(lifecycle).toContainText('Support end date2031-12-31');
+ await expect(lifecycle).toContainText('Hardware lifecycle dates do not establish software support or firmware compatibility.');
+ await expect(panel.getByRole('region',{name:'Firmware compatibility',exact:true})).toContainText('Not verified');
+ await expect(panel.getByRole('link',{name:'Cisco support notice',exact:true})).toHaveAttribute('href',source);
+ await expect(panel.getByRole('region',{name:'Sources',exact:true}).getByRole('link')).toHaveCount(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('meraki-evidence.png'),animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(panel).toHaveCount(0);
+ await expect(trigger).toBeFocused();
 });

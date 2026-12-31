@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {assertBlankToggleArea} from './toggle-hitarea.mjs';
 
 for(const width of [1440,390,320])test('notification settings opt in and save '+width,async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});
@@ -16,7 +17,7 @@ for(const width of [1440,390,320])test('notification settings opt in and save '+
     expect(form.recipient).toBe(recipient);expect(form.critical).toBe(false);expect(form.high).toBe(true);expect(form.kev).toBe(false);
     subscription={...form,recipient_id:form.recipient,recipient_valid:true};saves++;
    }
-   return route.fulfill({json:{subscription,recipients:[{principal_id:recipient,name:'demo-operator'}],last_result:null}});
+   return route.fulfill({json:{subscription,recipients:[{principal_id:recipient,name:'demo-operator'}],last_result:subscription?{status:'ACCEPTED',completed_at:'2026-12-29T11:00:00Z'}:null}});
   }
   return route.fulfill({json:{items:[],total:0,has_more:false}});
  });
@@ -26,6 +27,7 @@ for(const width of [1440,390,320])test('notification settings opt in and save '+
  await expect(panel).toBeVisible();
  await panel.getByLabel('Customer',{exact:true}).selectOption(customer);
  await expect(panel.getByRole('switch',{name:'Email notifications'})).toHaveAttribute('aria-checked','false');
+ await assertBlankToggleArea(page,panel.getByRole('switch',{name:'Email notifications'}),{lightReviewPath:width===1440?testInfo.outputPath('legacy-switch-light.png'):undefined});
  await panel.getByRole('switch',{name:'Email notifications'}).press('Space');
  await panel.getByLabel('Recipient',{exact:true}).selectOption(recipient);
  await panel.getByRole('checkbox',{name:'Critical severity'}).press('Space');
@@ -37,6 +39,7 @@ for(const width of [1440,390,320])test('notification settings opt in and save '+
  await panel.getByRole('button',{name:'Save notifications'}).press('Enter');
  await expect(panel).toContainText('Notification settings saved.');
  expect(saves).toBe(1);
+ await expect(panel.getByText(/^Last result: Accepted by relay, /)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await panel.screenshot({path:testInfo.outputPath('finding-alert-settings.png'),animations:'disabled'});
  await panel.getByRole('switch',{name:'Email notifications'}).press('Space');
@@ -81,7 +84,7 @@ test('Recipients only loads external customer contact settings',async({page})=>{
  });
  await page.goto('/#/settings/notifications/recipients');
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
- await expect(page.getByRole('heading',{name:'External customer contacts',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Single-customer notification contacts',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Internal notifications',exact:true})).toHaveCount(0);
  expect(requests).not.toContain('/api/settings/vulnerability-notifications');
 });

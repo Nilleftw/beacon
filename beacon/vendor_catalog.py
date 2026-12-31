@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 
 from sqlalchemy import Connection, text
 
+from beacon import network_lifecycle
 from beacon.cisco_lifecycle import Lifecycle
 from beacon.vendor_modules import archive_catalog_visible
 
@@ -216,6 +217,11 @@ def parse_lifecycle(raw: bytes) -> tuple[dict[str, dict[str, str]], dict[str, li
                 if name in result:
                     raise ValueError("Conflicting lifecycle evidence")
                 result[name] = {"end_of_sale": sale, "end_of_support": support, "support_source": LIFECYCLE}
+                if len(row) >= 5 and candidates[0][0][4] == "Last Supported OS ^":
+                    # Only an explicitly designated plain PAN-OS train, never a chassis/accessory guess.
+                    last = re.match(r"^PAN-OS ([0-9]{1,2}\.[0-9]{1,2})(?:\s|$)", row[4])
+                    if last:
+                        result[name]["vendor_last_supported_train"] = last[1]
     if not result:
         raise ValueError("No exact model lifecycle dates")
     return result, groups
@@ -235,7 +241,8 @@ def supports(trains: dict[str, str | None], version: str) -> bool:
     return minimum_key is not None and key >= minimum_key
 
 
-def build_panos(matrix: bytes, release_index: bytes, lifecycle: bytes) -> dict[str, Any]:
+def build_panos(matrix: bytes, release_index: bytes, lifecycle: bytes, *,
+                software_lifecycle: bytes | None = None) -> dict[str, Any]:
     models, families = parse_matrix(matrix)
     versions = parse_sitemap(release_index)
     dates, groups = parse_lifecycle(lifecycle)
@@ -250,7 +257,7 @@ def build_panos(matrix: bytes, release_index: bytes, lifecycle: bytes) -> dict[s
     # firmware compatibility for hardware missing from the current matrix.
     all_models = set(models) | {name for name in dates if re.fullmatch(r"PA-[0-9]+[A-Z]?(?:-ZTP)?", name)}
     ordered_versions = sorted(versions.items(), key=lambda item: version_key(item[0]) or (0, 0, 0, 0))
-    return {
+    result: dict[str, Any] = {
         "vendor": "palo_alto",
         "product": "PAN-OS",
         "scope": "documented release and train compatibility",
@@ -285,6 +292,13 @@ def build_panos(matrix: bytes, release_index: bytes, lifecycle: bytes) -> dict[s
             "Model groups and any unrecognized compatibility qualifiers need separate verification.",
         ],
     }
+    if software_lifecycle is not None:
+        result["software_lifecycle"] = network_lifecycle.parse_panos_software(software_lifecycle)
+        result["sources"].append(
+            network_lifecycle.source(network_lifecycle.PAN_SOFTWARE_URL, software_lifecycle)
+        )
+        result["limitations"].append("General software milestone dates have model-specific exceptions.")
+    return result
 
 
 def public_panos_model_evidence(conn: Connection) -> dict[str, Lifecycle]:
@@ -314,6 +328,8 @@ def public_panos_model_evidence(conn: Connection) -> dict[str, Lifecycle]:
                     facts["end_of_sale"] = model[key]
                 elif key == "support_source":
                     facts["support_source"] = model[key]
+        if model.get("vendor_last_supported_train"):
+            facts["vendor_last_supported_train"] = model["vendor_last_supported_train"]
         evidence[model["name"].casefold()] = facts
     return evidence
 
@@ -324,7 +340,7 @@ def public_network_model_evidence(conn: Connection) -> dict[tuple[str, str, str]
     result: dict[tuple[str, str, str], Lifecycle] = {}
     rows = conn.execute(text("""
         SELECT vendor,state,payload FROM vendor_catalog_snapshots
-        WHERE vendor IN ('ubiquiti','juniper') AND payload IS NOT NULL
+        WHERE vendor IN ('ubiquiti','juniper','mikrotik','netgate','hpe') AND payload IS NOT NULL
     """))
     for vendor, state, payload in rows:
         for model in payload.get("models", []):
@@ -335,5 +351,26 @@ def public_network_model_evidence(conn: Connection) -> dict[tuple[str, str, str]
             if model.get("vendor_eol"):
                 details["state"] = "vendor_eol"
                 details["support_source"] = model["support_source"]
+            if vendor == "juniper" and model.get("end_of_support") and model.get("support_source"):
+                details["end_of_support"] = model["end_of_support"]
+                details["support_source"] = model["support_source"]
+                details["state"] = (
+                    "end_of_support" if model["end_of_support"] < datetime.now(UTC).date().isoformat()
+                    else "announced"
+                )
+                if model.get("end_of_sale"):
+                    details["end_of_sale"] = model["end_of_sale"]
+            if vendor == "ubiquiti" and model.get("vendor_lifecycle") in {"legacy", "vintage"}:
+                details["vendor_lifecycle"] = model["vendor_lifecycle"]
+                if model.get("lifecycle_retained"):
+                    details["lifecycle_retained"] = True
+                details["state"] = "vendor_" + model["vendor_lifecycle"]
+                details["support_source"] = model["support_source"]
+            if vendor == "netgate" and model.get("hardware_eol_source"):
+                details["hardware_eol_source"] = model["hardware_eol_source"]
+                if model.get("hardware_eol"):
+                    details["hardware_eol"] = model["hardware_eol"]
+                if model.get("hardware_eos"):
+                    details["hardware_eos"] = model["hardware_eos"]
             result[vendor, model["product"], model["name"].casefold()] = details
     return result

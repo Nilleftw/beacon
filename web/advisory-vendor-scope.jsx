@@ -3,17 +3,8 @@ import {Button,Checkbox,Stack} from '@carbon/react';
 import {ChevronDown,ChevronRight} from '@carbon/react/icons';
 import {AdvisoryScopeHeading} from './advisory-customer-scope.jsx';
 
-export const advisoryVendorGroups=[
- {id:'network',label:'Network & Security',vendors:[['fortinet','Fortinet'],['cisco','Cisco']]},
- {id:'servers',label:'Servers',vendors:[['microsoft','Windows Server']]},
-];
-export const advisoryVendorIds=advisoryVendorGroups.flatMap(group=>group.vendors.map(([id])=>id));
-export const knownAdvisoryVendors=value=>advisoryVendorIds.filter(id=>Array.isArray(value)&&value.includes(id));
-export function advisoryVendorLabel(values){
- const vendors=knownAdvisoryVendors(values);
- if(vendors.length===advisoryVendorIds.length)return 'All';
- return advisoryVendorGroups.flatMap(group=>group.vendors.filter(([id])=>vendors.includes(id)).map(([,label])=>label)).join(', ')||'—';
-}
+import {advisoryVendorGroups,advisoryVendorIds,knownAdvisoryVendors} from './advisory-vendors.mjs';
+export {advisoryVendorGroups,advisoryVendorIds,advisoryVendorLabel,knownAdvisoryVendors} from './advisory-vendors.mjs';
 function ScopeCheck({id,label,keys,selected,disabled,onToggle}) {
  const all=keys.every(key=>selected.includes(key));
  const partial=!all&&keys.some(key=>selected.includes(key));
@@ -47,5 +38,6 @@ export function AdvisoryVendorScope({id,selected,disabled,onChange}){
    </li>;
   })}</ul>
  </fieldset>
+  <p className="settings-section-description">Advisory email covers the selected vendors in both workspaces.</p>
  </Stack>;
 }

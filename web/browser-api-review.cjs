@@ -39,16 +39,12 @@ async function checkAdvisoryWorkflow(page) {
       await expect(row(host).locator('[data-table-column="decision"] .cds--list-box__label')).toHaveText(status);
     }
     const filters = devices.getByRole('tablist', {name:'Filter by device status'});
-    await expect(filters.getByRole('tab', {name:'All devices (5)', exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(filters.getByRole('tab', {name:'Assessed devices (5)', exact:true})).toHaveAttribute('aria-selected','true');
     for(const name of ['Work remaining ('+(unresolved+1)+')','Completed ('+completed+')']){
       await expect(filters.getByRole('tab', {name, exact:true})).toBeVisible();
     }
-    const totals = page.getByLabel('Assessed device totals', {exact:true});
-    const metric=label=>totals.locator('.overview-metric').filter({has:page.getByText(label,{exact:true})}).locator('.overview-metric-value');
-    await expect(metric('Work remaining')).toContainText((unresolved+1)+' devices requiring assessment or action');
-    await expect(metric('Completed')).toContainText(completed+' of 5 devices handled');
-    await expect(page.getByRole('progressbar')).toHaveAttribute('max','5');
-    await expect(page.getByRole('progressbar')).toHaveAttribute('value',String(completed));
+    await expect(filters.getByRole('tab',{name:'Not affected (0)',exact:true})).toBeVisible();
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
   }
   async function checkHistory(host, evidence) {
     const trigger=expand(host);
@@ -193,8 +189,11 @@ async function checkDirectoryBoundaries(page) {
  await expect(link('New device')).toHaveCount(0);
  await page.evaluate(()=>{location.hash=location.hash.replace(/\/details$/,'/new-device');});
  await page.getByLabel('Hostname',{exact:true}).fill('only-customer-b.example.test');
- await page.getByLabel('Device ID (optional)',{exact:true}).fill('LOCAL-CUSTOMER-B');
- await page.getByLabel('Software family',{exact:true}).selectOption('FortiManager');
+ await page.getByLabel('CMDB ID (optional)',{exact:true}).fill('LOCAL-CUSTOMER-B');
+ await page.locator('#new-device-vendor').click();
+ await page.getByRole('option',{name:'Fortinet',exact:true}).click();
+ await page.getByRole('combobox',{name:'Software family',exact:true}).fill('FortiManager');
+ await page.getByRole('option',{name:'FortiManager',exact:true}).click();
  await page.getByRole('combobox',{name:'Installed firmware version'}).fill('7.4.9');
  await page.getByRole('combobox',{name:'Installed firmware version'}).press('Enter');
  await expect(button('Add device')).toBeEnabled();
@@ -267,9 +266,11 @@ async function checkFirmwareSave(page) {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
   const out=process.env.WEB_FIRMWARE_EVIDENCE;
   if(out)await page.screenshot({path:out+'/typed-'+width+'.png'});
+  await picker.press('Enter');
+  await expect(save).toBeEnabled();
   const [response]=await Promise.all([
    page.waitForResponse(r=>r.request().method()==='PATCH'&&/\/api\/assets\/[^/]+\/identity$/.test(new URL(r.url()).pathname)),
-   picker.press('Enter'),
+   save.click(),
   ]);
   assert.equal(response.status(),204);
   assert.deepEqual(response.request().postDataJSON().software_version,{expected:previous,name:next});
@@ -288,7 +289,7 @@ async function checkFirmwareSave(page) {
 async function checkDeviceModels(page) {
  const link=name=>page.getByRole('link',{name,exact:true});
  const button=name=>page.getByRole('button',{name,exact:true});
- const model=page.getByRole('combobox',{name:'Model',exact:true});
+ const model=page.getByRole('combobox',{name:'Model (optional)',exact:true});
  const firmware=page.locator('input#new-device-firmware, input#edit-site-device-firmware');
  const option=name=>page.getByRole('option',{name,exact:true});
  const checkWidth=async(width,label)=>{
@@ -302,12 +303,16 @@ async function checkDeviceModels(page) {
  await expect(link('New device')).toHaveCount(0);
  await page.evaluate(()=>{location.hash=location.hash.replace(/\/details$/,'/new-device');});
  await page.getByLabel('Hostname',{exact:true}).fill('model-slice.example.test');
- const product=page.getByLabel('Software family',{exact:true});
- await product.selectOption('FortiManager');
+ const product=page.getByRole('combobox',{name:'Software family',exact:true});
+ await page.locator('#new-device-vendor').click();
+ await option('Fortinet').click();
+ await product.fill('FortiManager');
+ await option('FortiManager').click();
  await expect(button('Add model to catalog')).toBeVisible();
  await model.fill('90G');
  await expect(option('FortiGate 90G')).toHaveCount(0);
- await product.selectOption('FortiOS');
+ await product.fill('FortiOS');
+ await option('FortiOS').click();
  await model.fill('90G');
  await expect(option('FortiGate 90G')).toBeVisible();
  await checkWidth(1440,'new-device-options');
@@ -406,7 +411,10 @@ async function checkDeviceModels(page) {
   await customerPicker.fill('Synthetic Customer A');
   await option('Synthetic Customer A').click();
  }
- await product.selectOption('FortiOS');
+ await page.locator('#new-device-vendor').click();
+ await option('Fortinet').click();
+ await product.fill('FortiOS');
+ await option('FortiOS').click();
  await model.fill('Synthetic imported label');
  await expect(option('Synthetic imported label')).toBeVisible();
  await option('Synthetic imported label').click();
@@ -467,7 +475,7 @@ async function checkModelCatalogue(page) {
  const record=page.getByRole('table',{name:'Devices',exact:true})
   .getByRole('link',{name:'Edit model-slice.example.test',exact:true});
  await record.click();
- await expect(page.getByRole('combobox',{name:'Model',exact:true})).toHaveValue('FortiGate 90G');
+ await expect(page.getByRole('combobox',{name:'Model (optional)',exact:true})).toHaveValue('FortiGate 90G');
  await expect(page.locator('input#edit-site-device-firmware')).toHaveValue('7.4.11');
  console.log('Operator model catalog: replacement and unused removal persisted, firmware unchanged.');
 }
@@ -724,7 +732,7 @@ async function run() {
     await editDevice.focus();
     await editDevice.press('Enter');
     await expect(page.getByRole('heading',{name:'Edit manager.example',exact:true})).toBeVisible();
-    const deviceCmdb = page.getByLabel('Device ID (optional)',{exact:true});
+    const deviceCmdb = page.getByLabel('CMDB ID (optional)',{exact:true});
     await expect(deviceCmdb).toBeVisible();
     if(process.env.DEVICE_ID_ARTIFACT_PREFIX) await page.screenshot({path:process.env.DEVICE_ID_ARTIFACT_PREFIX+'-desktop.png'});
     await page.setViewportSize({width:390,height:844});
@@ -732,7 +740,7 @@ async function run() {
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
     if(process.env.DEVICE_ID_ARTIFACT_PREFIX) await page.screenshot({path:process.env.DEVICE_ID_ARTIFACT_PREFIX+'-mobile.png'});
     await page.setViewportSize({width:1512,height:982});
-    await page.getByLabel('Device ID (optional)',{exact:true}).fill('DEMO-DEVICE-CHANGE');
+    await page.getByLabel('CMDB ID (optional)',{exact:true}).fill('DEMO-DEVICE-CHANGE');
     await page.getByRole('button',{name:'Save changes',exact:true}).click();
     await expect(page.getByText('Device saved.',{exact:true})).toBeVisible();
     await siteDeviceRow.getByRole('link',{name:'manager.example',exact:true}).click();
@@ -787,12 +795,12 @@ async function run() {
     await expect(firmwarePicker).toHaveAttribute('aria-expanded','true');
     await expect(page.getByRole('option',{name:'7.4.8',exact:true})).toHaveCount(0);
     await firmwarePicker.press('Escape');
-    await page.getByLabel('Device ID (optional)',{exact:true}).fill('DEMO-INVENTORY-EDIT');
+    await page.getByLabel('CMDB ID (optional)',{exact:true}).fill('DEMO-INVENTORY-EDIT');
     await page.getByRole('button',{name:'Save changes',exact:true}).click();
     await expect(page).toHaveURL(/#\/assets$/);
     await expect(page.getByText('Device saved.',{exact:true})).toBeVisible();
     await openInventoryEditor();
-    await expect(page.getByLabel('Device ID (optional)',{exact:true})).toHaveValue('DEMO-INVENTORY-EDIT');
+    await expect(page.getByLabel('CMDB ID (optional)',{exact:true})).toHaveValue('DEMO-INVENTORY-EDIT');
     await page.getByRole('button',{name:'Cancel',exact:true}).click();
     await expect(page).toHaveURL(/#\/assets$/);
     await expect(inventory.getByRole('row').filter({hasText:'unknown.example'}).locator('[data-table-column="customer"]').getByText('Rehearsal customer',{exact:true})).toBeVisible();
@@ -830,7 +838,7 @@ async function run() {
       console.log('Customer ID, Site ID and Device ID verified including import feedback.');
       return;
     }
-    await page.getByRole('tab', {name: 'Firmware catalog', exact: true}).click();
+    await page.getByRole('tab', {name: 'Firmware', exact: true}).click();
     await expect(page.getByText('No releases yet from vendor sources',{exact:true})).toBeVisible();
     // Keep the actual API fixture; use a longer product label to exercise the laptop layout.
     await page.route(/\/api\/advisories(?=\?)/, async route => {
@@ -904,13 +912,13 @@ async function run() {
       await route.fulfill({response,json:data});
     });
     await advisory.getByRole('link', {name: /^Open /}).click();
-    const vendorDialog=page.getByRole('dialog',{name:'Vendor advisory details',exact:true});
+    const vendorDialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
     const guidance = vendorDialog.locator('section[aria-labelledby="vendor-recommendations-heading"]');
-    const guidanceDisclosure=page.getByRole('button',{name:'Details',exact:true});
+    const guidanceDisclosure=page.getByRole('tab',{name:'Vendor advisory',exact:true});
     const overview = page.getByRole('region', {name: 'Advisory overview', exact: true});
     const remediation = vendorDialog.getByRole('region', {name: 'Affected and fixed versions', exact: true});
     const remediationTable = remediation.getByRole('table', {name: 'Affected and fixed versions'});
-    const teamProgress = page.getByRole('region', {name:'Progress by team', exact:true});
+    const teamProgress = page.getByRole('button', {name:'Progress by team', exact:true});
     // Vendor guidance remains visible independently of the assessed device table.
     await expect(page.getByRole('table',{name:'Devices and customers',exact:true})
       .getByRole('button',{name:'Details for manager.example',exact:true})).toBeVisible();
@@ -927,12 +935,13 @@ async function run() {
     await expect(guidance).toContainText('Synthetic workaround for the layout harness only.');
     await expect(page.getByRole('main').locator('a[href="https://fortiguard.fortinet.com/psirt/FG-IR-26-247"]')).toHaveCount(1);
     await expect(overview.getByRole('link',{name:'Vendor advisory',exact:true})).toHaveCount(0);
-    await expect(vendorDialog.getByRole('link',{name:'FG-IR-26-247',exact:true})).toHaveAttribute(
+    await expect(overview.getByRole('link',{name:'FG-IR-26-247',exact:true})).toHaveAttribute(
       'href','https://fortiguard.fortinet.com/psirt/FG-IR-26-247');
     await expect(vendorDialog.getByText('CVSS conditions: Adjacent access / No privileges required', {exact:true})).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(vendorDialog).toHaveCount(0);
-    await expect(guidanceDisclosure).toBeFocused();
+    const devicesTab=page.getByRole('tab',{name:'Devices',exact:true});
+    await devicesTab.press('Enter');
+    await expect(vendorDialog).toBeHidden();
+    await expect(devicesTab).toBeFocused();
     await page.getByRole('combobox', {name:'Team',exact:true}).click();
     await page.getByRole('option', {name:'All teams',exact:true}).click();
     const devicesRegion=page.getByRole('region',{name:'Devices',exact:true});
@@ -979,12 +988,16 @@ async function run() {
     const saveStatuses=dialog.getByRole('button', {name: 'Save statuses', exact: true});
     await page.route('**/api/findings/workflow/batch?*', route=>route.fulfill({status:409,json:{}}), {times:1});
     await saveStatuses.click();
-    const saveError=dialog.getByText('Status update confirmed for 0 of 2 devices. Rehearsal customer: 2 devices — changed since review; nothing saved. Close and reload the device list before retrying.', {exact:true});
+    const saveError=dialog.getByText('Status update confirmed for 0 of 2 devices.', {exact:true});
+    const result=dialog.getByRole('table',{name:'Customer results'}).getByRole('row').filter({hasText:'Rehearsal customer'});
+    await expect(result).toContainText('2 devices');
+    await expect(result).toContainText('Changed since review; nothing saved');
+    await expect(dialog.getByText('Close and reload the device list before retrying.',{exact:true})).toBeVisible();
     await expect(saveError).toBeVisible();
     await page.clock.install();
     await page.clock.fastForward(5100);
     await expect(saveError).toBeVisible();
-    await expect(saveStatuses).toBeDisabled();
+    await expect(saveStatuses).toHaveCount(0);
     await expect(page.locator('.cds--toast-notification')).toHaveCount(0);
 
     // A conflicting batch cannot be retried with stale evidence. Reload and make

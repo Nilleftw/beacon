@@ -141,3 +141,13 @@ def test_entra_viewer_is_a_distinct_explicit_identity(monkeypatch):
         compose_service.entra_test_viewer(workspace, operator, evaluator)
     monkeypatch.setenv("BEACON_RUNTIME_ENTRA_TEST_VIEWER_ID", str(viewer))
     assert compose_service.entra_test_viewer(workspace, operator, evaluator) == viewer
+
+
+def test_base_application_assignment_grants_do_not_require_password_recovery():
+    assert set(compose_service.ASSIGNMENT_APP_GRANTS) <= set(compose_service.APP_GRANTS)
+    assert "EXECUTE ON FUNCTION public.record_assignment_notice(uuid,uuid,uuid,uuid)" in (
+        compose_service.APP_GRANTS)
+    assert "EXECUTE ON FUNCTION public.known_entra_assignment_targets(uuid,uuid)" in (
+        compose_service.APP_GRANTS)
+    assert not set(compose_service.RECOVERY_APP_GRANTS) & set(compose_service.APP_GRANTS)
+    assert not set(compose_service.ASSIGNMENT_APP_GRANTS) & set(compose_service.SOURCE_GRANTS)

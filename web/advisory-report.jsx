@@ -73,7 +73,7 @@ function ReportPreview({advisory,onClose,launcher}){
   secondaryButtonText="Close" onRequestClose={onClose} onRequestSubmit={mailMode?()=>mail.current?.submit():copy}
   launcherButtonRef={launcher}>
   {mailMode?<ReportMailSend ref={mail} kind="internal" advisory={advisory} locale="en" onBack={()=>setMailMode(false)} onDone={onClose} onPrimary={setMailAction}/>:<Stack gap={5}>
-   <p>All customers you can report on in {advisory.vendorKey==='microsoft'?'Servers':'Network & Security'}. Team and table filters do not apply. For internal use only; check recipients before sharing.</p>
+   <p>All customers you can report on in {advisory.vendorKey==='microsoft'?'Servers':'Network & Security'}. Team and table filters do not apply. Internal use only; verify recipients.</p>
    {!report&&!error&&<InlineLoading description="Preparing the report…"/>}
    {error&&<Stack gap={3}>
     <InlineNotification kind="error" lowContrast hideCloseButton title={error}/>
@@ -99,7 +99,7 @@ function NotificationSend({advisory,customers,onClose,launcher}){
   secondaryButtonText="Close" onRequestClose={onClose} launcherButtonRef={launcher}>
   {chosen?<ReportMailSend ref={mail} kind="notification" advisory={advisory} customerId={scope||undefined} locale={scope?language:'en'}
    onBack={()=>setChosen(false)} onDone={onClose} onPrimary={setAction}/>:<Stack gap={5}>
-    <p>Send a one-time email about current affected devices. This does not create a subscription.</p>
+    <p>Email details of current affected devices without creating a subscription.</p>
     <Select id="notification-customer-scope" labelText="Customer scope" value={scope} onChange={event=>setScope(event.target.value)} size="sm">
      <SelectItem value="" text="All customers you can report on"/>
      {options.map(customer=><SelectItem key={customer.id} value={customer.id} text={customer.customer_code?customer.name+' ('+customer.customer_code+')':customer.name}/>)}
@@ -110,7 +110,7 @@ function NotificationSend({advisory,customers,onClose,launcher}){
   </Stack>}
  </Modal>;
 }
-export function AdvisoryReporting({advisory,customers,compact,canReport,exportProps}){
+export function AdvisoryReporting({advisory,customers,compact,canReport,reportUnsupported=false,exportProps}){
  const [active,setActive]=useState(null);
  const menu=useRef(null),launcher=useRef(null);
  function open(kind){
@@ -125,6 +125,7 @@ export function AdvisoryReporting({advisory,customers,compact,canReport,exportPr
    {canReport&&<MenuItem label="Create internal report" onClick={()=>open('internal')}/>}
    {canReport&&<MenuItem label="Customer information" onClick={()=>open('customer')}/>}
    {canReport&&<MenuItem label="Send notification" onClick={()=>open('notification')}/>}
+   {reportUnsupported&&<MenuItem label="Reports unavailable" disabled/>}
    <MenuItem label="Export devices" disabled={!openExport||disabled} onClick={openExport}/>
   </MenuButton>;
  return <>

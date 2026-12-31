@@ -72,6 +72,14 @@ class LocalAuthSettings:
     bootstrap_database_credential: bool = False
     proxy_origin: str | None = None
     change_key: str = field(default="", repr=False)
+    session_minutes_managed: bool = False
+
+    @property
+    def deployment_maximum_minutes(self) -> int | None:
+        # Preserve callers with an explicit historical shorter cap, as well as
+        # env-managed 480. An unset default is not an implicit GUI ceiling.
+        return (self.session_minutes
+                if self.session_minutes_managed or self.session_minutes != LOCAL_MAX_MINUTES else None)
 
     @property
     def can_change_password(self) -> bool:
@@ -146,7 +154,8 @@ class LocalAuthSettings:
             raise RuntimeError("local alternate origin must be one exact HTTPS origin")
         if proxy_origin is not None and not _valid_alternate_origin(proxy_origin):
             raise RuntimeError("local proxy origin must be one exact HTTPS origin")
-        raw_minutes = os.environ.get("BEACON_LOCAL_SESSION_MINUTES", str(LOCAL_MAX_MINUTES))
+        deployment_minutes = os.environ.get("BEACON_LOCAL_SESSION_MINUTES", "")
+        raw_minutes = deployment_minutes or str(LOCAL_MAX_MINUTES)
         if (not re.fullmatch(r"[1-9][0-9]{0,2}", raw_minutes)
             or not 15 <= int(raw_minutes) <= LOCAL_MAX_MINUTES):
             raise RuntimeError("local session duration must be 15–480 minutes")
@@ -186,7 +195,8 @@ class LocalAuthSettings:
             raise RuntimeError("invalid bootstrap Operator credential mode")
         return cls(origin, key, username, password_hash, principal_id, customer_tenant_id,
                    int(raw_minutes), alternate_origin, observer, operators, backend == "1",
-                   proxy_origin=proxy_origin, change_key=os.environ.get("BEACON_RUNTIME_CHANGE_KEY", ""))
+                   proxy_origin=proxy_origin, change_key=os.environ.get("BEACON_RUNTIME_CHANGE_KEY", ""),
+                   session_minutes_managed=bool(deployment_minutes))
 
 
 def _parse_operators(raw: str) -> tuple[LocalOperator, ...]:

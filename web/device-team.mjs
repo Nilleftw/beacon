@@ -7,4 +7,4 @@ export const effectiveTeamName=asset=>effectiveTeam(asset)||'Unassigned';
 export const deviceTeamLabel=effectiveTeamName;
 
 export const inheritedTeamChoice=asset=>!Object.hasOwn(asset,'customer_team')?'Unassigned':
- asset.customer_team?'Follow customer team: '+asset.customer_team:'Follow customer team (unassigned)';
+ asset.customer_team?'Use customer team ('+asset.customer_team+')':'Use customer team (unassigned)';

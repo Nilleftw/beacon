@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import json
 import os
 import re
 import secrets
 import ssl
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
@@ -23,6 +26,7 @@ from cryptography.x509.oid import NameOID
 from psycopg import sql
 from sqlalchemy import create_engine
 
+from beacon import tls_config
 from beacon.global_advisory_recipients import APP_GRANTS as GLOBAL_APP_GRANTS
 from beacon.global_advisory_recipients import SMTP_GRANTS as GLOBAL_SMTP_GRANTS
 from beacon.local_auth import hash_password
@@ -101,7 +105,9 @@ RECOVERY_CLEANUP_GRANTS = (
     "EXECUTE ON FUNCTION public.cleanup_bootstrap_recovery()",
     "EXECUTE ON FUNCTION public.prune_bootstrap_reset_mail()",
 )
-RECOVERY_APP_GRANTS = (
+# Assignment actions and their scoped inbox are part of the base authenticated app,
+# including deployments that do not configure password-recovery workers.
+ASSIGNMENT_APP_GRANTS = (
     "EXECUTE ON FUNCTION public.known_entra_assignment_targets(uuid,uuid)",
     "EXECUTE ON FUNCTION public.assignment_notice_preference(uuid,uuid,uuid)",
     "EXECUTE ON FUNCTION public.set_assignment_notice_preference(uuid,uuid,uuid,boolean)",
@@ -111,6 +117,8 @@ RECOVERY_APP_GRANTS = (
     "EXECUTE ON FUNCTION public.assignment_notice_counts(uuid,uuid,uuid)",
     "EXECUTE ON FUNCTION public.assignment_notice_unread(uuid,uuid,uuid)",
     "EXECUTE ON FUNCTION public.read_assignment_notices(uuid,uuid,uuid,uuid)",
+)
+RECOVERY_APP_GRANTS = (
     "SELECT, INSERT, UPDATE ON local_recovery_rate_windows",
     "INSERT ON local_reset_intake",
     "SELECT, INSERT, UPDATE ON local_enrollment_mail_jobs",
@@ -126,7 +134,9 @@ RECOVERY_APP_GRANTS = (
 )
 LOCK = 1198874301
 
-APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS, *ASSIGNMENT_APP_GRANTS,
+    "SELECT, INSERT, UPDATE(revoked_at,last_used_at,rate_minute,rate_count) ON api_tokens",
+    "SELECT, UPDATE(rate_minute,rate_count) ON api_token_intake",
     "SELECT, UPDATE(enabled, ready) ON cve_selection",
     "SELECT, UPDATE(recovery_requested) ON cve_archive_download",
     "SELECT, UPDATE(enabled) ON native_vendor_modules",
@@ -173,7 +183,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "EXECUTE ON FUNCTION public.smtp_test_status(uuid)",
     "SELECT, INSERT ON msrc_requests",
     "SELECT, UPDATE(years) ON source_history_settings",
-    "SELECT, UPDATE(products, generation) ON vendor_product_settings",
+    "SELECT, UPDATE(products, excluded_products, generation) ON vendor_product_settings",
     "SELECT ON advisories, advisory_revisions, advisory_product_scopes, advisory_descriptions,"
     " fortinet_rating_evidence, ingestion_runs, kev_snapshots, kev_entries, epss_snapshots, epss_scores",
     "SELECT ON findings, evaluation_history, audit_events, asset_observations",
@@ -181,6 +191,11 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
     "SELECT, INSERT ON workflow_events, finding_assignment_events, managed_local_roles",
     "SELECT, INSERT, UPDATE ON entra_assignment_profiles",
     "SELECT, UPDATE ON local_login_policy",
+    "SELECT, UPDATE(idle_minutes, maximum_minutes) ON session_policy",
+    "SELECT, INSERT, UPDATE ON netbox_configuration",
+    "SELECT, INSERT ON netbox_connection_identities",
+    "SELECT, INSERT, UPDATE(baseline_firmware) ON netbox_asset_links",
+    "EXECUTE ON FUNCTION public.netbox_foreign_link(uuid,bigint)",
     "SELECT, INSERT, UPDATE ON findings, notification_outbox, evaluation_jobs, local_login_attempts, "
     "local_login_rate_windows,"
     " managed_local_accounts",
@@ -245,6 +260,41 @@ def bind_address() -> ipaddress.IPv4Address:
     return address
 
 
+def host_port() -> int:
+    port = int(os.environ.get("BEACON_RUNTIME_HTTPS_PORT", "8443"))
+    if port != 443 and not 1024 <= port <= 65535:
+        raise ValueError("BEACON_RUNTIME_HTTPS_PORT must be 443 or 1024–65535")
+    return port
+
+
+def native_origin(port: int | None = None) -> str:
+    configured = os.environ.get("BEACON_RUNTIME_PUBLIC_ORIGIN", "")
+    if configured:
+        origin = tls_config.canonical_origin(configured)
+        if not tls_config.managed_mode() and urlsplit(origin).hostname != str(bind_address()):
+            raise ValueError("A DNS-native HTTPS origin requires deployment-managed TLS")
+        return origin
+    if tls_config.managed_mode():
+        raise ValueError("Deployment-managed TLS requires BEACON_PUBLIC_ORIGIN")
+    port = host_port() if port is None else port
+    return tls_config.canonical_origin(f"https://{bind_address()}:{port}")
+
+
+def managed_validation() -> tls_config.ManagedTLS:
+    if not tls_config.managed_mode():
+        raise ValueError("Select deployment-managed TLS before certificate validation")
+    return tls_config.validate_managed(tls_config.MANAGED, native_origin())
+
+
+def check_managed_context(candidate: tls_config.ManagedTLS) -> None:
+    # Validate OpenSSL compatibility with the actual listener before any database migration.
+    with tempfile.TemporaryDirectory() as directory:
+        chain, key_path = candidate.stage(Path(directory) / "validated")
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(str(chain), str(key_path))
+
+
 def initialize_tls() -> None:
     key_path, cert_path = TLS / "server.key", TLS / "server.crt"
     if key_path.exists() != cert_path.exists():
@@ -252,6 +302,9 @@ def initialize_tls() -> None:
     address = bind_address()
     addresses = {address, ipaddress.IPv4Address("127.0.0.1")}
     if key_path.exists():
+        # The bootstrap pair remains a separate explicit host-admin fallback.
+        if tls_config.managed_mode():
+            return
         certificate = x509.load_pem_x509_certificate(cert_path.read_bytes())
         try:
             names = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName)
@@ -349,7 +402,7 @@ def web_auth_env(port: int) -> dict[str, str]:
     if mode == "local":
         return {
             "BEACON_AUTH_MODE": "local",
-            "BEACON_PUBLIC_ORIGIN": f"https://{bind_address()}:{port}",
+            "BEACON_PUBLIC_ORIGIN": native_origin(port),
             **operator,
         }
     with ENTRA_SECRET.open("rb") as stream:
@@ -398,6 +451,12 @@ def provision_backup(conn: psycopg.Connection, password: str) -> None:
 
 
 def setup() -> None:
+    from beacon.token_restore import clear_ready_marker, require_setup_ready, revoke_restored_tokens
+
+    restore_tokens = require_setup_ready(TLS)
+    # Reject an invalid managed certificate before migrating or starting the service.
+    if tls_config.managed_mode():
+        check_managed_context(managed_validation())
     owner_password, app_password, source_password = (
         secret("BEACON_RUNTIME_OWNER_DB_PASSWORD"),
         secret("BEACON_RUNTIME_APP_DB_PASSWORD"),
@@ -418,6 +477,8 @@ def setup() -> None:
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True,
                        env={**os.environ, "BEACON_DATABASE_URL": db_url(OWNER, owner_password)})
         with conn.transaction():
+            if restore_tokens:
+                revoke_restored_tokens(conn)
             if os.environ.get("BEACON_RUNTIME_BACKUP_DB_PASSWORD"):
                 provision_backup(conn, secret("BEACON_RUNTIME_BACKUP_DB_PASSWORD"))
             provision_role(conn, APP, app_password, APP_GRANTS)
@@ -488,7 +549,7 @@ def setup() -> None:
                 (deployment_years(),),
             )
             if installed == (False, False, False):
-                from beacon.vendor_modules import ARCHIVE, NATIVE, archive_configured, initial_selection
+                from beacon.vendor_modules import NATIVE, PUBLIC, archive_configured, initial_selection
 
                 selected = initial_selection(
                     os.environ.get("BEACON_INITIAL_VENDOR_MODULES", ""), archive=archive_configured(),
@@ -502,7 +563,7 @@ def setup() -> None:
                         conn.execute(
                             "UPDATE cve_selection SET enabled=(vendor=ANY(%s)),ready=false "
                             "WHERE vendor=ANY(%s)",
-                            (sorted(selected & ARCHIVE), sorted(ARCHIVE)),
+                            (sorted(selected & PUBLIC), sorted(PUBLIC)),
                         )
                 conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)",
                              (tenant, "Beacon workspace"))
@@ -575,6 +636,9 @@ def setup() -> None:
             ).fetchone()
             if unsafe != (False,):
                 raise RuntimeError("Source worker has access to tenant tables")
+        if restore_tokens:
+            # Revocations were committed above, while setup still holds its database lock.
+            clear_ready_marker(TLS)
     initialize_tls()
     print("Database migration and service accounts verified.")
 
@@ -584,18 +648,32 @@ def exec_python(module: str, *args: str, env: dict[str, str]) -> None:
 
 
 def web() -> None:
-    port = int(os.environ.get("BEACON_RUNTIME_HTTPS_PORT", "8443"))
-    if not 1024 <= port <= 65535:
-        raise ValueError("BEACON_RUNTIME_HTTPS_PORT must be 1024–65535")
+    port = host_port()
     auth = web_auth_env(port)
+    origin = native_origin(port)
+    proxy = os.environ.get("BEACON_LOCAL_PROXY_ORIGIN") or None
+    if auth["BEACON_PUBLIC_ORIGIN"] != origin:
+        proxy = auth["BEACON_PUBLIC_ORIGIN"]
+    cert_path, key_path = TLS / "server.crt", TLS / "server.key"
+    if tls_config.managed_mode():
+        candidate = managed_validation()
+        cert_path, key_path = candidate.stage(tls_config.ACTIVE)
+        metadata = candidate.metadata(origin, proxy)
+    else:
+        metadata = tls_config.startup_metadata(cert_path, origin, proxy)
+    # Confirm the exact selected files are compatible with the listening TLS stack.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(cert_path), str(key_path))
     recovery = os.environ.get("BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED") in {"auto", "1"}
     redact_access = (auth["BEACON_AUTH_MODE"] == "oidc" or recovery
                      or os.environ.get("BEACON_RUNTIME_ENTRA_SETTINGS_DIR"))
     logging = ("--no-access-log",) if redact_access else ()
     exec_python("uvicorn", "beacon.web_app:create_app", "--factory", "--host", "0.0.0.0",
-                "--port", "8443", "--ssl-keyfile", str(TLS / "server.key"),
-                "--ssl-certfile", str(TLS / "server.crt"), "--no-proxy-headers", *logging, env={
+                "--port", "8443", "--ssl-keyfile", str(key_path),
+                "--ssl-certfile", str(cert_path), "--no-proxy-headers", *logging, env={
                     "BEACON_ENV": "production",
+                    tls_config.STATUS_ENV: json.dumps(metadata),
                     "BEACON_WEB_VARIANT": "web",
                     "BEACON_ENABLE_PRODUCTION_API": "1",
                     # This launcher disables Uvicorn proxy headers; the recovery limiter uses its socket peer.
@@ -619,7 +697,7 @@ def evaluator(module: str = "tools.run_prod_worker") -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    services = ("configure", "setup", "web", "evaluator", "health", *SOURCE_COMMANDS)
+    services = ("configure", "setup", "web", "evaluator", "health", "tls-validate", *SOURCE_COMMANDS)
     services += ("checker-plan", "checker", "checker-status")
     parser.add_argument("service", choices=services)
     service = parser.parse_args().service
@@ -652,10 +730,17 @@ def main() -> None:
         evaluator("tools.compose_checker")
     elif service in ("checker", "checker-status"):
         exec_python("tools.compose_checker", service, env={})
+    elif service == "tls-validate":
+        candidate = managed_validation()
+        check_managed_context(candidate)
+        print(json.dumps(candidate.metadata(native_origin(), None), indent=2))
     elif service == "health":
-        context = ssl.create_default_context(cafile=str(TLS / "server.crt"))
-        with urllib.request.urlopen("https://127.0.0.1:8443/health/ready", context=context, timeout=2):
-            pass
+        if tls_config.managed_mode():
+            tls_config.managed_health(tls_config.ACTIVE, native_origin())
+        else:
+            context = ssl.create_default_context(cafile=str(TLS / "server.crt"))
+            with urllib.request.urlopen("https://127.0.0.1:8443/health/ready", context=context, timeout=2):
+                pass
     else:
         module, flag = SOURCE_COMMANDS[service]
         archive = SOURCE_DIR

@@ -3,7 +3,7 @@ import {servers} from './work-area.mjs';
 import {CustomerSiteValue,siteFilterValue} from './site-id.jsx';
 import {deviceTeamLabel,effectiveTeamName} from './device-team.mjs';
 import React,{useState} from 'react';
-import {Button,Column,Grid,InlineNotification,Link,MenuButton,MenuItem,Modal,Select,SelectItem,Stack,TextInput} from '@carbon/react';
+import {Button,Column,Dropdown,Grid,InlineNotification,Link,MenuButton,MenuItem,Modal,Select,SelectItem,Stack,TextInput} from '@carbon/react';
 import {Add,Edit,MigrateAlt} from '@carbon/react/icons';
 import {DeviceSelectionButton,OpenRecordLink,TableView,useCompactLayout,useDeviceSelection} from './data-table.jsx';
 import {ColumnChooser,useTableColumns} from './column-chooser.jsx';
@@ -13,7 +13,8 @@ import {inventoryImportExport} from './inventory-import-export.mjs';
 import {DeviceLifecycle} from './directory-actions.jsx';
 import {DeviceFirmwarePicker,FirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker,ModelNameDialog} from './device-model-picker.jsx';
-import {deviceCmdbIdLabel,deviceCmdbIdOptionalLabel,deviceCmdbIdHelp,duplicateDeviceCmdbId} from './device-fields.mjs';
+import {DeviceFormSection,DeviceFormField,DeviceFormPicker,DeviceSitePicker} from './device-form-layout.jsx';
+import {deviceCmdbIdLabel,deviceCmdbIdOptionalLabel,duplicateDeviceCmdbId} from './device-fields.mjs';
 import {catalogProducts,firmwareLabel,versionsForProduct} from './firmware-releases.mjs';
 import {api} from './live-api.mjs';
 import {displayVendor,releaseProduct} from './parity.jsx';
@@ -150,10 +151,13 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
   Object.assign(filters[1],{value:row=>row.siteFilter,optionScope:(row,active)=>!active.customer?.length||active.customer.includes(row.customerId)});
  }
  const allowedFilters=columns=>customize?[...columns,['site'],['product'],['lifecycle'],...(team==null?[['team']]:[])]:columns;
- filters.unshift({key:'lifecycle',label:'Status',single:true,options:deviceStates,summaryDefault:customize?initialStatus:undefined});
- const selecting=canSelectBatch&&(!customize||selection.enabled)&&columnFilters.lifecycle?.[0]!=='Decommissioned';
+ filters.unshift({key:'lifecycle',label:'Status',single:true,options:deviceStates,summaryDefault:customize||siteList?initialStatus:undefined});
+ const optIn=customize||Boolean(siteList);
+ const selecting=canSelectBatch&&(!optIn||selection.enabled)&&columnFilters.lifecycle?.[0]!=='Decommissioned';
  return <>
-  <TableView id={id} toolbarHeader={toolbarHeader||(customize&&selecting?<DeviceSelectionButton selecting finish onClick={selection.finish}/>:undefined)} title="Devices" primaryColumn={responsive&&!compact?undefined:'host'} rows={rows} countLabels={['device','devices']} totalCount={totalDeviceCount} catalog={responsive}
+  <TableView id={id} toolbarHeader={siteList?(selecting?<div className="directory-selection-heading">{toolbarHeader}<DeviceSelectionButton selecting finish onClick={selection.finish}/></div>:undefined):toolbarHeader||(customize&&selecting?<DeviceSelectionButton selecting finish onClick={selection.finish}/>:undefined)}
+   toolbarLeading={siteList&&!selecting?(_matched,{closeFilters})=><div className="directory-selection-heading">{toolbarHeader}
+    {canSelectBatch&&columnFilters.lifecycle?.[0]!=='Decommissioned'&&<DeviceSelectionButton id={id+'-select-devices'} selecting={false} onClick={()=>selection.toggle(false,closeFilters)}/>}</div>:undefined} title="Devices" primaryColumn={responsive&&!compact?undefined:'host'} rows={rows} countLabels={['device','devices']} totalCount={totalDeviceCount} catalog={responsive} density={(customize&&!servers||siteList&&assets.some(a=>deviceTeamLabel(a).length>16))?"multiline":"standard"}
    compactColumns={customize?['host','open']:responsive?['host']:undefined} batchActionColumns={responsive&&compact?['host']:undefined}
    emptyMessage={siteList&&!assets.length?'This site has no devices.':!assets.length?emptyMessage:undefined}
    searchState={siteList?[siteList.state.query,query=>siteList.update(()=>({query}))]:undefined}
@@ -185,11 +189,11 @@ export function LiveDevices({id,toolbarHeader,assets,customer,customers,detailHr
  </>;
 }
 
-export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSaved}){
+export function DeviceRecord({asset,customer,canDecommission=false,onSaved}){
  const site=customer.locations.find(s=>s.site_id===asset.site_id);
  const customerHref='#/customers/'+encodeURIComponent(customer.id);
  return <>
-  <Grid fullWidth withRowGap>
+  <Grid fullWidth withRowGap className="inventory-device-record">
    <Column sm={4} md={4} lg={8}><section aria-label="Assignment"><h2>Assignment</h2><dl className="record-facts">
     <div><dt>Team</dt><dd>{deviceTeamLabel(asset)}</dd></div>
     <div><dt>Customer</dt><dd><Link href={customerHref}>{customer.customer}</Link></dd></div>
@@ -204,9 +208,8 @@ export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSa
     <div><dt>{servers?'Installed build':'Installed firmware'}</dt><dd>{firmwareLabel(asset.vendor,asset.product,asset.version,asset.model)}</dd></div>
     <div><dt>Status</dt><dd>{asset.retired_at?'Decommissioned':'Active'}</dd></div>
    </dl></section></Column>
-   {(editHref||canDecommission&&!asset.retired_at)&&<Column sm={4} md={8} lg={16}>
+   {canDecommission&&!asset.retired_at&&<Column sm={4} md={8} lg={16}>
     <div className="inventory-device-actions">
-     {editHref&&<Button kind="secondary" renderIcon={Edit} href={editHref}>Edit device</Button>}
      {canDecommission&&!asset.retired_at&&<DeviceLifecycle key={asset.id} asset={asset} customer={customer} onSaved={onSaved}
       canEdit={false} canRemove={false} retireText/>}
     </div>
@@ -215,46 +218,85 @@ export function DeviceRecord({asset,customer,editHref,canDecommission=false,onSa
  </>;
 }
 
-const productKeys={'PAN-OS':'pan-os','Cisco ISE':'ise','Cisco IOS':'ios','Cisco IOS XE':'ios_xe','Cisco AireOS':'aireos','FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems'};
-export function NewLiveDevice({customer,onSaved,onCancel,siteId}){
+const productKeys={'PAN-OS':'pan-os','Cisco ISE':'ise','Cisco IOS':'ios','Cisco IOS XE':'ios_xe','Cisco AireOS':'aireos','FortiOS':'fortios','FortiManager':'fortimanager','FortiClient EMS':'forticlient_ems',
+ 'FortiAnalyzer':'fortianalyzer','FortiAuthenticator':'fortiauthenticator','FortiSwitchOS':'fortiswitch',
+ 'FortiAP':'fortiap','FortiAP-W2':'fortiap_w2','FortiMail':'fortimail','FortiProxy':'fortiproxy','FortiWeb':'fortiweb','FortiADC':'fortiadc','FortiPAM':'fortipam','FortiDeceptor':'fortideceptor',
+ 'Cisco ASA':'asa','Cisco FTD':'ftd','Meraki MX':'meraki_mx','Meraki Z':'meraki_z','Meraki MR':'meraki_mr','Meraki MS':'meraki_ms'};
+export function NewLiveDevice({customer,onSaved,onCancel,siteId,customerOptions,workspace,onCustomerChange,locationStatus,locationFeedback}){
  const [site,setSite]=useState(siteId??''),[hostname,setHostname]=useState(''),[id,setId]=useState(''),[model,setModel]=useState('');
- const [product,setProduct]=useState(''),[version,setVersion]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const publicProducts=Object.fromEntries(catalogProducts.map(item=>[item.product,item]));
- const products=[...Object.keys(productKeys),...Object.keys(publicProducts)];
- const vendor=publicProducts[product]?.key??(product==='PAN-OS'?'palo_alto':product.startsWith('Cisco ')?'cisco':'fortinet');
- const productKey=publicProducts[product]?product.toLowerCase():productKeys[product];
- const valid=Boolean(site&&hostname.trim()&&product&&version?.trim());
+ const [vendor,setVendor]=useState(''),[product,setProduct]=useState(''),[version,setVersion]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[duplicateId,setDuplicateId]=useState(false);
+ const publicProducts={...Object.fromEntries(catalogProducts.map(item=>[item.product,item])),
+  'AOS-CX':{key:'hpe'},'AOS-Switch (AOS-S)':{key:'hpe',productKey:'aos-s'},'RouterOS':{key:'mikrotik'},'pfSense CE':{key:'netgate'},'pfSense Plus':{key:'netgate'},
+  'Junos Space':{key:'juniper'},'EdgeRouter':{key:'ubiquiti'},'UniFi Protect Cameras':{key:'ubiquiti'},'UniFi Protect Application':{key:'ubiquiti'}};
+ const vendorForProduct=name=>publicProducts[name]?.key??(name==='PAN-OS'?'palo_alto':(name.startsWith('Cisco ')||name.startsWith('Meraki '))?'cisco':'fortinet');
+ const products=[...new Set([...Object.keys(productKeys),...Object.keys(publicProducts)])];
+ const vendors=[...new Set(products.map(vendorForProduct))].sort((a,b)=>displayVendor(a).localeCompare(displayVendor(b)));
+ const availableProducts=products.filter(name=>vendorForProduct(name)===vendor).sort((a,b)=>a.localeCompare(b));
+ const productKey=publicProducts[product]?(publicProducts[product].productKey??product.toLowerCase()):productKeys[product];
+ const activeSites=customer?.locations.filter(s=>!s.retired_at)??[];
+ const siteDisabled=!customer||locationStatus==='loading'||locationStatus==='error'||!activeSites.length||busy;
+ const valid=Boolean(customer&&!siteDisabled&&activeSites.some(s=>s.site_id===site)&&hostname.trim()&&
+  productKey&&availableProducts.includes(product)&&version?.trim()&&!duplicateId);
+ const softwareOnly=['UniFi Network Application','UniFi OS Server','UniFi Protect Application','Junos Space'].includes(product);
+ function changeCustomer(selected){
+  if(selected?.id===workspace?.id)return;
+  setSite('');setError('');setDuplicateId(false);onCustomerChange(selected?.id??'');
+ }
+ function changeVendor(selected){
+  if((selected??'')===vendor)return;
+  setVendor(selected??'');setProduct('');setModel('');setVersion('');
+ }
+ function changeProduct(selected){
+  if((selected??'')===product)return;
+  setProduct(selected??'');setModel('');setVersion('');
+ }
  async function submit(event){
   event.preventDefault();
   if(!valid||busy)return;
-  setBusy(true);setError('');
+  setBusy(true);setError('');setDuplicateId(false);
   try{
    const created=await api('/api/assets'+workspaceQuery(customer),{method:'POST',json:{
     site_id:site,hostname:hostname.trim(),external_id:id.trim()||null,model:model.trim()||null,vendor,product:productKey,version:version.trim(),
    }});
    onSaved(created.id,site);
-  }catch(e){setError(e.code==='DUPLICATE_EXTERNAL_ID'?duplicateDeviceCmdbId:'The device could not be created. Check the hostname, site and permissions.');}
+  }catch(e){
+   if(e.code==='DUPLICATE_EXTERNAL_ID')setDuplicateId(true);
+   else setError('The device could not be created. Check the hostname, site and permissions.');
+  }
   finally{setBusy(false);}
  }
- return <form onSubmit={submit}><Grid fullWidth withRowGap>
-  <Column sm={4} md={4} lg={6}><TextInput id="new-device-host" required labelText="Hostname" value={hostname} onChange={e=>setHostname(e.target.value)} maxLength={253}/></Column>
-  <Column sm={4} md={4} lg={6}><TextInput id="new-device-id" labelText={deviceCmdbIdOptionalLabel} helperText={deviceCmdbIdHelp} value={id} onChange={e=>setId(e.target.value)} maxLength={120}/></Column>
-  <Column sm={4} md={4} lg={6}><TextInput id="new-device-customer" labelText="Customer" value={customer.customer} readOnly/></Column>
-  <Column sm={4} md={4} lg={6}><Select id="new-device-site" labelText="Site" value={site} required onChange={e=>setSite(e.target.value)}>
-   <SelectItem value="" text="Select an existing site" disabled/>{customer.locations.filter(s=>!s.retired_at).map(s=><SelectItem key={s.site_id} value={s.site_id} text={s.site}/>)}
-  </Select></Column>
-  <Column sm={4} md={4} lg={6}><Select id="new-device-product" labelText="Software family" value={product} required onChange={e=>{setProduct(e.target.value);setModel('');setVersion('');}}>
-   <SelectItem value="" text="Select a product" disabled/>{products.map(name=><SelectItem key={name} value={name} text={name}/>)}
-  </Select></Column>
-  {!['UniFi Network Application','UniFi OS Server'].includes(product)&&<Column sm={4} md={4} lg={6}><DeviceModelPicker key={product} id="new-device-model"
-   workspace={customer.id} vendor={vendor} family={productKey} value={model} onChange={setModel} disabled={busy}/></Column>}
-  <Column sm={4} md={4} lg={6}><DeviceFirmwarePicker id="new-device-firmware"
-   vendor={displayVendor(vendor)} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></Column>
-  <Column sm={4} md={8} lg={16}><Stack gap={4}>
-   <p>You can record installed firmware even when the catalog is empty. Use CSV import for other software families.</p>
+ return <form className="device-form" onSubmit={submit}>
+  <DeviceFormSection title="Location">
+   <DeviceFormField>{customerOptions?<DeviceFormPicker id="new-device-workspace" label="Customer" items={customerOptions} selectedItem={workspace}
+    placeholder="Select a customer" itemToString={w=>w?(w.customer_code?w.name+' ('+w.customer_code+')':w.name):''}
+    onChange={changeCustomer} disabled={busy}/>:<TextInput id="new-device-customer" labelText="Customer" value={customer?.customer??''} readOnly/>}</DeviceFormField>
+   <DeviceFormField><DeviceSitePicker id="new-device-site" sites={activeSites} value={site} onChange={setSite}
+    disabled={siteDisabled} placeholder={!customer?'Select a customer first':locationStatus==='loading'?'Loading sites…':locationStatus==='error'?'Sites unavailable':'Select a site'}
+    helperText={customer&&locationStatus!=='loading'&&locationStatus!=='error'&&!activeSites.length?'Create a site under this customer before adding a device.':undefined}/></DeviceFormField>
+   {locationFeedback&&<Column sm={4} md={8} lg={12}>{locationFeedback}</Column>}
+  </DeviceFormSection>
+  <DeviceFormSection title="Device">
+   <DeviceFormField><TextInput id="new-device-host" required labelText="Hostname" value={hostname} onChange={e=>setHostname(e.target.value)} maxLength={253} disabled={busy}/></DeviceFormField>
+   <DeviceFormField><TextInput id="new-device-id" labelText={deviceCmdbIdOptionalLabel}
+    invalid={duplicateId} invalidText={duplicateDeviceCmdbId} value={id} onChange={e=>{setId(e.target.value);setDuplicateId(false);}} maxLength={120} disabled={busy}/></DeviceFormField>
+  </DeviceFormSection>
+  <DeviceFormSection title="Hardware and software">
+   <DeviceFormField><Dropdown id="new-device-vendor" titleText="Vendor" aria-required label="Select a vendor" items={vendors} itemToString={item=>displayVendor(item)??''}
+    selectedItem={vendor||null} onChange={({selectedItem})=>changeVendor(selectedItem)} disabled={busy}/></DeviceFormField>
+   <DeviceFormField><DeviceFormPicker id="new-device-product" label="Software family" placeholder={vendor?'Select a software family':'Select a vendor first'}
+    items={availableProducts} selectedItem={product||null} onChange={changeProduct} disabled={!vendor||busy}
+    helperText={vendor&&!product?'Use CSV import for other software families.':undefined}/></DeviceFormField>
+   {!softwareOnly&&<DeviceFormField><DeviceModelPicker key={(customer?.id??'')+'|'+product} id="new-device-model"
+    workspace={customer?.id} vendor={vendor} family={productKey} value={model} onChange={setModel} disabled={!product||busy}
+    label="Model (optional)" placeholder={product?'Search or enter a model':'Select a software family first'}
+    allowCatalogManagement={Boolean(customer&&productKey)}/></DeviceFormField>}
+   <DeviceFormField><DeviceFirmwarePicker key={product} id="new-device-firmware"
+    vendor={displayVendor(vendor)} product={product} model={model} value={version} onChange={setVersion} disabled={!product||busy}/></DeviceFormField>
+  </DeviceFormSection>
+  <Grid fullWidth><Column sm={4} md={8} lg={12}><Stack gap={4} className="device-form-actions">
    {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
-   <Stack orientation="horizontal" gap={3}><Button type="submit" disabled={!valid||busy} renderIcon={Add}>Add device</Button>
-    <Button kind="secondary" disabled={busy} onClick={onCancel}>Cancel</Button></Stack>
-  </Stack></Column>
- </Grid></form>;
+   <Stack orientation="horizontal" gap={3} className="device-form-buttons"><Button type="submit" disabled={!valid||busy} renderIcon={Add}>Add device</Button>
+    <Button kind="secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</Button></Stack>
+  </Stack></Column></Grid>
+ </form>;
 }

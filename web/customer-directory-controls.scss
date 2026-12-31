@@ -20,4 +20,9 @@
   justify-content:flex-end;
   flex:1 0 100%;
  }
+ .cds--toolbar-content:has(> .directory-toolbar-actions) > .table-search-actions {
+  flex:0 1 auto;
+ }
+ .directory-toolbar-actions {flex-basis:100%;}
+
 }

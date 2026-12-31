@@ -8,11 +8,15 @@ their credentials.
 
 ## Enable the source
 
-Open **Settings → Sources → Vendor modules** and enable Microsoft as an
+Open **Settings → Sources → Vendors** and enable Microsoft as an
 Operator. This starts automatic Microsoft advisory sync; it is off by default.
-A manual release month can also be requested in the expanded Microsoft vendor row while
-the module is enabled. Offline Compose
-disables the Microsoft worker and both source controls.
+Expand Microsoft to check release status and coverage. Offline Compose
+disables the Microsoft worker and automatic sync.
+
+For troubleshooting, an operator with source sync permission can request
+one month with an authenticated, CSRF-protected
+`POST /api/sources/msrc?month=YYYY-MM` while the module is enabled and online.
+Check `GET /api/sources/msrc` for progress.
 
 The worker uses the public [MSRC Security Updates CVRF API][msrc] and
 [Windows Server release information][release]. No API key is required.
@@ -91,7 +95,7 @@ close a finding as current. Catalog corrections affecting the installed/fix
 rows invalidate the finding and queue reevaluation; adding a new unrelated
 release does not reopen a proven finding. Review a stale observation by
 re-importing a current inventory record; review stale source evidence by
-refreshing its month or enabling automatic sync.
+checking automatic sync and release status in **Sources**.
 
 The default seven-day freshness thresholds are **Beacon policy defaults, not
 Microsoft standards**. Administrators may set these in the Compose environment

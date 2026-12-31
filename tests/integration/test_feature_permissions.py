@@ -127,6 +127,7 @@ def test_feature_permission_matrix_and_revocation(tenant_context, monkeypatch, t
         assert user.get("/api/advisories", params={"area": "servers"}).status_code == 200
         assert user.get("/api/assets", params={"area": "servers"}).status_code == 403
         assert user.get("/api/sources/msrc").status_code == 403
+        assert user.get("/api/sources/sync-history").status_code == 403
         assert user.get("/api/settings/maintenance").status_code == 403
         assert user.get("/api/system/accounts").status_code == 403
         assert user.get("/api/findings/export.csv").status_code == 403
@@ -139,7 +140,7 @@ def test_feature_permission_matrix_and_revocation(tenant_context, monkeypatch, t
             anonymous.get(
                 "/api/advisories", headers={"Authorization": "Bearer synthetic-invalid"}
             ).status_code
-            == 403
+            == 401
         )
         assign(editor)
         assert set(user.get("/auth/session").json()["feature_permissions"]) == {
@@ -247,6 +248,8 @@ def test_feature_permission_matrix_and_revocation(tenant_context, monkeypatch, t
         assert user.post("/api/assets", params=scope, headers=csrf(user), json=body).status_code == 403
         assign(settings_reader)
         assert user.get("/api/settings/smtp").status_code == 200
+        assert user.get("/api/sources/sync-history?limit=1").status_code == 200
+        assert user.get("/api/sources/sync-history?vendor=invalid").status_code == 422
         assert user.get("/api/settings/vulnerability-notifications").status_code == 403
         assert user.put("/api/settings/vulnerability-notifications", headers=csrf(user), json={
             "enabled": False, "critical": True, "kev": True, "recipient": None,

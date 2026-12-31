@@ -1,3 +1,4 @@
+import {targetGeometry} from './standalone-target.mjs';
 import {expect,test} from '@playwright/test';
 
 const vector='CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U';
@@ -56,21 +57,24 @@ for(const width of [1512,1065,390,320])test('archive severity and vendor names a
  await page.goto('/#/advisories/'+encodeURIComponent('palo_alto:'+pan.advisory_id));
  await expect(page.getByText('CVSS 4.0 Base + Threat',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Severity',{exact:true}).locator('.severity-pill')).toContainText('5.2');
- await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
- const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
+ await page.getByRole('tab',{name:'Vendor advisory',exact:true}).press('Enter');
+ const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
+ await dialog.getByRole('button',{name:'CVSS and identifiers'}).press('Enter');
  await expect(dialog.getByText('CVSS vector',{exact:true})).toBeVisible();
  await expect(dialog.getByText(vector,{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('archive-rating-details.png'),animations:'disabled'});
+ if(width===390||width===320)for(const link of [page.getByRole('link',{name:pan.advisory_id,exact:true}),dialog.getByRole('link',{name:'CISA Known Exploited Vulnerabilities catalog',exact:true})]){const geometry=await targetGeometry(link);console.log('ARCHIVE_TARGET',width,JSON.stringify(geometry));expect(geometry.pass).toBe(true);}
  await page.goto('/#/advisories/'+encodeURIComponent('ubiquiti:'+unifi.advisory_id));
  await expect(page.getByRole('heading',{name:unifi.title,exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
+ await page.getByRole('tab',{name:'Vendor advisory',exact:true}).press('Enter');
  await expect(dialog.getByText('Display title derived from the CNA affected products and problem type.')).toBeVisible();
  await expect(dialog.getByRole('link',{name:'Security Advisory Bulletin 074'})).toHaveAttribute('href',bulletin);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('unifi-title-details.png'),animations:'disabled'});
  await page.goto('/#/advisories/'+encodeURIComponent('juniper:'+juniper.advisory_id));
  await expect(page.getByLabel('Severity',{exact:true}).locator('.severity-pill')).toContainText('8.2');
- await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
+ await page.getByRole('tab',{name:'Vendor advisory',exact:true}).press('Enter');
+ await dialog.getByRole('button',{name:'CVSS and identifiers'}).press('Enter');
  await expect(dialog.getByText(juniperVector,{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('juniper-rating-details.png'),animations:'disabled'});
@@ -82,11 +86,11 @@ const scenarioCases=[
    {lang:'sv',value:'Det valfria gränssnittet är aktiverat.'}]},
  {vendor:'juniper',advisory_id:'CVE-2099-111116',title:'Synthetic Junos one-scenario rating',score:5.4,severity:'MEDIUM',count:1,
   scenarios:[{lang:'en',value:'One source-declared deployment condition.'}]},
- {vendor:'palo_alto',advisory_id:'CVE-2099-111117',title:'Synthetic unmatched critical scenario',score:9.8,severity:'CRITICAL',count:3,
+ {vendor:'palo_alto',advisory_id:'CVE-2099-111117',title:'Synthetic unmatched critical scenario with a deliberately long gateway advisory title that wraps naturally at narrow screen widths',score:9.3,severity:'CRITICAL',count:3,
   scenarios:[{lang:'en',value:'Critical score applies only to this published scenario.'}]},
 ].map((sample,i)=>({vendor:sample.vendor,advisory_id:sample.advisory_id,title:sample.title,
  affected_products:[i===1?'Junos OS':'PAN-OS'],advisory_severity:sample.severity,advisory_cvss_base_score:null,
- advisory_cvss_rating:{cvss_version:'4.0',kind:'CVSS-B',severity:sample.severity,score:sample.score,vector:juniperVector,
+ advisory_cvss_rating:{cvss_version:'4.0',kind:i===2?'CVSS-BT':'CVSS-B',severity:sample.severity,score:sample.score,vector:i===2?vector:juniperVector,
   source_pointer:'/containers/cna/metrics/0/cvssV4_0',scope:'scenario',scenario_count:sample.count,scenarios:sample.scenarios},
  source_url:'https://www.cve.org/CVERecord?id='+sample.advisory_id,cves:[sample.advisory_id],published_date:'2026-12-01',
  content_sha256:String(i+5).repeat(64),vendor_summary:'Synthetic advisory with vendor-reported scenario evidence.'}));
@@ -100,7 +104,7 @@ const matchedScenarios=[...scenarioCases.slice(0,2),commonFortinet].map((a,i)=>(
  open_decisions:1,affected_assets:1,completed_decisions:0,unresolved_assets:0,
  // A finding summary cannot override the verified advisory catalog rating.
  advisory_severity:'LOW',advisory_cvss_base_score:1.0,tenant_id:'lab',asset_id:'synthetic-'+i}));
-for(const width of [1512,1065,390,320])test('published scenario score remains explicit in matched advisory work at '+width,async({page},info)=>{
+for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1512,true],[390,true],[320,true]])test('starred scenario score stays compact and evidence remains accessible at '+width+(light?' light':' dark'),async({page},info)=>{
  await page.setViewportSize({width,height:900});
  const writes=[];
  await page.route(/\/(?:auth|api)\//,route=>{
@@ -129,21 +133,25 @@ for(const width of [1512,1065,390,320])test('published scenario score remains ex
   }
  });
  await page.goto('/#/advisories');
- await expect(page.locator('html')).toHaveClass('cds--g100');
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
  const table=page.getByRole('table',{name:'Advisories',exact:true});
  const row=sample=>table.getByRole('row').filter({hasText:sample.title});
  await expect(page.getByRole('tab',{name:'Work remaining',exact:true})).toHaveAttribute('aria-selected','true');
  await expect(row(highScenario)).toBeVisible();await expect(row(mediumScenario)).toBeVisible();
  await expect(row(criticalScenario)).toHaveCount(0);
- const verify=async(sample,scope)=>{
-  const pill=row(sample).locator('.severity-pill');
+ const verify=async(sample,scope,container=row(sample))=>{
+  const pill=container.locator('.severity-pill');
   await expect(pill).toHaveAttribute('aria-label',new RegExp(scope));
   await expect(pill.getByTitle(new RegExp(scope))).toBeVisible();
   await expect(pill).toContainText(sample.advisory_cvss_rating.score.toFixed(1)+'*');
-  await expect(row(sample).getByText('Scenario',{exact:true})).toBeVisible();
+  await expect(container.getByText('Scenario',{exact:true})).toHaveCount(0);
+  await expect(container.getByRole('button',{name:/scenario score/i})).toHaveCount(0);
+  await expect(pill.locator('.cds--definition-term')).toHaveCount(0);
   expect(await pill.evaluate(el=>{
    const cell=el.closest('td'), bounds=el.getBoundingClientRect();
-   return bounds.right<=cell.getBoundingClientRect().right+1&&bounds.right<=innerWidth+1&&bounds.left>=0;
+   const label=el.querySelector('.cds--tag__label');
+   return (!cell||bounds.right<=cell.getBoundingClientRect().right+1)&&bounds.right<=innerWidth+1&&bounds.left>=0&&label.scrollWidth<=label.clientWidth+1;
   })).toBe(true);
  };
  await verify(highScenario,'Highest published scenario score');
@@ -157,11 +165,11 @@ for(const width of [1512,1065,390,320])test('published scenario score remains ex
  await page.screenshot({path:info.outputPath('scenario-work-remaining.png'),animations:'disabled'});
  const filters=page.getByRole('button',{name:'Filter advisories',exact:true});
  await filters.click();
- const panel=page.getByRole('complementary',{name:'Advisory filters'}),severity=panel.getByRole('group',{name:'Severity',exact:true});
- await severity.getByRole('checkbox',{name:'High',exact:true}).press('Space');
+ const panel=page.getByRole('complementary',{name:'Advisory filters'}),severity=panel.getByRole('combobox',{name:/^Severity/});
+ await severity.press('Enter');await panel.getByRole('option',{name:'High',exact:true}).click();
  await expect(row(highScenario)).toBeVisible();await expect(row(commonFortinet)).toBeVisible();await expect(row(mediumScenario)).toHaveCount(0);
- await severity.getByRole('checkbox',{name:'High',exact:true}).press('Space');
- await severity.getByRole('checkbox',{name:'Medium',exact:true}).press('Space');
+ await panel.getByRole('option',{name:'High',exact:true}).click();
+ await panel.getByRole('option',{name:'Medium',exact:true}).click();
  await expect(row(mediumScenario)).toBeVisible();await expect(row(highScenario)).toHaveCount(0);await expect(row(commonFortinet)).toHaveCount(0);
  await panel.getByRole('button',{name:'Close filters',exact:true}).press('Enter');
  await page.getByRole('button',{name:'Reset filters',exact:true}).click();
@@ -172,26 +180,32 @@ for(const width of [1512,1065,390,320])test('published scenario score remains ex
  await page.screenshot({path:info.outputPath('scenario-all.png'),animations:'disabled'});
  await page.goto('/#/');
  const priority=page.getByRole('table',{name:'Priority advisories',exact:true});
- await expect(priority.getByRole('row').filter({hasText:highScenario.title}).getByText('Scenario',{exact:true})).toBeVisible();
+ await verify(highScenario,'Highest published scenario score',priority.getByRole('row').filter({hasText:highScenario.title}));
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('scenario-overview.png'),animations:'disabled'});
- for(const sample of [highScenario,mediumScenario]){
+ for(const sample of [highScenario,mediumScenario,criticalScenario]){
   const rating=sample.advisory_cvss_rating,scope=rating.scenario_count>1?'Highest published scenario score':'Published scenario score';
   await page.goto('/#/advisories/'+encodeURIComponent(sample.vendor+':'+sample.advisory_id));
-  await expect(page.getByText(scope,{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Severity',{exact:true}).locator('.severity-pill')).toContainText(rating.score.toFixed(1)+'*');
-  await expect(page.getByText('synthetic-edge.example.test',{exact:true})).toBeVisible();
-  const details=page.getByRole('button',{name:'Details',exact:true});
-  if(width>670)await details.press('Enter');else await details.click();
-  const dialog=page.getByRole('dialog',{name:'Vendor advisory details'}),evidence=dialog.getByLabel('Vendor CVSS rating');
+  await expect(page.getByText(scope,{exact:true})).toHaveCount(0);
+  await verify(sample,scope,page.getByLabel('Severity',{exact:true}));
+  if(sample===criticalScenario)await expect(page.getByText('CVSS 4.0 Base + Threat',{exact:true})).toBeVisible();
+  else await expect(page.getByText('synthetic-edge.example.test',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('scenario-detail-'+rating.scenario_count+'.png'),animations:'disabled'});
+  const details=page.getByRole('tab',{name:'Vendor advisory',exact:true});
+  if(sample===mediumScenario)await details.press('Enter');else await details.click();
+  const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true}),evidence=dialog.getByLabel('Vendor CVSS rating');
+  await dialog.getByRole('button',{name:'CVSS and identifiers'}).press('Enter');
   await expect(evidence.getByText(scope+'; not a general rating.',{exact:true})).toBeVisible();
   await expect(evidence.getByText('Published scenario scores',{exact:true})).toBeVisible();
   await expect(evidence.locator('dd').filter({hasText:new RegExp('^'+rating.scenario_count+'$')})).toBeVisible();
   for(const scenario of rating.scenarios)await expect(evidence.getByText(scenario.value,{exact:true})).toHaveAttribute('lang',scenario.lang);
-  await expect(evidence.getByText(juniperVector,{exact:true})).toBeVisible();
+  await expect(evidence.getByText(rating.vector,{exact:true})).toBeVisible();
+  await expect(dialog.getByText(sample.content_sha256,{exact:true})).toHaveCount(0);
+  await expect(dialog.getByText('Source revision',{exact:true})).toHaveCount(0);
+  await expect(evidence.getByText('Vendor CVSS '+rating.cvss_version+' '+rating.kind,{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await page.screenshot({path:info.outputPath('scenario-details-'+rating.scenario_count+'.png'),animations:'disabled'});
-  await page.keyboard.press('Escape');await expect(details).toBeFocused();
+  await page.getByRole('tab',{name:'Devices',exact:true}).press('Enter');await expect(page.getByRole('tab',{name:'Devices',exact:true})).toBeFocused();
  }
  await page.goto('/#/advisories/'+encodeURIComponent(commonFortinet.vendor+':'+commonFortinet.advisory_id));
  await expect(page.getByText('Common CVSS 3.1 base score (2 CVEs)',{exact:true})).toBeVisible();

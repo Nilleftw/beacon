@@ -112,10 +112,11 @@ class Provider:
 
 
 @pytest.fixture
-def scenario(tenant_context, tmp_path, monkeypatch):  # noqa: F811
+def scenario(tenant_context, tmp_path, monkeypatch, request):  # noqa: F811
     owner, _, workspace, _, operator, _ = tenant_context
     local = LocalAuthSettings(ORIGIN, "synthetic-local-session-secret-thirty-two-characters", "operator",
-                              hash_password(PASSWORD), operator.id, workspace)
+                              hash_password(PASSWORD), operator.id, workspace,
+                              session_minutes=getattr(request, "param", 480))
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
     tmp_path.chmod(0o700)
@@ -406,3 +407,190 @@ def test_renewal_absolute_cap_and_missing_consent_credential(scenario):
             assert not conn.scalar(select(AuthSession.id_hash).where(
                 AuthSession.principal_id == provider.person,
             ))
+
+
+def test_renewal_records_explicit_activity_and_coalesces_tabs(scenario):
+    owner, app, _, provider, _, signin, record, due = scenario
+    with TestClient(app, base_url=ORIGIN) as browser:
+        signin(browser)
+        initial = record(browser)
+        assert initial["idle_timeout_minutes"] == 30
+        assert initial["last_activity_at"] == initial["created_at"]
+        # Routine reads and rapid user events do not prolong the idle deadline.
+        assert browser.get("/auth/session").json()["authenticated"]
+        assert touch(browser).status_code == 204
+        assert record(browser)["last_activity_at"] == initial["last_activity_at"]
+        with owner.begin() as conn:
+            conn.execute(update(AuthSession).where(AuthSession.id_hash == initial["id_hash"]).values(
+                last_activity_at=initial["created_at"] - timedelta(minutes=1),
+            ))
+        due(browser)
+        provider.started, provider.release = threading.Event(), threading.Event()
+        with TestClient(app, base_url=ORIGIN, cookies=dict(browser.cookies)) as other:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(touch, browser)
+                assert provider.started.wait(10)
+                try:
+                    claimed = record(browser)
+                    assert claimed["last_activity_at"] > initial["last_activity_at"]
+                    assert touch(other).status_code == 204
+                    assert record(browser)["last_activity_at"] == claimed["last_activity_at"]
+                finally:
+                    provider.release.set()
+                assert pending.result(10).status_code == 204
+        # The provider response itself did not postpone the idle deadline.
+        final = record(browser)
+        assert final["last_activity_at"] == claimed["last_activity_at"]
+        assert final["entra_idle_expires_at"] == claimed["entra_idle_expires_at"]
+        assert final["absolute_expires_at"] == initial["absolute_expires_at"]
+        assert provider.count == 1
+
+
+def test_fixed_entra_captures_finite_nonrenewable_bound(scenario):
+    _, app, _, provider, _, signin, record, _ = scenario
+    with TestClient(app, base_url=ORIGIN) as browser:
+        reply = signin(browser, fixed=True)
+        row = record(browser)
+        assert row["idle_timeout_minutes"] == 30
+        assert row["last_activity_at"] == row["created_at"]
+        assert row["expires_at"] == row["absolute_expires_at"]
+        assert row["expires_at"] <= datetime.fromtimestamp(provider.issued, UTC) + timedelta(minutes=30)
+        age = int((row["absolute_expires_at"] - row["created_at"]).total_seconds())
+        assert sum(f"Max-Age={age}" in cookie for cookie in reply.headers.get_list("set-cookie")) == 3
+        assert touch(browser).status_code == 401
+        assert record(browser)["expires_at"] == row["expires_at"]
+
+
+def update_policy(admin, idle, maximum):
+    response = admin.put("/api/settings/session-policy", json={
+        "idle_minutes": idle, "maximum_minutes": maximum,
+    }, headers=headers(admin))
+    assert response.status_code == 200, response.text
+    assert response.json()["effective_idle_minutes"] == idle
+    assert response.json()["effective_maximum_minutes"] == maximum
+
+
+def login_admin(admin):
+    response = admin.post("/auth/local/login", json={"username": "operator", "password": PASSWORD},
+                          headers={"Origin": ORIGIN})
+    assert response.status_code == 204, response.text
+
+
+def test_configured_enforced_idle_absolute_and_role_freshness(scenario):
+    from beacon.session_policy import save_policy
+
+    owner, app, _, provider, _, signin, record, due = scenario
+    try:
+        with TestClient(app, base_url=ORIGIN) as browser, TestClient(app, base_url=ORIGIN) as admin:
+            login_admin(admin)
+            update_policy(admin, 12, 720)
+            reply = signin(browser)
+            assert sum("Max-Age=43200" in cookie for cookie in reply.headers.get_list("set-cookie")) == 3
+            row = record(browser)
+            assert row["idle_timeout_minutes"] == 12
+            assert row["absolute_expires_at"] - row["created_at"] == timedelta(hours=12)
+            assert row["entra_idle_expires_at"] - row["last_activity_at"] == timedelta(minutes=12)
+            role_bound = datetime.fromtimestamp(provider.issued, UTC) + timedelta(minutes=30)
+            assert row["entra_role_expires_at"] <= role_bound
+            due(browser)
+            provider.roles = ["Beacon.Viewer"]
+            assert touch(browser).status_code == 200
+            renewed = record(browser)
+            assert renewed["idle_timeout_minutes"] == 12
+            assert renewed["absolute_expires_at"] == row["absolute_expires_at"]
+            assert renewed["entra_idle_expires_at"] <= renewed["last_activity_at"] + timedelta(minutes=12)
+            assert browser.get("/auth/session").json()["entra_role"] == "viewer"
+            assert browser.post("/auth/logout", headers=headers(browser)).status_code == 204
+            signin(browser, fixed=True)
+            fixed = record(browser)
+            assert fixed["expires_at"] == fixed["absolute_expires_at"]
+            assert fixed["expires_at"] - fixed["created_at"] == timedelta(minutes=12)
+            assert touch(browser).status_code == 401
+    finally:
+        with owner.begin() as conn:
+            save_policy(conn, 30, 480, None)
+
+
+def test_tightening_during_provider_call_preserves_bounds_and_no_resurrection(scenario):
+    from beacon.session_policy import save_policy
+
+    owner, app, _, provider, _, signin, record, due = scenario
+    try:
+        with TestClient(app, base_url=ORIGIN) as browser, TestClient(app, base_url=ORIGIN) as admin:
+            login_admin(admin)
+            update_policy(admin, 30, 480)
+            signin(browser)
+            due(browser)
+            provider.started, provider.release = threading.Event(), threading.Event()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(touch, browser)
+                assert provider.started.wait(10)
+                try:
+                    update_policy(admin, 5, 15)
+                    clamped = record(browser)
+                    assert clamped["idle_timeout_minutes"] == 5
+                    assert clamped["absolute_expires_at"] == clamped["created_at"] + timedelta(minutes=15)
+                    idle_bound = clamped["last_activity_at"] + timedelta(minutes=5)
+                    assert clamped["entra_idle_expires_at"] <= idle_bound
+                    # A later relaxation affects only new sessions.
+                    update_policy(admin, 60, 1440)
+                finally:
+                    provider.release.set()
+                assert pending.result(10).status_code == 204
+            final = record(browser)
+            assert final["last_activity_at"] == clamped["last_activity_at"]
+            assert final["idle_timeout_minutes"] == 5
+            assert final["absolute_expires_at"] == clamped["absolute_expires_at"]
+            assert final["entra_idle_expires_at"] == clamped["entra_idle_expires_at"]
+            # A fresh user session can expire while provider renewal is pending.
+            provider.started, provider.release = threading.Event(), threading.Event()
+            assert browser.post("/auth/logout", headers=headers(browser)).status_code == 204
+            signin(browser)
+            current = record(browser)
+            with owner.begin() as conn:
+                conn.execute(update(AuthSession).where(AuthSession.id_hash == current["id_hash"]).values(
+                    created_at=current["created_at"] - timedelta(minutes=20),
+                ))
+            due(browser)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(touch, browser)
+                assert provider.started.wait(10)
+                try:
+                    update_policy(admin, 5, 15)
+                    expired = record(browser)
+                    assert expired["absolute_expires_at"] <= datetime.now(UTC)
+                finally:
+                    provider.release.set()
+                response = pending.result(10)
+                assert response.status_code == 401 and "set-cookie" not in response.headers
+            assert browser.get("/auth/session").json()["authenticated"] is False
+    finally:
+        with owner.begin() as conn:
+            save_policy(conn, 30, 480, None)
+
+
+@pytest.mark.parametrize("scenario", [90], indirect=True)
+def test_entra_explicit_deployment_cap_applies_to_cookie_and_deadlines(scenario):
+    from beacon.session_policy import save_policy
+
+    owner, app, _, provider, _, signin, record, due = scenario
+    try:
+        with TestClient(app, base_url=ORIGIN) as browser, TestClient(app, base_url=ORIGIN) as admin:
+            login_admin(admin)
+            response = admin.put("/api/settings/session-policy", json={
+                "idle_minutes": 60, "maximum_minutes": 720,
+            }, headers=headers(admin))
+            assert response.status_code == 200, response.text
+            assert response.json()["effective_idle_minutes"] == 60
+            assert response.json()["effective_maximum_minutes"] == 90
+            reply = signin(browser)
+            assert sum("Max-Age=5400" in cookie for cookie in reply.headers.get_list("set-cookie")) == 3
+            row = record(browser)
+            assert row["absolute_expires_at"] - row["created_at"] == timedelta(minutes=90)
+            assert row["entra_idle_expires_at"] - row["last_activity_at"] == timedelta(minutes=60)
+            due(browser)
+            assert touch(browser).status_code == 204 and provider.count == 1
+            assert record(browser)["absolute_expires_at"] == row["absolute_expires_at"]
+    finally:
+        with owner.begin() as conn:
+            save_policy(conn, 30, 480, None)

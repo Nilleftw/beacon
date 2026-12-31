@@ -65,8 +65,8 @@ services:
         os.umask(0o077)
         address = bind_address()
         port = int(os.environ["BEACON_RUNTIME_HTTPS_PORT"])
-        if not 1024 <= port <= 65535:
-            sys.exit("BEACON_HTTPS_PORT must be 1024–65535.")
+        if port != 443 and not 1024 <= port <= 65535:
+            sys.exit("BEACON_HTTPS_PORT must be 443 or 1024–65535.")
         password = os.environ.pop("BEACON_RUNTIME_INITIAL_OPERATOR_PASSWORD", "")
         generated_first_start = False
         master = Path("/bootstrap/installation.json")
@@ -220,6 +220,8 @@ services:
       BEACON_INITIAL_VENDOR_MODULES: "${BEACON_INITIAL_VENDOR_MODULES:-}"
       BEACON_ADVISORY_HISTORY_YEARS: "${BEACON_ADVISORY_HISTORY_YEARS:-3}"
       BEACON_VENDOR_MODULES_ARCHIVE: "1"
+      BEACON_RUNTIME_PUBLIC_ORIGIN: ${BEACON_PUBLIC_ORIGIN:-${BEACON_RUNTIME_PUBLIC_ORIGIN:-}}
+      BEACON_RUNTIME_HTTPS_PORT: ${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}
       BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}
       BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED:-auto}}
     volumes:
@@ -244,6 +246,7 @@ services:
       - entra_graph_settings:/var/lib/beacon/entra-graph-settings:ro
       - checker_control:/var/lib/beacon/checker-control:ro
       - checker_credentials:/var/lib/beacon/checker-credentials:ro
+      - release_notices:/var/lib/beacon/release-notices:ro
 
   recover:
     <<: *app
@@ -267,6 +270,9 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      BEACON_RUNTIME_NETBOX_SETTINGS_DIR: /var/lib/beacon/netbox-secrets
+      BEACON_NETBOX_ALLOWED_ORIGIN: ${BEACON_NETBOX_ALLOWED_ORIGIN:-}
+      BEACON_NETBOX_AVAILABLE: "${BEACON_NETBOX_AVAILABLE:-1}"
       BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
       BEACON_VENDOR_MODULES_ARCHIVE: "1"
       BEACON_CVE_ARCHIVE_MODE: auto
@@ -279,17 +285,20 @@ services:
       BEACON_ENTRA_SYNC_AVAILABLE: "1"
       BEACON_RUNTIME_MAINTENANCE_STATUS_DIR: /var/lib/beacon/maintenance
       BEACON_RUNTIME_MAINTENANCE_REQUEST_DIR: /var/lib/beacon/maintenance-requests
+      BEACON_RUNTIME_RELEASE_NOTICE_DIR: /var/lib/beacon/release-notices
+      BEACON_RELEASE_CHECK_ENABLED: "${BEACON_RELEASE_CHECK_ENABLED:-1}"
       BEACON_RUNTIME_SMTP_SETTINGS_DIR: /var/lib/beacon/smtp-settings
       BEACON_RUNTIME_SMTP_HEARTBEAT_DIR: /var/lib/beacon/smtp-heartbeat
       BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL: ${BEACON_BOOTSTRAP_DATABASE_CREDENTIAL:-${BEACON_RUNTIME_BOOTSTRAP_DATABASE_CREDENTIAL:-0}}
       BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED:-auto}}
-      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}
+      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-${BEACON_PUBLIC_ORIGIN:-${BEACON_RUNTIME_PUBLIC_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}}}
       BEACON_RUNTIME_KEV_SYNC_DIR: /var/lib/beacon/kev-sync
       BEACON_RUNTIME_FORTINET_HISTORY_ENABLED: "${BEACON_FORTINET_HISTORY_ENABLED:-${BEACON_RUNTIME_FORTINET_HISTORY_ENABLED:-1}}"
       BEACON_RUNTIME_CISCO_CHECKER_CACHE: /var/lib/beacon/checker
       BEACON_RUNTIME_CISCO_CHECKER_DIR: /var/lib/beacon/checker-control
       BEACON_RUNTIME_CISCO_CHECKER_CREDENTIALS_DIR: /var/lib/beacon/checker-credentials
-      BEACON_LOCAL_SESSION_MINUTES: "${BEACON_LOCAL_SESSION_MINUTES-480}"
+      BEACON_LOCAL_SESSION_MINUTES: "${BEACON_LOCAL_SESSION_MINUTES-}"
+      BEACON_RUNTIME_PUBLIC_ORIGIN: ${BEACON_PUBLIC_ORIGIN:-${BEACON_RUNTIME_PUBLIC_ORIGIN:-}}
       BEACON_RUNTIME_BIND_ADDRESS: ${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}
       BEACON_RUNTIME_HTTPS_PORT: ${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}
       BEACON_LOCAL_PROXY_ORIGIN: "${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-}}"
@@ -300,11 +309,13 @@ services:
     ports:
       - "${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}:8443"
     volumes:
+      - netbox_secrets:/var/lib/beacon/netbox-secrets
       - vendor_modules:/var/lib/beacon/vendor-modules
       - entra_settings:/var/lib/beacon/entra-settings
       - entra_graph_settings:/var/lib/beacon/entra-graph-settings
       - maintenance_state:/var/lib/beacon/maintenance:ro
       - maintenance_requests:/var/lib/beacon/maintenance-requests
+      - release_notices:/var/lib/beacon/release-notices
       - smtp_settings:/var/lib/beacon/smtp-settings
       - smtp_heartbeat:/var/lib/beacon/smtp-heartbeat:ro
       - kev_sync:/var/lib/beacon/kev-sync
@@ -334,6 +345,7 @@ services:
         condition: service_completed_successfully
     environment:
       BEACON_RUNTIME_VENDOR_MODULES_DIR: /var/lib/beacon/vendor-modules
+      BEACON_RUNTIME_FORTIOS_SYNC_DIR: /var/lib/beacon/fortios-sync
       BEACON_RUNTIME_FORTIOS_CATALOG_PATH: /var/lib/beacon/fortios/fortios-releases.json
       BEACON_RUNTIME_FORTINET_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-fortinet/fortinet-lifecycle.json
       BEACON_RUNTIME_CISCO_LIFECYCLE_PATH: /var/lib/beacon/lifecycle-cisco/cisco-asa-lifecycle.json
@@ -341,6 +353,7 @@ services:
       - vendor_modules:/var/lib/beacon/vendor-modules
       - evaluator_config:/run/beacon/config:ro
       - fortios_catalog:/var/lib/beacon/fortios:ro
+      - fortios_sync:/var/lib/beacon/fortios-sync:ro
       - fortinet_lifecycle:/var/lib/beacon/lifecycle-fortinet:ro
       - cisco_lifecycle:/var/lib/beacon/lifecycle-cisco:ro
 
@@ -461,7 +474,7 @@ services:
     environment:
       BEACON_RUNTIME_SMTP_SETTINGS_DIR: /var/lib/beacon/smtp-settings
       BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED: ${BEACON_LOCAL_RECOVERY_ENABLED:-${BEACON_RUNTIME_LOCAL_RECOVERY_ENABLED:-auto}}
-      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}
+      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-${BEACON_PUBLIC_ORIGIN:-${BEACON_RUNTIME_PUBLIC_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}}}
       BEACON_RUNTIME_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${BEACON_RUNTIME_SMTP_ENABLED:-0}}
       BEACON_RUNTIME_SMTP_HOST: ${BEACON_SMTP_HOST:-${BEACON_RUNTIME_SMTP_HOST:-}}
       BEACON_RUNTIME_SMTP_PORT: ${BEACON_SMTP_PORT:-${BEACON_RUNTIME_SMTP_PORT:-}}
@@ -505,7 +518,7 @@ services:
         condition: service_completed_successfully
     environment:
       BEACON_RUNTIME_SMTP_SETTINGS_DIR: /var/lib/beacon/smtp-settings
-      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}
+      BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN: ${BEACON_LOCAL_RECOVERY_ORIGIN:-${BEACON_RUNTIME_LOCAL_RECOVERY_ORIGIN:-${BEACON_LOCAL_PROXY_ORIGIN:-${BEACON_RUNTIME_LOCAL_PROXY_ORIGIN:-${BEACON_PUBLIC_ORIGIN:-${BEACON_RUNTIME_PUBLIC_ORIGIN:-https://${BEACON_BIND_ADDRESS:-${BEACON_RUNTIME_BIND_ADDRESS:-127.0.0.1}}:${BEACON_HTTPS_PORT:-${BEACON_RUNTIME_HTTPS_PORT:-19444}}}}}}}}
       BEACON_RUNTIME_SMTP_HEARTBEAT_DIR: /var/lib/beacon/smtp-heartbeat
       BEACON_RUNTIME_SMTP_ENABLED: ${BEACON_SMTP_ENABLED:-${BEACON_RUNTIME_SMTP_ENABLED:-0}}
       BEACON_RUNTIME_SMTP_HOST: ${BEACON_SMTP_HOST:-${BEACON_RUNTIME_SMTP_HOST:-}}
@@ -571,6 +584,7 @@ networks:
   egress:
 
 volumes:
+  netbox_secrets:
   cvelist_cache:
   vendor_modules:
   recovery_review:
@@ -578,6 +592,7 @@ volumes:
   backup_config:
   maintenance_state:
   maintenance_requests:
+  release_notices:
   entra_settings:
   smtp_settings:
   smtp_heartbeat:

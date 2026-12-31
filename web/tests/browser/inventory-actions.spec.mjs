@@ -134,7 +134,11 @@ for(const width of [1512,1065,390,320])test('Inventory uses device permissions p
  await expect(hostname.locator('svg')).toHaveCount(0);
  const move=row('managed').getByRole('button',{name:'Move to site: '+device('managed').hostname,exact:true});
  await expect(move).toBeVisible();
+ await expect(row('managed').getByRole('checkbox')).toHaveCount(0);
+ await page.getByRole('button',{name:'Select devices',exact:true}).click();
  await expect(row('managed').getByRole('checkbox')).not.toBeChecked();
+ await page.getByRole('button',{name:'Done selecting devices',exact:true}).click();
+ await expect(row('managed').getByRole('checkbox')).toHaveCount(0);
  await snapshot('site-actions');
  await move.press('Enter');
  const moveDialog=page.getByRole('dialog',{name:'Move device to a site',exact:true});
@@ -228,7 +232,7 @@ for(const width of [1512,320])test('Firmware search accepts an unlisted observed
  const picker=input.locator("xpath=ancestor::div[contains(@class,'--combo-box')]").first();
  await expect(input).toHaveValue('Unknown');
  await input.evaluate(element=>element.scrollIntoView({block:'center'}));
- await expect(page.getByText('Model compatibility is unverified. No match? Press Enter to save the typed version.')).toBeVisible();
+ await expect(page.getByText('Model compatibility is unverified.')).toBeVisible();
  await input.fill('7.4');
  await expect(picker.getByRole('option',{name:'7.4.13 build 2933',exact:true})).toBeVisible();
  await expect(picker.getByRole('option',{name:'7.6.8 build 3744',exact:true})).toHaveCount(0);
@@ -238,6 +242,8 @@ for(const width of [1512,320])test('Firmware search accepts an unlisted observed
  await page.screenshot({path:info.outputPath('firmware-no-match.png'),animations:'disabled'});
  expect(writes).toHaveLength(0);
  await input.press('Enter');
+ expect(writes).toHaveLength(0);
+ await page.getByRole('button',{name:'Save changes',exact:true}).click();
  await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0].software_version).toEqual({expected:'UNKNOWN',name:'7.0.2'});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -294,7 +300,7 @@ for(const width of [1512,390,320])test('Empty firmware catalog keeps manual reco
  const writes=await firmwareFixture(page,baseURL,'FG-60F',[],recorded);
  await page.goto('/#/assets/firmware');
  await expect(page.locator('html')).toHaveClass(/cds--g100/);
- await expect(page.getByRole('tab',{name:'Firmware catalog',exact:true})).toHaveAttribute('aria-description','0 catalog releases');
+ await expect(page.getByRole('tab',{name:'Firmware',exact:true})).toHaveAccessibleDescription('0 catalog releases');
  await expect(page.getByText(/^No releases yet/)).toBeVisible();
  await expect(page.getByText(/to view or record installed firmware/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -311,6 +317,8 @@ for(const width of [1512,390,320])test('Empty firmware catalog keeps manual reco
  await page.screenshot({path:info.outputPath('manual.png'),fullPage:true});
  expect(writes).toEqual([]);
  await input.press('Enter');
+ expect(writes).toHaveLength(0);
+ await page.getByRole('button',{name:'Save changes',exact:true}).click();
  await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0].software_version).toEqual({expected:recorded,name:'v7.4.12-build2902'});
 });

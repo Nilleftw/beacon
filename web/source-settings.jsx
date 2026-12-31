@@ -1,20 +1,18 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Link,Select,SelectItem,Stack,TextInput,Tile,Toggle} from '@carbon/react';
+import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Link,Select,SelectItem,Stack,Toggle} from '@carbon/react';
 import {CveVendors} from './cvelist-vendors.jsx';
 import {SourceControlRow,SourceState,SourceRunTimes} from './source-control-row.jsx';
 import {api} from './live-api.mjs';
 import {CiscoCheckerControl} from './cisco-checker-controls.jsx';
 import {formatRegionalDateTime} from './display-datetime.mjs';
 import {loadFortios,loadProductReleases} from './firmware-releases.mjs';
+import {LegacyMicrosoftSource} from './msrc-source.jsx';
+export {microsoftMonthLabel} from './msrc-source.jsx';
 
 const path='/api/kev/sync';
 const label={
- not_configured:'CISA KEV sync is not configured for this installation. To set it up, ask the administrator to check the server configuration.',
- unavailable:'Beacon cannot check CISA KEV sync. If the problem persists, ask the administrator to check the sync service.',
- disabled:'Automatic sync is off.',
- running:'CISA KEV sync is running.',
- ready:'Automatic sync is on.',
- cooldown:'Automatic sync is on.',
+ not_configured:'CISA KEV sync is not configured for this installation. Ask the administrator to check the server configuration.',
+ unavailable:'Could not check CISA KEV sync. Ask the administrator to check the sync service if this persists.',
 };
 
 function KevControl(){
@@ -51,16 +49,15 @@ function KevControl(){
    if(!controller.signal.aborted)setBusy(false);
   }
  }
- const status=<p role="status">{state?(label[state.phase]??label.unavailable):'Checking CISA KEV status…'}
-  {state?.phase==='disabled'&&state.running?' The current run will finish.':''}</p>;
+ const detail=state&&(label[state.phase]??(state.phase==='disabled'&&state.running?'The current run will finish.':!state.can_manage&&typeof state.enabled==='boolean'?'Automatic sync is '+(state.enabled?'on.':'off.'):null));
  const control=state?.can_manage&&<Toggle id="kev-periodic-sync" size="sm" aria-label="Automatic CISA KEV sync" labelA="Off" labelB="On"
   toggled={state.enabled===true} aria-disabled={busy||undefined} onToggle={toggle}/>;
  return <SourceControlRow compact title="CISA KEV" status={<SourceState phase={state?.phase}/>} toggle={control}
   times={state&&<SourceRunTimes unavailable={state?.phase==='unavailable'} finished={state?.last_finished_at} success={state?.last_success_at} result={state?.last_result}/>}
   feedback={error&&<InlineNotification kind="error" hideCloseButton title="Could not update CISA KEV sync."
    subtitle="Check the sync status and try again."/>}>
-  <p className="settings-section-description">CISA’s Known Exploited Vulnerabilities catalog tracks CVEs with evidence of exploitation. A listing does not confirm that your devices are exposed.</p>
-  {React.cloneElement(status,{role:undefined})}
+  <p className="settings-section-description">CISA KEV lists CVEs with evidence of exploitation, not confirmed device exposure.</p>
+  {detail&&<p>{detail}</p>}
   {state?.catalog_released_at?<p>Verified catalog: {formatRegionalDateTime(state.catalog_released_at)}.</p>:
    state&&<p>No verified CISA KEV catalog is available. Beacon cannot tell whether a CVE is listed.</p>}
   {state?.last_result==='failed'&&<p>Last sync failed. Any previously verified catalog remains available.</p>}
@@ -85,37 +82,40 @@ export function SourceSettings({Page,useLoad,vendorName}){
   }).catch(()=>{});
  },[]);
  const nativeCatalogChanged=useCallback(signal=>{syncCompleted(signal);productsSynced(signal);},[syncCompleted,productsSynced]);
- const vendorDetails=useCallback(row=>row.vendor==='microsoft'?
-  <ul className="settings-source-list"><MicrosoftSource key={String(row.enabled)}/></ul>:null,[]);
  const modules=context.value?.vendor_modules===true;
- return <Page className="settings-subpage" title="Sources" description={<>Manage vendor modules, advisory enrichment and firmware catalogs. Check vendor advisory sync in <Link href="#/system">System status</Link>.</>}
+ return <Page className="settings-subpage" title="Sources" description={<>Detailed sync and catalog status in <Link href="#/system">System status</Link>.</>}
   returnLink={['#/settings','Settings']}>
   <Stack gap={6}>
+   {context.error?<Stack gap={3}>
+    <InlineNotification kind="error" lowContrast hideCloseButton title="Could not load source settings."/>
+    <div><Button kind="secondary" size="sm" onClick={context.retry}>Retry</Button></div>
+   </Stack>:!context.value?<InlineLoading description="Loading source settings…"/>:<>
    {context.value?.vendor_modules&&<AdvisoryHistory onSaved={()=>setHistoryRevision(value=>value+1)}/>}
-   {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onSelectionChange={onSelectionChange} onNativeCatalogChange={nativeCatalogChanged} historyRevision={historyRevision} renderDetails={modules?vendorDetails:undefined}/>}
+   {(context.value?.cve_list_lab||context.value?.vendor_modules)&&<CveVendors vendorName={vendorName} lab={context.value.cve_list_lab===true} onSelectionChange={onSelectionChange} onNativeCatalogChange={nativeCatalogChanged} historyRevision={historyRevision}/>}
    <section aria-labelledby="advisory-source-controls"><Stack gap={3}>
     <h2 id="advisory-source-controls">Advisory enrichment</h2>
     <ul className="settings-source-list"><KevControl/><CiscoCheckerControl key={String(selection.cisco)} compact/></ul>
    </Stack></section>
    {!modules&&<section aria-labelledby="vendor-source-controls"><Stack gap={3}>
     <h2 id="vendor-source-controls">Microsoft advisories</h2>
-    <ul className="settings-source-list"><MicrosoftSource key={String(selection.microsoft)}/></ul>
+    <ul className="settings-source-list"><LegacyMicrosoftSource key={String(selection.microsoft)}/></ul>
    </Stack></section>}
+   </>}
   </Stack>
  </Page>;
 }
 
 function AdvisoryHistory({onSaved}){
  const path='/api/sources/history';
- const [state,setState]=useState(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const [state,setState]=useState(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[loadAttempt,retryLoad]=useState(0);
  useEffect(()=>{
   let active=true;
   api(path).then(result=>{
-   if(active&&[1,2,3].includes(result.years)){setState(result);setDraft(String(result.years));}
+   if(active&&[1,2,3].includes(result.years)){setState(result);setDraft(String(result.years));setNotice('');}
    else if(active)setNotice('load-error');
   }).catch(()=>{if(active)setNotice('load-error');});
   return()=>{active=false;};
- },[]);
+ },[loadAttempt]);
  async function save(event){
   event.preventDefault();
   if(busy||!state?.can_manage||draft===String(state.years))return;
@@ -128,63 +128,19 @@ function AdvisoryHistory({onSaved}){
  }
  return <section aria-labelledby="advisory-history-heading"><Stack gap={3}>
   <h2 id="advisory-history-heading">Advisory history</h2>
-  <Tile aria-label="Advisory history settings"><Grid fullWidth><Column sm={4} md={6} lg={8}><Form onSubmit={save}><Stack gap={3}>
-   <p className="settings-section-description">Choose how far back enabled vendors import advisories. Existing evidence and work history are retained. The shared Git cache contains the whole public CVE List; the history window controls local indexing.</p>
-   {state?state.can_manage?<><Select id="advisory-history-years" labelText="History window" value={draft} disabled={busy}
-    helperText={'Saved history starts January 1, '+state.cutoff_year+' (UTC).'} onChange={event=>{setDraft(event.target.value);setNotice('');}}>
-    <SelectItem value="1" text="Current calendar year"/>
-    <SelectItem value="2" text="2 calendar years"/>
-    <SelectItem value="3" text="3 calendar years"/>
-   </Select>
-   <div className="field-actions"><Button type="submit" size="md" disabled={busy||draft===String(state.years)}>Save history window</Button></div>
-   </>:<dl className="record-facts"><div><dt>History window</dt><dd>{state.years===1?'Current calendar year':state.years+' calendar years'}</dd></div>
-    <div><dt>Starts (UTC)</dt><dd>{state.cutoff_year}-01-01</dd></div></dl>:notice!=='load-error'&&<InlineLoading description="Loading history settings…"/>}
+  <Form aria-label="Advisory history settings" onSubmit={save}><Stack gap={3}>
+   {state?<Grid fullWidth withRowGap className="advisory-history-fields">
+    <Column sm={4} md={3} lg={4}>{state.can_manage?<Select id="advisory-history-years" labelText="Calendar years" size="md" inline aria-describedby="advisory-history-cutoff" value={draft} disabled={busy}
+     onChange={event=>{setDraft(event.target.value);setNotice('');}}>
+     <SelectItem value="1" text="1"/><SelectItem value="2" text="2"/><SelectItem value="3" text="3"/>
+    </Select>:<dl className="record-facts"><div><dt>Calendar years</dt><dd>{state.years}</dd></div></dl>}</Column>
+    <Column sm={4} md={3} lg={4}><dl className="record-facts"><div><dt>{draft!==String(state.years)?'Saved history starts (UTC)':'History starts (UTC)'}</dt><dd id="advisory-history-cutoff">{state.cutoff_year}-01-01</dd></div></dl></Column>
+    {state.can_manage&&<Column sm={4} md={2} lg={4}><Button type="submit" size="md" disabled={busy||draft===String(state.years)}>Save history</Button></Column>}
+   </Grid>:notice!=='load-error'&&<InlineLoading description="Loading history settings…"/>}
+   <p className="settings-section-description">Includes the current calendar year. Existing advisories and work history are retained.</p>
    {notice&&<InlineNotification lowContrast hideCloseButton kind={notice==='saved'?'success':'error'}
     title={notice==='saved'?'History window saved. Enabled sources apply it on their next sync.':notice==='save-error'?'Could not save the history window.':'Could not load history settings.'}/>}
-  </Stack></Form></Column></Grid></Tile>
+   {notice==='load-error'&&<div><Button kind="secondary" size="sm" onClick={()=>{setNotice('');retryLoad(value=>value+1);}}>Retry</Button></div>}
+  </Stack></Form>
  </Stack></section>;
-}
-
-export const microsoftMonthLabel=value=>{
- const m=String(value??'').match(/^(\d{4})-([A-Za-z]{3})$/);
- const n=m&&['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(m[2])+1;
- return n?m[1]+'-'+String(n).padStart(2,'0'):value;
-};
-function MicrosoftSource(){
- const [state,setState]=useState(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
- const [month,setMonth]=useState(()=>new Date().toISOString().slice(0,7));
- useEffect(()=>{
-  let timer,active=true;
-  async function check(){
-   try{
-    const result=await api('/api/sources/msrc');
-    if(active){setState(result);if(result.queued||!result.module_paused&&result.available)timer=setTimeout(check,5000);}
-   }catch{if(active)setError(true);}
-  }
-  if(!busy)check();
-  return()=>{active=false;clearTimeout(timer);};
- },[busy]);
- async function sync(){
-  setBusy(true);setError(false);
-  try{await api('/api/sources/msrc?month='+encodeURIComponent(month),{method:'POST'});}
-  catch{setError(true);}
-  finally{setBusy(false);}
- }
- const status=state?.module_paused?'Vendor module paused':state?.available===false?'Unavailable in offline mode':
-  state?.queued?(state.running?'Syncing · ':'Queued · ')+microsoftMonthLabel(state.queued):
-  state?.index_status==='FAILED'?'Microsoft index unavailable':
-  state?.status?microsoftMonthLabel(state.month)+' · '+({COMPLETE:'Synced',FAILED:'Sync failed',INCOMPLETE:'Incomplete'}[state.status]??'Status unavailable'):state?.available?'Waiting for first sync':'Checking…';
- return <SourceControlRow compact title="Microsoft Security Response Center"
-  status={<p role="status">{status}</p>}
-  times={<SourceRunTimes finished={state?.finished} success={state?.success} result={state?.status==='COMPLETE'?'success':'failed'}/>}
-  feedback={error&&<InlineNotification lowContrast kind="error" title="Microsoft sync unavailable" hideCloseButton/>}
-  >
-  <p className="settings-section-description">Enable Microsoft in Vendor modules to automatically discover Windows Server advisory revisions and import newer or missing months first. Unchanged months are not downloaded again.</p>
-  {state?.index_checked&&<p>Last index check: {formatRegionalDateTime(state.index_checked)}.</p>}
-  {state?.known_months>0&&<p>Verified releases: {state.confirmed_months} of {state.known_months}. Missing or changed releases leave coverage incomplete.</p>}
-  {state?.can_manage&&state.available!==false&&<Stack gap={3}>
-   <TextInput id="msrc-month" type="month" labelText="Release month" value={month} onChange={event=>setMonth(event.target.value)}/>
-   <Button kind="secondary" size="sm" onClick={sync} disabled={busy||state.module_paused||!month||!!state.queued}>Sync month</Button>
-  </Stack>}
- </SourceControlRow>;
 }

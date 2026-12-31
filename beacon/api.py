@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from threading import Event, Thread
+from time import time as clock_time
 from typing import Annotated, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -20,7 +22,7 @@ from sqlalchemy import Connection, create_engine, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
 
-from beacon import cvelist
+from beacon import cvelist, direct_vendor_evidence, release_notices
 from beacon.action_notices import action_notices
 from beacon.advisory_display import affected_ranges_by_vulnerability, catalog_kev_matches
 from beacon.advisory_metadata import (
@@ -30,8 +32,15 @@ from beacon.advisory_metadata import (
     common_cvss_rating,
 )
 from beacon.advisory_revisions import advisory_revision_order
-from beacon.advisory_status import CatalogIndices, CveIndex, advisory_status, workspace_teams
-from beacon.audit import list_audit
+from beacon.advisory_status import (
+    MODEL_SELECTION_LIMIT,
+    CatalogIndices,
+    CveIndex,
+    ModelIdentity,
+    advisory_status,
+    workspace_teams,
+)
+from beacon.audit import list_audit, record_audit
 from beacon.auth_config import OidcSettings
 from beacon.bootstrap_credential import bootstrap_password_hash
 from beacon.build_info import running_revision, running_version
@@ -113,10 +122,12 @@ from beacon.sign_in_access import require_identity
 from beacon.source_catalog_status import native_catalogs
 from beacon.source_descriptions import advisory_facts, csaf_note_summary, reference_descriptions
 from beacon.source_health import (
+    SYNC_HISTORY_SOURCES,
     fortinet_history_coverage,
     last_complete_cisco_sync,
     last_complete_fortinet_sync,
     latest_source_run,
+    source_run_history,
 )
 from beacon.source_settings import history_audit_id, history_cutoff_year, history_years
 from beacon.team_registry import (
@@ -128,7 +139,9 @@ from beacon.team_registry import (
 from beacon.technician_work import technician_work_items
 from beacon.vendor_modules import (
     ARCHIVE,
+    DIRECT,
     NATIVE,
+    PUBLIC,
     archive_auto_configured,
     archive_available,
     archive_catalog_visible,
@@ -437,6 +450,42 @@ def _software_pairs(
     return tuple(sorted(pairs))
 
 
+def _advisory_product_facets(vendor: str, names: list[str]) -> list[dict[str, str]]:
+    """Normalize only established product identities; retain unknown source names verbatim."""
+    known = VENDOR_PRODUCTS.get(vendor, {})
+    result = []
+    for name in names:
+        key = canonical(vendor, name)
+        if key not in known:
+            key = next((identity for identity, label in known.items() if label == name), key)
+        if key in known:
+            result.append({"name": name, "key": "canonical:" + key, "label": known[key]})
+        else:
+            result.append({"name": name, "key": "source:" + name, "label": name})
+    return result
+
+
+def _model_identities(values: list[str] | None) -> tuple[ModelIdentity, ...]:
+    if len(values or ()) > MODEL_SELECTION_LIMIT:
+        raise ValueError("model selection limit exceeded")
+    result: set[ModelIdentity] = set()
+    for value in values or ():
+        if len(value) > 800:
+            raise ValueError("model identity is too long")
+        try:
+            parts = json.loads(value)
+        except RecursionError as exc:
+            raise ValueError("invalid model identity") from exc
+        if not isinstance(parts, list) or len(parts) != 3:
+            raise ValueError("invalid model identity")
+        for part, maximum in zip(parts, (40, 80, 80), strict=True):
+            if not isinstance(part, str) or not 1 <= len(part) <= maximum or "\x00" in part:
+                raise ValueError("invalid model identity")
+            part.encode("utf-8")
+        result.add((parts[0], parts[1], parts[2]))
+    return tuple(sorted(result))
+
+
 def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> FastAPI:
     settings = settings or ApiSettings.from_env()
     if isinstance(settings, ApiSettings):
@@ -484,6 +533,41 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             raise PermissionError("customer tenant selection invalid") from exc
         if isinstance(settings, ApiSettings):
             return TrustedPrincipal(settings.principal_id), requested_workspace or settings.tenant_id
+        if request.headers.getlist("authorization"):
+            from beacon.api_tokens import ROUTES, authenticate, failure
+
+            path = getattr(request.scope.get("route"), "path", "")
+            permission = ROUTES.get((request.method, path))
+            if not isinstance(settings.oidc, LocalAuthSettings) or permission is None:
+                raise failure("API_SCOPE_DENIED")
+            token_access = authenticate(engine, settings.oidc, request, permission)
+            selected = request.headers.get("X-Beacon-Tenant", "")
+            try:
+                tenant_id = (UUID(selected) if selected else
+                             requested_workspace or settings.oidc.customer_tenant_id)
+            except ValueError as exc:
+                raise failure("TENANT_ACCESS_DENIED") from exc
+            if requested_workspace is not None and requested_workspace != tenant_id:
+                raise failure("TENANT_ACCESS_DENIED")
+            with engine.begin() as connection:
+                from beacon.feature_permissions import account_features
+
+                token_features = account_features(connection, token_access.principal)
+                if token_features is None:
+                    raise failure("API_SCOPE_DENIED")
+                required = (permission,) if not token_features.unrestricted_write and write else ()
+                principal = TrustedPrincipal(
+                    token_access.principal, feature_permissions=token_features.permissions,
+                    required_feature_permissions=required, restricted_features=not token_features.legacy_read,
+                    api_token_id=token_access.identifier, api_token_scope=permission,
+                )
+                authorize(connection, principal, tenant_id, write=write)
+                if connection.scalar(select(Tenant.id).where(Tenant.id == tenant_id)) is None:
+                    raise failure("TENANT_ACCESS_DENIED")
+                if write:
+                    record_audit(connection, tenant_id, principal.id,
+                                 "API_TOKEN_WRITE_REQUESTED", token_access.identifier)
+            return principal, tenant_id
         cookie = request.cookies.get(COOKIE_NAME, "")
         scope = session_scope(engine, settings.oidc.session_key, cookie)
         if scope is None:
@@ -555,11 +639,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        release_stop = Event()
         try:
             if isinstance(settings, ProductionApiSettings):
                 verify_production_database(
                     engine, manage_local_accounts=isinstance(settings.oidc, LocalAuthSettings),
                 )
+                from beacon.session_policy import enforce_deployment_cap
+
+                with engine.begin() as conn:
+                    enforce_deployment_cap(conn, session_deployment_cap())
                 local_mode = isinstance(settings.oidc, LocalAuthSettings)
                 # Reconcile a missing, replaced or disabled registration before serving requests.
                 try:
@@ -584,9 +673,14 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                             bootstrap_password_hash(conn, local, "local" if local_mode else "hybrid")
                     except PermissionError:
                         raise RuntimeError("Bootstrap Operator credential state is unavailable") from None
+                release_directory = release_notices.configured_directory()
+                if release_directory is not None:
+                    Thread(target=release_notices.worker, args=(release_directory, release_stop),
+                           name="beacon-release-notices", daemon=True).start()
             with projection_worker(engine):
                 yield
         finally:
+            release_stop.set()
             engine.dispose()
 
     app = FastAPI(title="Beacon API", lifespan=lifespan)
@@ -711,6 +805,22 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     install_backup_routes(app, engine, request_scope)
 
+    from beacon.netbox_http import install_routes as install_netbox_routes
+
+    install_netbox_routes(app, engine, request_scope,
+                          settings.oidc.session_key if isinstance(settings, ProductionApiSettings) else None)
+
+    @app.get("/api/settings/tls")
+    def tls_status(request: Request) -> dict[str, object]:
+        from beacon.tls_config import active_status
+
+        principal, tenant = request_scope(request)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            return active_status()
+
     @app.get("/api/settings/security")
     def security_policy(request: Request) -> dict[str, int]:
         from beacon.login_protection import policy
@@ -747,6 +857,66 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             """), values)
             record_audit(conn, tenant, principal.id, "LOGIN_POLICY_CHANGED", tenant)
             return policy(conn)
+
+    def session_deployment_cap() -> int | None:
+        if isinstance(settings, ApiSettings):
+            return None
+        local = settings.oidc if isinstance(settings.oidc, LocalAuthSettings) else settings.oidc.emergency
+        return local.deployment_maximum_minutes if local is not None else None
+
+    @app.get("/api/settings/session-policy")
+    def session_policy(request: Request) -> dict[str, int | None]:
+        from beacon.session_policy import read_policy
+
+        principal, tenant = request_scope(request)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        with engine.begin() as conn:
+            authorize(conn, principal, tenant)
+            return read_policy(conn, session_deployment_cap()).payload()
+
+    @app.put("/api/settings/session-policy")
+    async def save_session_policy(request: Request) -> dict[str, int | None]:
+        from beacon.directory_admin import directory_role
+        from beacon.session_policy import audit_id, save_policy, valid_policy
+        from beacon.sessions import require_current_session
+
+        principal, tenant = request_scope(request, write=True)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        try:
+            values = await request.json()
+            if not valid_policy(values):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise HTTPException(422, detail={"code": "INVALID_SESSION_POLICY"}) from None
+        if isinstance(settings, ApiSettings):
+            installation = settings.tenant_id
+        elif isinstance(settings.oidc, LocalAuthSettings):
+            installation = settings.oidc.customer_tenant_id
+        else:
+            installation = settings.oidc.default_workspace_id or tenant
+        with engine.begin() as conn:
+            authorize(conn, principal, installation, write=True)
+            if directory_role(conn, principal, lock=True) != "admin":
+                raise PermissionError("Operator required")
+            def revalidate() -> None:
+                if isinstance(settings, ProductionApiSettings):
+                    require_current_session(
+                        conn, settings.oidc.session_key, request.cookies.get(COOKIE_NAME, ""),
+                        request.headers.get("X-CSRF-Token", ""), principal.id,
+                    )
+                if directory_role(conn, principal) != "admin":
+                    raise PermissionError("Operator required")
+
+            proposed, changed = save_policy(
+                conn, values["idle_minutes"], values["maximum_minutes"], session_deployment_cap(),
+                revalidate=revalidate,
+            )
+            if changed:
+                record_audit(conn, installation, principal.id, "SESSION_POLICY_CHANGED",
+                             audit_id(proposed.idle_minutes, proposed.maximum_minutes))
+            return proposed.payload()
 
     @app.get("/api/settings/maintenance")
     def maintenance(request: Request) -> dict[str, object]:
@@ -1021,7 +1191,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def workspaces(request: Request, limit: int = Query(default=100, ge=1, le=100),
                    offset: int = Query(default=0, ge=0, le=10_000)) -> dict[str, object]:
         principal, _ = request_scope(request)
-        return msp_workspaces(engine, principal, limit, offset)
+        result = msp_workspaces(engine, principal, limit, offset)
+        if principal.api_token_id is not None:
+            # Browser capability flags are not token capabilities. The programmatic
+            # directory exposes only identities and external references.
+            result["items"] = [
+                {key: item[key] for key in ("id", "name", "customer_code", "cmdb_id")}
+                for item in cast(list[dict[str, object]], result["items"])
+            ]
+        return result
 
     @app.get("/api/msp/overview")
     def overview(request: Request, limit: int = Query(default=25, ge=1, le=100),
@@ -1051,6 +1229,53 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             authorize(connection, principal, tenant_id)
             return current_scope_review(connection, limit, offset)
 
+    def release_operator(request: Request, *, write: bool = False) -> TrustedPrincipal:
+        principal, _ = request_scope(request, write=write)
+        if not can_manage_source_sync(principal):
+            raise PermissionError("Operator required")
+        return principal
+
+    @app.get("/api/release-notices")
+    def release_notice_status(request: Request) -> dict[str, object]:
+        principal = release_operator(request)
+        try:
+            return release_notices.status(
+                release_notices.configured_directory(), principal.id, running_version(), int(clock_time()),
+                host_enabled=release_notices.host_allows_check(),
+            )
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
+
+    @app.put("/api/release-notices")
+    def release_notice_configure(
+        body: release_notices.ConfigureNotice, request: Request,
+    ) -> dict[str, object]:
+        principal = release_operator(request, write=True)
+        directory = release_notices.configured_directory()
+        if directory is None or not release_notices.host_allows_check():
+            raise HTTPException(status_code=409, detail={"code": "RELEASE_CHECK_DEPLOYMENT_DISABLED"})
+        try:
+            return release_notices.configure(directory, principal.id, running_version(), int(clock_time()),
+                                             enabled=body.enabled, host_enabled=True)
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
+
+    @app.post("/api/release-notices/dismiss")
+    def release_notice_dismiss(body: release_notices.DismissNotice, request: Request) -> dict[str, object]:
+        principal = release_operator(request, write=True)
+        directory = release_notices.configured_directory()
+        if directory is None:
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"})
+        try:
+            return release_notices.dismiss(
+                directory, principal.id, running_version(), int(clock_time()), body,
+                host_enabled=release_notices.host_allows_check(),
+            )
+        except release_notices.ReleaseNoticeError:
+            raise HTTPException(status_code=409, detail={"code": "RELEASE_NOTICE_CHANGED"}) from None
+        except (OSError, ValueError, OverflowError):
+            raise HTTPException(status_code=503, detail={"code": "RELEASE_NOTICES_UNAVAILABLE"}) from None
+
     @app.get("/api/about")
     def about(request: Request) -> dict[str, object]:
         # Help is available to every signed-in role. Only artifact metadata is
@@ -1061,6 +1286,23 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
             "running_build_revision": running_revision(),
             "interactive_demo": False,
         }
+
+    @app.get("/api/sources/sync-history")
+    def sync_history(
+        request: Request,
+        limit: int = Query(default=25, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+        vendor: str | None = Query(default=None, max_length=40),
+    ) -> dict[str, object]:
+        principal, tenant_id = request_scope(request)
+        if vendor is not None and vendor not in SYNC_HISTORY_SOURCES:
+            raise HTTPException(status_code=422, detail={"code": "INVALID_SOURCE"})
+        with engine.begin() as connection:
+            authorize(connection, principal, tenant_id)
+            return source_run_history(
+                connection, limit, offset, vendor=vendor,
+                archive_only=os.environ.get("BEACON_CVE_LIST_LAB") == "1",
+            )
 
     @app.get("/api/context")
     def context(request: Request, source_details: bool = False) -> dict[str, object]:
@@ -1150,17 +1392,22 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     "index_failed": bool(index_run and index_run["status"] == "FAILED"),
                 })
                 if archive_configured():
-                    for row in archive_module_rows(connection, ARCHIVE):
+                    for row in archive_module_rows(connection, PUBLIC):
                         vendor = str(row["vendor"])
-                        run = latest_source_run(connection, "CVE_LIST_LAB", vendor=vendor)
-                        if run and archive_auto_configured() and "shared_parse_failures" not in run:
+                        direct = vendor in DIRECT
+                        source = vendor.upper() + "_NATIVE" if direct else "CVE_LIST_LAB"
+                        run = latest_source_run(connection, source, vendor=vendor)
+                        if (run and not direct and archive_auto_configured()
+                                and "shared_parse_failures" not in run):
                             run["shared_parse_failures"] = run.get("failure_count", 0)
                         completed = connection.scalar(select(func.max(IngestionRun.completed_at)).where(
-                            IngestionRun.source == "CVE_LIST_LAB", IngestionRun.status == "COMPLETE",
+                            IngestionRun.source == source, IngestionRun.status == "COMPLETE",
                             IngestionRun.coverage_details["vendor"].as_string() == vendor))
                         detailed[vendor] = dict(row, module_enabled=row["enabled"], latest_run=run,
-                            last_complete_sync=completed, download=cve_download, history={
-                                "mode": "archive", "enabled": row["enabled"], "years": configured_years,
+                            last_complete_sync=completed, download=None if direct else cve_download,
+                            history={
+                                "mode": "direct" if direct else "archive", "enabled": row["enabled"],
+                                "years": configured_years,
                                 "latest": run, "available": row["available"], "ready": row["ready"],
                                 "parse_failures": row["archive_parse_failures"],
                                 "missing_records": row["archive_missing_count"],
@@ -1350,7 +1597,10 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def archive_module_rows(conn: Connection, vendors: frozenset[str]) -> list[dict[str, object]]:
         rows = conn.execute(text("""
                     SELECT s.vendor,s.enabled,s.available,
-                        CASE WHEN :automatic THEN s.ready AND d.git_commit IS NOT NULL
+                        CASE WHEN s.vendor=ANY(:direct) THEN s.ready
+                            AND s.archive_cutoff_year IS NOT DISTINCT FROM :cutoff
+                            AND s.archive_product_generation IS NOT DISTINCT FROM p.generation
+                            WHEN :automatic THEN s.ready AND d.git_commit IS NOT NULL
                             AND d.git_cache IS NOT NULL
                             AND s.archive_git_commit IS NOT DISTINCT FROM d.git_commit
                             AND s.archive_git_cache IS NOT DISTINCT FROM d.git_cache
@@ -1369,25 +1619,46 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                         jsonb_array_length(s.archive_git_missing_ids) AS archive_missing_count,
                         s.archive_git_commit AS indexed_git_commit,
                         c.success_at AS catalog_success_at,
+                        c.payload->>'lifecycle_refresh_state' AS lifecycle_refresh_state,
                         jsonb_array_length(c.payload->'models') AS model_count,
                         jsonb_array_length(c.payload->'releases') AS release_count,
                         (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
                          WHERE m->>'compatibility_known'='true') AS compatibility_count,
                         (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
-                         WHERE m ? 'end_of_support') AS lifecycle_count,
+                         WHERE m ? 'end_of_support' OR m ? 'hardware_eol' OR m ? 'hardware_eos'
+                           OR m->>'vendor_lifecycle' IN ('legacy','vintage')) AS lifecycle_count,
                         (SELECT count(*) FROM jsonb_array_elements(c.payload->'models') m
                          WHERE m->>'vendor_eol'='true') AS vendor_eol_count,
                         jsonb_array_length(c.payload->'unresolved_model_groups') AS unresolved_groups,
                         (SELECT count(DISTINCT r.vendor_advisory_id)
                         FROM advisory_revisions r WHERE r.vendor=s.vendor
-                        AND r.source_url LIKE 'https://www.cve.org/CVERecord?id=%') AS retained
+                        AND (s.vendor=ANY(:direct) OR
+                            r.source_url LIKE 'https://www.cve.org/CVERecord?id=%')) AS retained
                     FROM cve_selection s LEFT JOIN vendor_catalog_snapshots c USING(vendor)
                     LEFT JOIN vendor_product_settings p USING(vendor)
                     LEFT JOIN cve_archive_download d ON d.singleton
                     WHERE s.vendor=ANY(:vendors) ORDER BY s.vendor
-                """), {"vendors": sorted(vendors), "automatic": archive_auto_configured(),
+                """), {"vendors": sorted(vendors), "direct": sorted(DIRECT),
+                       "automatic": archive_auto_configured(),
                        "cutoff": history_cutoff_year(conn), "hybrid": archive_configured()}).mappings().all()
-        return [dict(row, source_kind="cvelist", deployment_available=archive_available()) for row in rows]
+        items = []
+        for row in rows:
+            vendor = row["vendor"]
+            direct = vendor in DIRECT
+            info = dict(row, source_kind="direct" if direct else "cvelist",
+                        deployment_available=archive_available())
+            if vendor in PUBLIC:
+                selected = product_policy(conn, vendor)
+                info["catalog_supported"] = any(
+                    catalog_kind(vendor, product) != "none" and selected.catalog_includes(vendor, product)
+                    for product in VENDOR_PRODUCTS[vendor])
+            if direct:
+                source = vendor.upper() + "_NATIVE"
+                info["latest_run"] = latest_source_run(conn, source, vendor=vendor)
+                info["last_complete_sync"] = conn.scalar(select(func.max(IngestionRun.completed_at)).where(
+                    IngestionRun.source == source, IngestionRun.status == "COMPLETE"))
+            items.append(info)
+        return items
 
     @app.post("/api/sources/cve-archive/resync", status_code=202)
     def request_archive_resync(request: Request) -> dict[str, object]:
@@ -1464,9 +1735,14 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
 
     def vendor_modules(request: Request) -> dict[str, object]:
         principal, tenant = request_scope(request)
-        manage = can_manage_source_sync(principal)
-        with engine.begin() as conn:
+        from beacon.directory_admin import directory_role
+        from beacon.software_identity import inventory_vendor
+
+        # Use a single database snapshot across authorized workspaces and the
+        # saved policy, rather than count a moving device twice (or not at all).
+        with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn, conn.begin():
             authorize(conn, principal, tenant)
+            manage = directory_role(conn, principal, lock=True) == "admin"
             rows = conn.execute(text("""
                 SELECT n.vendor,n.enabled,
                     (SELECT count(*) FROM advisories a WHERE a.vendor=n.vendor) AS retained
@@ -1479,24 +1755,44 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 for row in rows
             ]
             if archive_configured():
-                items.extend(archive_module_rows(conn, ARCHIVE))
+                items.extend(archive_module_rows(conn, PUBLIC))
             download = archive_download_status(conn)
             policies = all_policies(conn)
             # Installation-wide choice, scoped warning: only existing authorized inventory is counted.
             # Do not expose customer names, device identities or unrecognized raw labels.
-            counts: list[tuple[str, str, int]] = []
+            inventory_counts = {v: dict.fromkeys(products, 0) for v, products in VENDOR_PRODUCTS.items()}
+            unknown_counts = dict.fromkeys(VENDOR_PRODUCTS, 0)
+            complete = False
             if manage:
+                seen_workspaces: set[UUID] = set()
                 for offset in range(0, 10_001, 100):
                     page = msp_workspaces(engine, principal, 100, offset, connection=conn)
                     workspaces = cast(list[dict[str, object]], page["items"])
                     for workspace in workspaces:
-                        authorize(conn, principal, cast(UUID, workspace["id"]))
-                        counts.extend(tuple(row) for row in conn.execute(text("""
+                        workspace_id = cast(UUID, workspace["id"])
+                        if workspace_id in seen_workspaces:
+                            # A moving directory page cannot yield an exact inventory snapshot.
+                            break
+                        seen_workspaces.add(workspace_id)
+                        authorize(conn, principal, workspace_id)
+                        for raw_vendor, raw_product, count in conn.execute(text("""
                             SELECT vendor,product,count(*) FROM assets WHERE retired_at IS NULL
-                            GROUP BY vendor,product
-                        """)))
-                    if not page["has_more"]:
-                        break
+                            AND tenant_id=:workspace_id GROUP BY vendor,product
+                        """), {"workspace_id": workspace_id}):
+                            vendor_key = inventory_vendor(raw_vendor)
+                            if vendor_key not in VENDOR_PRODUCTS:
+                                continue
+                            product_key = canonical(vendor_key, raw_product)
+                            if product_key in inventory_counts[vendor_key]:
+                                inventory_counts[vendor_key][product_key] += count
+                            else:
+                                unknown_counts[vendor_key] += count
+                    else:
+                        if not page["has_more"]:
+                            complete = True
+                            break
+                        continue
+                    break
             for item in items:
                 vendor = str(item["vendor"])
                 selection = policies[vendor]
@@ -1509,13 +1805,19 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                     for kind in (catalog_kind(vendor, key),)
                 ]
                 item["selected_products"] = None if selection.products is None else sorted(selection.products)
+                item["excluded_products"] = sorted(selection.excluded or ())
                 item["product_generation"] = selection.generation
-                item["excluded_inventory"] = sum(count for v, product, count in counts
-                    if v.lower() == vendor and selection.products is not None
-                    and canonical(vendor, product) in VENDOR_PRODUCTS[vendor]
-                    and canonical(vendor, product) not in selection.products)
-                item["unrecognized_inventory"] = sum(count for v, product, count in counts
-                    if v.lower() == vendor and canonical(vendor, product) not in VENDOR_PRODUCTS[vendor])
+                if manage:
+                    # No raw identities or per-customer counts leave the server.
+                    item["product_inventory_counts"] = inventory_counts[vendor] if complete else None
+                    item["excluded_inventory"] = (sum(
+                        count for product, count in inventory_counts[vendor].items()
+                        if selection.products is not None and product not in selection.products
+                    ) if complete else None)
+                    item["unrecognized_inventory"] = unknown_counts[vendor] if complete else None
+                else:
+                    # Preserve the old viewer shape, without exposing inventory counts.
+                    item["excluded_inventory"] = item["unrecognized_inventory"] = 0
         return {"items": items, "can_manage": manage,
                 **({"archive_status": download} if download is not None else {})}
 
@@ -1526,12 +1828,15 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
         from beacon.audit import record_audit
         from beacon.directory_admin import directory_role
 
-        if vendor not in NATIVE and not (archive_configured() and vendor in ARCHIVE):
+        if vendor not in NATIVE and not (archive_configured() and vendor in PUBLIC):
             raise HTTPException(404)
-        if set(body) != {"products"}:
+        if set(body) not in ({"products"}, {"products", "excluded_products"}):
             raise HTTPException(422, detail={"code": "INVALID_PRODUCTS"})
         try:
             wanted = validate_products(vendor, body["products"])
+            excluded = validate_products(vendor, body.get("excluded_products"))
+            if excluded and (wanted is not None or len(excluded) == len(VENDOR_PRODUCTS[vendor])):
+                raise ValueError("Conflicting or empty selection")
         except ValueError:
             raise HTTPException(422, detail={"code": "INVALID_PRODUCTS"}) from None
         if isinstance(settings, ApiSettings):
@@ -1545,16 +1850,22 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 raise PermissionError("Operator required")
             authorize(conn, principal, installation_tenant, write=True)
             row = conn.execute(text(
-                "SELECT products,generation FROM vendor_product_settings WHERE vendor=:vendor FOR UPDATE"
+                "SELECT products,excluded_products,generation FROM vendor_product_settings "
+                "WHERE vendor=:vendor FOR UPDATE"
             ), {"vendor": vendor}).one()
-            if row.products != wanted:
+            if row.products != wanted or row.excluded_products != excluded:
                 conn.execute(text("UPDATE vendor_product_settings SET products=:products, "
+                                  "excluded_products=:excluded, "
                                   "generation=generation+1 "
-                                  "WHERE vendor=:vendor"), {"vendor": vendor, "products": wanted})
+                                  "WHERE vendor=:vendor"),
+                             {"vendor": vendor, "products": wanted, "excluded": excluded})
                 record_audit(conn, installation_tenant, principal.id, "VENDOR_PRODUCTS_CHANGED",
                              module_audit_id(vendor))
         if vendor in NATIVE:
             publish_if_configured(engine)
+        if excluded:
+            return {"selected_products": sorted(VENDOR_PRODUCTS[vendor].keys() - set(excluded)),
+                    "excluded_products": excluded}
         return {"selected_products": wanted}
 
     def configure_archive_module(conn: Connection, vendor: str, enabled: bool) -> None:
@@ -1593,7 +1904,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 conn.execute(text("""
                     UPDATE native_vendor_modules SET enabled=:enabled WHERE vendor=:vendor
                 """), {"enabled": enabled, "vendor": vendor})
-            elif archive_configured() and vendor in ARCHIVE:
+            elif archive_configured() and vendor in PUBLIC:
                 before = conn.scalar(
                     text("SELECT enabled FROM cve_selection WHERE vendor=:vendor FOR UPDATE"),
                     {"vendor": vendor},
@@ -1693,13 +2004,14 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/msp/advisory-status")
     def status(
         request: Request, team_scope: str | None = Query(default=None, max_length=120),
+        assessed_models: list[str] | None = Query(default=None, max_length=MODEL_SELECTION_LIMIT),
     ) -> dict[str, object]:
         principal, _ = request_scope(request)
         if "workspace_id" in request.query_params or "X-Beacon-Tenant" in request.headers:
             raise PermissionError("aggregate scope cannot select a customer")
         try:
             return advisory_status(engine, principal, team_scope, catalog_indices,
-                                   servers=server_area(request))
+                                   servers=server_area(request), models=_model_identities(assessed_models))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "INVALID_STATUS_SCOPE"}) from exc
 
@@ -1756,7 +2068,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     @app.get("/api/internal-advisory-report")
     def internal_advisory_report_preview(
         request: Request,
-        vendor: Literal["fortinet", "cisco", "microsoft"],
+        vendor: Literal["fortinet", "cisco", "microsoft", "juniper", "palo_alto", "ubiquiti",
+                        "mikrotik", "hpe", "netgate"],
         advisory_id: str = Query(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
     ) -> dict[str, object]:
         from beacon.internal_advisory_report import AdvisoryReportTooLarge, internal_advisory_report
@@ -1776,7 +2089,8 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
     def customer_advisory_response(
         request: Request,
         customer_id: UUID,
-        vendor: Literal["fortinet", "cisco", "microsoft"],
+        vendor: Literal["fortinet", "cisco", "microsoft", "juniper", "palo_alto", "ubiquiti",
+                        "mikrotik", "hpe", "netgate"],
         advisory_id: str = Query(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
     ) -> Response:
         from beacon.internal_advisory_report import AdvisoryReportTooLarge, internal_advisory_report
@@ -1833,7 +2147,7 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 order_by=advisory_revision_order(),
             ).label("revision_rank"),
         ).where(or_(AdvisoryRevision.vendor.in_(
-            ("microsoft",) if server_area(request) else ("fortinet", "cisco"),
+            ("microsoft",) if server_area(request) else ("fortinet", "cisco", "hpe", "netgate"),
         ), AdvisoryRevision.source_url.startswith(cvelist.SOURCE_PREFIX) if not server_area(request) else
             AdvisoryRevision.vendor == "microsoft")).subquery()
         date_column = ranked.c.published_date if sort == "published" else ranked.c.updated_date
@@ -1866,10 +2180,24 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 for source in rows[:limit]:
                     key = (source["vendor"], source["advisory_id"], source["content_sha256"])
                     try:
+                        if direct_vendor_evidence.is_source(source["vendor"], source["source_url"]):
+                            doc = direct_vendor_evidence.read(source["vendor"], source["raw_evidence"],
+                                source["source_url"], expected_digest=source["content_sha256"],
+                                expected_id=source["advisory_id"])
+                            info = direct_vendor_evidence.describe(source["vendor"], doc)
+                            positives = direct_vendor_evidence.positive_map(source["vendor"], doc)
+                            catalog_indices.put(key, CveIndex({}, positives))
+                            if source["vendor"] == "hpe":
+                                info["kev_cves"] = sorted(set().union(*positives.values()))
+                            summaries[key] = info
+                            continue
                         if cvelist.is_cvelist(source["source_url"]):
                             record = cvelist.parse(source["raw_evidence"], source["source_url"])
                             summaries[key] = cvelist.metadata(record, key[0])
                             catalog_indices.put(key, CveIndex.cvelist(record))
+                            continue
+                        if source["vendor"] in DIRECT:
+                            summaries[key] = {"source_incomplete": True}
                             continue
                         if source["vendor"] == "microsoft":
                             from beacon.msrc import month_order
@@ -1953,11 +2281,16 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 item["fortinet_affected_ranges"] = summary.get("fortinet_affected_ranges")
                 item["source_descriptions"] = summary.get("source_descriptions", [])
                 item["affected_products"] = summary.get("affected_products", [])
+                item["affected_product_facets"] = _advisory_product_facets(
+                    cast(str, item["vendor"]), cast(list[str], item["affected_products"]),
+                )
                 item["advisory_severity"] = summary.get("advisory_severity")
                 item["advisory_cvss_base_score"] = summary.get("advisory_cvss_base_score")
                 if "advisory_cvss_rating" in summary:
                     item["advisory_cvss_rating"] = summary["advisory_cvss_rating"]
                 item["source_incomplete"] = summary.get("source_incomplete", False)
+                if "source_format" in summary:
+                    item["source_format"] = summary["source_format"]
             rating_keys = {
                 ("fortinet", cast(str, item["advisory_id"]),
                  cast(str, item["content_sha256"])) for item in items
@@ -2037,6 +2370,24 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 (vendor, advisory_id, revision_sha256),
             }).get((vendor, advisory_id, revision_sha256))
             raw = result.pop("raw_evidence")
+            if direct_vendor_evidence.is_source(vendor, result["source_url"]):
+                try:
+                    doc = direct_vendor_evidence.read(vendor, raw, result["source_url"],
+                        expected_digest=revision_sha256, expected_id=advisory_id)
+                    result.update(direct_vendor_evidence.describe(vendor, doc))
+                    scoped = (sorted(set().union(*direct_vendor_evidence.positive_map(vendor, doc).values()))
+                              if vendor == "hpe" else list(doc.cves))
+                    result["cisa_kev"] = advisory_kev(connection, raw, verified_cves=scoped)
+                    result["first_epss"] = advisory_epss(connection, scoped)
+                except direct_vendor_evidence.SOURCE_ERRORS:
+                    result.update(source_incomplete=True,
+                                  source_format=direct_vendor_evidence.FORMATS[vendor])
+                result["source_descriptions"] = []
+                result["advisory_facts"] = {"impacts": []}
+                result["current_parser"] = {"revision": direct_vendor_evidence.matcher_revision(vendor),
+                    "status": "INCOMPLETE", "issues": result["issues"], "issue_count": len(result["issues"]),
+                    "issues_truncated": False}
+                return result
             if cvelist.is_cvelist(result["source_url"]):
                 record = cvelist.parse(raw, result["source_url"])
                 result.update(cvelist.metadata(record, vendor))
@@ -2049,6 +2400,9 @@ def create_app(settings: ApiSettings | ProductionApiSettings | None = None) -> F
                 result["current_parser"] = {"revision": cvelist.CVE_MATCHER_REVISION,
                     "status": "INCOMPLETE", "issues": result["issues"], "issue_count": len(result["issues"]),
                     "issues_truncated": False}
+                return result
+            if vendor in DIRECT:
+                result.update(source_incomplete=True)
                 return result
             if vendor == "microsoft":
                 from beacon.windows import advisory_facts as windows_facts

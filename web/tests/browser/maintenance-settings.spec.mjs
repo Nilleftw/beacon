@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test';
 
-for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`maintenance download ${width} ${light?'light':'dark'}`,async({page},info)=>{
+for(const [width,light] of [[1512,false],[1512,true],[390,false],[390,true],[320,true]])test(`maintenance download ${width} ${light?'light':'dark'}`,async({page},info)=>{
  await page.setViewportSize({width,height:960});
  let requested=false;
  await page.route(/\/(?:api|auth)\//,route=>{
@@ -24,7 +24,24 @@ for(const [width,light] of [[1512,false],[1512,true],[390,false]])test(`maintena
  const link=page.getByRole('link',{name:'Maintenance',exact:true});
  if(width===1512)await link.press('Enter');else await link.click();
  await expect(page.getByRole('heading',{name:'Maintenance',exact:true})).toBeVisible();
+ const docsGuide=page.getByRole('link',{name:'Backup and recovery guide',exact:true});
+ await expect(docsGuide).toHaveAccessibleDescription('Opens in a new tab');
+ await expect(docsGuide).toHaveAttribute('target','_blank');
+ await expect(docsGuide).toHaveAttribute('href','https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#online-application-backup');
+ await expect(docsGuide.locator('svg')).toHaveCount(1);
+ if(width===1512&&!light){
+  await page.context().route('https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md',route=>route.fulfill({body:'Synthetic documentation target'}));
+  await docsGuide.focus();await expect(docsGuide).toBeFocused();
+  const [popup]=await Promise.all([page.context().waitForEvent('page'),docsGuide.press('Enter')]);
+  await popup.waitForLoadState();expect(popup.url()).toBe('https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#online-application-backup');await popup.close();
+  await expect(page).toHaveURL(/#\/settings\//);
+ }
+
  await expect(page.getByText('No backup in progress', {exact:false})).toBeVisible();
+ await expect(page.getByText('Deployment-managed TLS certificate/key, NetBox credentials, API tokens, external secrets, Docker and host settings, and source caches.',{exact:true})).toBeVisible();
+ await expect(page.getByText(/stored local TLS certificate\/key/)).toBeVisible();
+ await expect(page.getByText(/Re-enter NetBox credentials, issue new API tokens/)).toBeVisible();
+ await expect(page.getByText('Back up Beacon while people continue working.',{exact:true})).toHaveCount(0);
  await page.screenshot({path:info.outputPath('maintenance.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Create backup',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Create backup'});

@@ -1,14 +1,16 @@
 import {expect,test} from '@playwright/test';
 
 const sections=[
- ['Teams','They do not control access'],
- ['Users & roles','Manage accounts, local roles and team membership.'],
+ ['Teams','Teams indicate responsibility, not access.'],
+ ['Users & roles','Local accounts'],
  ['Single sign-on','Saving a draft does not change the active sign-in settings'],
- ['Sources','Check vendor advisory sync in System status'],
+ ['Sources','Detailed sync and catalog status in System status'],
  ['SMTP','Beacon uses the SMTP configuration on the server, if one is set'],
- ['Notifications','Manage email and assignment notifications.'],
- ['System status','see Settings → Sources'],
- ['Audit log','Custom date ranges use the same time zone.'],
+ ['NetBox','NetBox is not available in this deployment'],
+ ['Notifications','My notifications'],
+ ['HTTPS certificate','Host-managed; this page is read-only.'],
+ ['System status','Settings → Sources'],
+ ['Audit log','Timestamps and custom ranges use'],
  ['Region settings','These preferences apply to this browser'],
 ];
 
@@ -26,6 +28,7 @@ async function settingsFixture(page,operator=true,authMode="local",sessionFields
    case '/api/sources/msrc':return route.fulfill({json:{available:true,can_manage:true,automatic_enabled:false,status:'COMPLETE',month:'2026-Dec',known_months:36,confirmed_months:1}});
    case '/api/account/advisory-subscription':return route.fulfill({json:{available:false,enabled:false,vendors:[]}});
    case '/api/account/assignment-notifications':return route.fulfill({json:{preference:{available:false,enabled:false},items:[],unread:0,total:0}});
+   case '/api/settings/netbox':return route.fulfill({json:{available:false}});
    case '/api/settings/smtp':return route.fulfill({json:{source:'deployment',managed:true,can_manage:operator}});
    case '/api/context':return route.fulfill({json:{running_build_revision:'0123456789abcdef',fortinet_history_enabled:false}});
    case '/api/kev/sync':return route.fulfill({json:{phase:'ready',enabled:true,can_manage:operator}});
@@ -42,6 +45,7 @@ for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('settings
  const main=page.getByRole('main');
  if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
  await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
+ await expect(main).not.toContainText('Manage access and integrations, and check system status.');
  await main.screenshot({path:info.outputPath('settings.png'),animations:'disabled'});
  for(const [section,phrase] of sections){
   // The subpages also contain these links. Wait for the hub to render
@@ -54,15 +58,25 @@ for(const [width,light] of [[1512,false],[390,false],[1512,true]])test('settings
   await expect.poll(()=>new URL(page.url()).hash).toBe(href);
   await expect(main).toBeFocused();
   await expect(main).toContainText(phrase);
+  const removed={'Users & roles':'Manage accounts, local roles and team membership.','SMTP':'Configure email delivery and send a test email.','Notifications':'Manage email and assignment notifications.'};
+  if(removed[section])await expect(main).not.toContainText(removed[section]);
+  if(section==='Notifications')await expect(main.getByRole('heading',{name:'Advisory notifications',exact:true})).toBeVisible();
+  if(section==='SMTP')await expect(main.getByRole('switch',{name:'SMTP delivery'})).toBeVisible();
+  if(section==='System status')await expect(main.getByRole('link',{name:'Settings → Sources',exact:true})).toHaveAttribute('href','#/settings/sources');
+  if(section==='HTTPS certificate')await expect(main.getByRole('heading',{name:'Native listener certificate',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await main.screenshot({path:info.outputPath(section.replaceAll(/[^a-zA-Z0-9]+/g,'-')+'.png'),animations:'disabled'});
   if(section==='Sources'){
    const details=main.getByRole('button',{name:'Details for CISA KEV'});
-   await expect(main.getByText('2026-12 · Synced',{exact:true})).toBeVisible();
+   await expect(main.getByText('2026-12: Synced',{exact:true})).toBeVisible();
    await details.press('Enter');
    await expect(main.getByText('No verified CISA KEV catalog is available.',{exact:false})).toBeVisible();
    await main.screenshot({path:info.outputPath('source-expanded.png'),animations:'disabled'});
    await details.click();
+  }
+  if(section==='Teams'){
+   await expect(main.getByRole('heading',{name:'Teams',exact:true})).toHaveCount(1);
+   await expect(main.getByRole('region',{name:'Team assignments',exact:true})).toContainText('Assign users in Users & roles');
   }
   if(section==='Users & roles'){
    const account=main.getByRole('button',{name:'Create account',exact:true});
@@ -113,8 +127,8 @@ test('read-only SMTP and denied audit do not imply access or delivery state',asy
 
 const categories={
  Access:['Teams','Users & roles','Security','Single sign-on'],
- Integrations:['Sources','SMTP','Notifications'],
- Operations:['Maintenance','System status','Audit log','Region settings'],
+ Integrations:['Sources','SMTP','NetBox','Notifications'],
+ Operations:['Maintenance','HTTPS certificate','System status','Audit log','Region settings'],
 };
 for(const [width,light] of [[1512,false],[1065,false],[390,false],[356,false],[355,false],[320,false],[1512,true]])test('Settings links stay above every heading and within categories at '+width+' '+(light?'light':'dark'),async({page},info)=>{
  await page.setViewportSize({width,height:900});
@@ -195,6 +209,6 @@ for(const role of ['viewer','technician','custom-without-audit'])test('Settings 
  await hub.getByRole('link',{name:'System status',exact:true}).click();
  await expect(main.getByRole('navigation',{name:'Settings navigation: Operations'}).getByRole('link')).toHaveText(operations);
  await main.getByRole('link',{name:'Settings → Sources',exact:true}).click();
- await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link')).toHaveText(categories.Integrations);
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link')).toHaveText(categories.Integrations.filter(name=>name!=='NetBox'));
  await expect(main.getByRole('navigation',{name:'Settings navigation: Access'})).toHaveCount(0);
 });

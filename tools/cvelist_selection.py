@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 from zipfile import BadZipFile
@@ -13,7 +14,7 @@ from sqlalchemy import insert, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from beacon.cve_archive import snapshot_reader
-from beacon.cve_git_cache import git_snapshot_reader
+from beacon.cve_git_cache import git_command, git_snapshot_reader
 from beacon.cve_git_reader import can_replay_delta, iter_git_records
 from beacon.cvelist import SOURCE_PREFIX, VENDORS, parse, products
 from beacon.db import IngestionRun
@@ -357,7 +358,8 @@ def sync_auto_pending(engine, directory, *, cutoff=None):
 def enabled_git_rows(engine):
     with engine.begin() as conn:
         return list(conn.execute(text("""
-            SELECT s.vendor,s.ready,s.archive_git_commit,s.archive_git_cache,s.archive_cutoff_year,
+            SELECT s.vendor,s.ready,s.enabled_changed_at,s.archive_git_commit,s.archive_git_cache,
+                s.archive_cutoff_year,
                 s.archive_current_ids,s.archive_git_parse_failures,s.archive_git_missing_ids,
                 s.archive_product_generation,p.generation AS product_generation
             FROM cve_selection s JOIN vendor_product_settings p USING(vendor)
@@ -368,9 +370,10 @@ def enabled_git_rows(engine):
 def _index_git(repo, commit, prior, retained, policies, *, cutoff, keep_going):
     """Keep the shared parse state and only selected or previously retained records in RAM."""
     history, failures, valid, removed, observed, changed = {}, set(), {}, set(), set(), set()
+    additions = set()
     count = 0
     existing = set().union(*retained.values())
-    for raw, cve in iter_git_records(repo, commit, prior):
+    for raw, cve in iter_git_records(repo, commit, prior, additions=additions):
         if count % 4096 == 0 and not keep_going():
             raise SourcePaused
         count += 1
@@ -396,7 +399,7 @@ def _index_git(repo, commit, prior, retained, policies, *, cutoff, keep_going):
             history[cve] = [(record, raw)]
         if eligible:
             valid[cve] = eligible
-    return history, count, failures, valid, removed, observed, changed
+    return history, count, failures, valid, removed, observed, changed, additions
 
 
 def _git_policy_current(conn, row, cutoff, *, explicit_cutoff):
@@ -406,6 +409,21 @@ def _git_policy_current(conn, row, cutoff, *, explicit_cutoff):
         SELECT s.enabled AND p.generation=:generation FROM cve_selection s
         JOIN vendor_product_settings p USING(vendor) WHERE s.vendor=:vendor
     """), {"vendor": row["vendor"], "generation": row["product_generation"]}))
+
+
+def _new_git_publication(raw, lower, upper):
+    """The CVE parser may fall back to dateReserved/dateUpdated; never alert on those."""
+    initial = json.loads(raw)["cveMetadata"].get("datePublished")
+    if not isinstance(initial, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(initial.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if (timestamp.tzinfo is None or not any((timestamp.hour, timestamp.minute,
+            timestamp.second, timestamp.microsecond)) or not lower < timestamp <= upper):
+        return None
+    return initial
 
 
 def _sync_git_group(engine, repo, snapshot, rows, cutoff, *, prior, explicit_cutoff):
@@ -423,12 +441,17 @@ def _sync_git_group(engine, repo, snapshot, rows, cutoff, *, prior, explicit_cut
     if any(policies[row["vendor"]].generation != row["product_generation"] for row in rows):
         return False
     try:
-        history, count, failures, valid, removed, observed, changed = _index_git(
+        history, count, failures, valid, removed, observed, changed, additions = _index_git(
             repo, snapshot.commit, prior, retained, policies, cutoff=cutoff,
             keep_going=lambda: _still_enabled(engine, pending),
         )
     except SourcePaused:
         return False
+    lower = upper = None
+    if prior is not None and additions and not explicit_cutoff and any(row["ready"] for row in rows):
+        lower = datetime.fromtimestamp(int(git_command(
+            repo, ["show", "-s", "--format=%ct", prior], output_limit=1024).strip()), UTC)
+        upper = min(datetime.fromisoformat(snapshot.published_at), datetime.now(UTC))
     for row in rows:
         vendor = row["vendor"]
         with engine.begin() as conn:
@@ -455,7 +478,15 @@ def _sync_git_group(engine, repo, snapshot, rows, cutoff, *, prior, explicit_cut
                 with engine.begin() as conn:
                     if not _git_policy_current(conn, row, cutoff, explicit_cutoff=explicit_cutoff):
                         raise SourcePaused
-                imported = import_one(engine, record, raw, {vendor}, cutoff, require_enabled=True)
+                initial = (_new_git_publication(raw, lower, upper)
+                           if lower is not None and upper is not None and row["ready"]
+                           and cve in additions and cve not in retained[vendor]
+                           and record.state == "PUBLISHED" else None)
+                imported = import_one(
+                    engine, record, raw, {vendor}, cutoff, require_enabled=True,
+                    live_initial=initial, live_epoch=row["enabled_changed_at"],
+                    live_generation=row["product_generation"],
+                )
                 saved += imported
                 if not imported and cve in retained[vendor]:
                     # A different verified Git blob can contradict retained

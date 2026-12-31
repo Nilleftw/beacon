@@ -1,0 +1,21 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as s;
+
+.device-form {
+ display:flex;
+ flex-direction:column;
+ gap:s.$spacing-06;
+
+ .device-form-section {
+  min-inline-size:0;
+  h2 {
+   @include type.type-style('heading-compact-02');
+   margin-block-end:s.$spacing-02;
+  }
+ }
+ .device-form-grid {row-gap:s.$spacing-05;}
+ .device-form-buttons {justify-self:start;max-inline-size:100%;display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
+ .device-form-actions {
+  margin-block-start:s.$spacing-03;
+ }
+}

@@ -84,7 +84,9 @@ def test_catalog_sync_honors_operator_and_csrf(tenant_context, tmp_path: Path, m
             assert admin.get(ENDPOINT).json()["phase"] == "paused"
             monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
             assert admin.put("/api/vendor-modules/fortinet/enabled", headers=admin_csrf).status_code == 200
+            offline_state = read(tmp_path).copy()
             assert admin.post(ENDPOINT, headers=admin_csrf).status_code == 503
+            assert read(tmp_path) == offline_state  # Native unavailable: no request is queued.
         finally:
             with owner.begin() as conn:
                 conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))

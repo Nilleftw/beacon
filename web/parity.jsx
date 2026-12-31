@@ -5,18 +5,19 @@ import {Breadcrumb,BreadcrumbItem,Button,Link,Modal,Stack,Tag} from '@carbon/rea
 import './inventory-catalog.scss';
 import {ExternalLink} from './external-link.jsx';
 import {OpenRecordLink,TableView,tableOrder,useCompactLayout} from './data-table.jsx';
-import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel,canonicalPublicProduct} from './firmware-releases.mjs';
+import {firmwareReleases,catalogRelease,isFortios,recordedFirmwareIdentity,releaseLabel,canonicalPublicProduct,catalogSoftwareLifecycle} from './firmware-releases.mjs';
 import {firmwareLifecycle} from './firmware-lifecycle.mjs';
-import {CiscoLifecycle} from './cisco-lifecycle.jsx';
+import {inventoryLifecycleFilter,lifecycleFilterValue,releaseEndOfSupport} from './inventory-lifecycle-filter.mjs';
+import {VendorLifecycle,GeneralSoftwareLifecycle} from './cisco-lifecycle.jsx';
 
-export const displayVendor=v=>({palo_alto:'Palo Alto Networks',ubiquiti:'Ubiquiti',juniper:'Juniper',fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
+export const displayVendor=v=>({palo_alto:'Palo Alto Networks',ubiquiti:'Ubiquiti',juniper:'Juniper',mikrotik:'MikroTik',hpe:'HPE Aruba',netgate:'Netgate',fortinet:'Fortinet',cisco:'Cisco',microsoft:'Microsoft'})[v?.toLowerCase()]??v;
 const productLabels=new Map(Object.entries({
- panos:'PAN-OS',unifios:'UniFi OS',unifiaccesspoints:'UniFi Access Points',unifiswitches:'UniFi Switches',unifigateways:'UniFi Gateways',unifinetworkapplication:'UniFi Network Application',unifiosserver:'UniFi OS Server',junosos:'Junos OS',junososevolved:'Junos OS Evolved','11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
+ aoscx:'AOS-CX',aoss:'AOS-Switch (AOS-S)',routeros:'RouterOS',pfsensece:'pfSense CE',pfsenseplus:'pfSense Plus',panos:'PAN-OS',unifios:'UniFi OS',unifiaccesspoints:'UniFi Access Points',unifiswitches:'UniFi Switches',unifigateways:'UniFi Gateways',unifinetworkapplication:'UniFi Network Application',unifiosserver:'UniFi OS Server',edgerouter:'EdgeRouter',edgemaxedgerouter:'EdgeRouter',unifiprotectcameras:'UniFi Protect Cameras',unifiprotectapplication:'UniFi Protect Application',junosspace:'Junos Space',junosos:'Junos OS',junososevolved:'Junos OS Evolved','11571':'Windows Server 2019','11572':'Windows Server 2019 Core',
  '11923':'Windows Server 2022','11924':'Windows Server 2022 Core',
  '12436':'Windows Server 2025','12437':'Windows Server 2025 Core',
  fortios:'FortiOS',fortimanager:'FortiManager',fortianalyzer:'FortiAnalyzer',forticlientems:'FortiClient EMS',
  fortiswitch:'FortiSwitchOS',fortiswitchos:'FortiSwitchOS',fortiap:'FortiAP',fortiapw2:'FortiAP-W2',fortiapu:'FortiAP-U',fortiapc:'FortiAP-C',fortiaps:'FortiAP-S',fortimail:'FortiMail',
- fortiauthenticator:'FortiAuthenticator',forticlient:'FortiClient',fortiproxy:'FortiProxy',
+ fortiauthenticator:'FortiAuthenticator',forticlient:'FortiClient',fortiproxy:'FortiProxy',fortiweb:'FortiWeb',fortiadc:'FortiADC',fortipam:'FortiPAM',fortideceptor:'FortiDeceptor',
  aireos:'Cisco AireOS',ciscoaireos:'Cisco AireOS',ciscowlcaireos:'Cisco AireOS',
  ciscowirelesslancontrollerwlc:'Cisco AireOS',ciscowirelesslancontrollerwlcaireossoftware:'Cisco AireOS',
  ise:'Cisco ISE',ciscoise:'Cisco ISE',identityservicesengine:'Cisco ISE',
@@ -42,7 +43,7 @@ export const firmwareReleaseForKey=key=>{
 };
 const releaseProductLabel=release=>release.platform?release.product+' ('+release.platform+')':release.product;
 export const firmwareReleaseLabel=release=>releaseProductLabel(release)+' '+releaseLabel(release);
-export const firmwareScopeLabel=release=>releaseLabel(release)+' · '+releaseProductLabel(release)+(release.branchOnly?' · branch':release.inventoryOnly?' · inventory only':'');
+export const firmwareScopeLabel=release=>releaseLabel(release)+', '+releaseProductLabel(release)+(release.branchOnly?', branch':release.inventoryOnly?', inventory only':'');
 
 // Both the count and the Devices filter use the same normalized, model-aware
 // catalogue identity and exclude retired records. The API still scopes by team.
@@ -76,7 +77,8 @@ const byFirmware=(a,b)=>tableOrder.compare(b.version,a.version)
 const scopeMatch=(release,path)=>path.every((value,i)=>release[scopeFields[i]]===value);
 const branchKey=({vendor,product,branch})=>JSON.stringify([vendor,product,branch]);
 const referenceOnly=release=>release.product==='Cisco FTD';
-const trackedRelease=release=>!referenceOnly(release)&&release.kind!=='family';
+const releaseOnly=r=>['MikroTik','Netgate'].includes(r.vendor)&&!r.inventoryOnly;
+const trackedRelease=release=>!referenceOnly(release)&&!releaseOnly(release)&&release.kind!=='family';
 
 function ModelCompatibility({releases}){
  const sets=new Map();
@@ -90,7 +92,7 @@ function ModelCompatibility({releases}){
  return <Stack gap={5}>
   <p>Model lists reflect vendor-documented release compatibility. PAN-OS lists reflect train compatibility. Neither verifies an upgrade path.</p>
   {[...sets].map(([key,{models,compatibility,releases:versions}])=><Stack key={key} gap={3}>
-   <p><strong>{versions.map(releaseLabel).join('; ')}</strong></p>
+   <p><strong>{versions.map(v=>v.platform?firmwareReleaseLabel(v):releaseLabel(v)).join('; ')}</strong></p>
    <p>{models.length?models.join(', '):versions.every(v=>v.software_only)?'Not applicable (software only)':'Model compatibility not verified'}</p>
    {compatibility&&<ExternalLink href={compatibility} label="Vendor compatibility data">Vendor compatibility data</ExternalLink>}
    {versions.some(v=>v.model_sources)&&<Stack gap={2}>{models.map(model=>{
@@ -171,8 +173,12 @@ export function FirmwareCatalog({assets,path=[]}){
  const branch=scope.length===3;
  const groups=browsing&&!branch;
  const branchList=browsing&&scope.length===2;
- const branchLifecycle=([vendor,product,branch])=>branch==='Unknown'?'Not verified':<CiscoLifecycle
-  details={firmwareLifecycle({vendor,product,branch},undefined,support)}/>;
+ const branchLifecycle=([vendor,product,branch],summary=false)=>{
+  if(branch==='Unknown')return 'Not verified';
+  const timeline=catalogSoftwareLifecycle(vendor,product,branch);
+  return timeline?<GeneralSoftwareLifecycle timeline={timeline} summary={summary}/>:<VendorLifecycle vendor={vendor} details={firmwareLifecycle({vendor,product,branch},undefined,support)}/>;
+ };
+ const releaseLifecycleValue=r=>lifecycleFilterValue(releaseEndOfSupport(r,catalogSoftwareLifecycle(r.vendor,r.product,r.branch),support));
  const branchReleases=branch?visibleReleases.filter(r=>!r.inventoryOnly&&scopeMatch(r,scope)).sort(byFirmware):[];
  const included=visibleReleases.filter(r=>(!browsing||scopeMatch(r,scope))
   &&(browsing||[r.vendor,r.product,r.branch,r.version,releaseLabel(r),r.build,
@@ -194,16 +200,16 @@ export function FirmwareCatalog({assets,path=[]}){
   const installed=!r.inventoryOnly&&!trackedRelease(r)?'Not tracked':
    count?<Link href={'#/assets/by-firmware/'+encodeURIComponent(id)}
    aria-label={count+(count===1?' installed device':' installed devices')+' using '+firmwareReleaseLabel(r)}>{count}</Link>:0;
-  const sourceLabel=r.kind==='feature-explorer'?'Feature Explorer':r.kind==='vendor-download-list'?'Vendor release data':'Release notes';
+  const sourceLabel=r.product.startsWith('Meraki ')?'Vendor release data':r.kind==='feature-explorer'?'Feature Explorer':['vendor-download-list','release-history'].includes(r.kind)?'Vendor release data':'Release notes';
   const source=r.inventoryOnly?null:<ExternalLink href={r.source} label={sourceLabel+' for '+firmwareReleaseLabel(r)}>{sourceLabel}</ExternalLink>;
-  const availability=r.inventoryOnly?null:r.kind==='family'?'Model compatibility not verified':
-   referenceOnly(r)?'Reference only · 7.6 Firepower 1000':r.kind==='special'?'Special branch':r.kind==='release-notes'?'Release notes; train compatibility only':null;
+  const availability=r.inventoryOnly?null:releaseOnly(r)?'Model compatibility not verified':r.kind==='family'?'Model compatibility not verified':
+   referenceOnly(r)?'Reference only, 7.6 Firepower 1000':r.kind==='special'?'Special branch':r.kind==='release-notes'?(r.vendor==='MikroTik'||r.vendor==='Netgate'?'Release notes; model compatibility not verified':'Release notes; train compatibility only'):null;
   const version=releaseLabel(r);
-  const metadata=<>{r.inventoryOnly&&<div><Tag size="sm" type="gray">Inventory only</Tag></div>}{availability&&<p>{availability}</p>}
-   {r.published_at&&<p>Published: <time dateTime={r.published_at}>{formatRegionalDateTime(r.published_at)}</time></p>}</>;
+  const metadata=<>{branch&&r.platform&&<p>{r.platform}</p>}{r.inventoryOnly&&<div><Tag size="sm" type="gray">Inventory only</Tag></div>}{availability&&<p>{availability}</p>}
+   {r.vendor==='Netgate'&&r.vendor_eol===true&&<p>Vendor marks release unsupported</p>}{r.published_at&&<p>Published: <time dateTime={r.published_at}>{formatRegionalDateTime(r.published_at)}</time></p>}</>;
   const visibleVersion=compact?<div className="inventory-record">
    <strong>{version}</strong>
-   {!branch&&<p>{r.vendor} · {releaseProductLabel(r)} · <Link href={branchHref(r)}
+   {!branch&&<p>{r.vendor}, {releaseProductLabel(r)}, <Link href={branchHref(r)}
     aria-label={'Browse '+r.product+' '+r.branch+' releases'} onClick={event=>activateScope(event,true)}>{r.branch}</Link></p>}
    {metadata}
    <dl className="record-facts">
@@ -211,7 +217,7 @@ export function FirmwareCatalog({assets,path=[]}){
    </dl>
    {source}
   </div>:<div>{version}{metadata}</div>;
-  return {...r,id,version:visibleVersion,product:releaseProductLabel(r),
+  return {...r,id,version:visibleVersion,product:releaseProductLabel(r),supportLifecycle:releaseLifecycleValue(r),
    branch:<Link href={branchHref(r)} aria-label={'Browse '+r.product+' '+r.branch+' releases'}
     onClick={event=>activateScope(event,true)}>{r.branch}</Link>,
    sortValues:{version,branch:r.branch,installed:count},installed,source:source??'—'};
@@ -219,7 +225,10 @@ export function FirmwareCatalog({assets,path=[]}){
  const matches=filters.installed?.includes('In use')?
   included.filter(r=>groups?(branchCounts.get(branchKey(r))??0)>0:inUse(r)):included;
  const grouped=new Map();
- if(groups)for(const release of matches){
+ const lifecycleSelected=filters.supportLifecycle??[];
+ // A mixed vendor/product remains navigable; its count reflects matching releases.
+ const lifecycleMatches=r=>!lifecycleSelected.length||lifecycleSelected.includes(releaseLifecycleValue(r));
+ if(groups)for(const release of matches.filter(lifecycleMatches)){
   const name=release[scopeFields[scope.length]];
   if(!grouped.has(name))grouped.set(name,[]);
   grouped.get(name).push(release);
@@ -234,7 +243,7 @@ export function FirmwareCatalog({assets,path=[]}){
    const drilldown=scope.length===0?'Browse '+name+' products':scope.length===1?
     'Browse '+name+' branches':'Browse '+scope[1]+' '+name+' releases';
    const open=<OpenRecordLink href={firmwareScopeHref(next)} label={drilldown} onClick={activateScope}/>;
-   const lifecycle=branchList?branchLifecycle(next):null;
+   const lifecycle=branchList?branchLifecycle(next,true):null;
    const cell=branchList&&compact?<div className="inventory-record">
     <strong>{name}</strong>
     <dl className="record-facts">
@@ -243,7 +252,8 @@ export function FirmwareCatalog({assets,path=[]}){
      <div className="model-lifecycle-fact"><dt>Lifecycle</dt><dd>{lifecycle}</dd></div>
     </dl>
    </div>:name;
-   return {id:JSON.stringify(next),href:firmwareScopeHref(next),name:cell,releases:count,lifecycle,installed,open,sortValues:{name,installed:installedCount}};
+   return {id:JSON.stringify(next),href:firmwareScopeHref(next),name:cell,releases:count,lifecycle,installed,open,
+    supportLifecycle:[...new Set(releases.map(releaseLifecycleValue))],sortValues:{name,installed:installedCount}};
   }):[...included].sort((a,b)=>tableOrder.compare(a.vendor,b.vendor)||tableOrder.compare(a.product,b.product)||byFirmware(a,b)).map(makeLeaf);
  const headers=groups?[
   ['name',scopeLabels[scope.length]],...(branchList?[['lifecycle','Lifecycle',false]]:[]),
@@ -256,9 +266,10 @@ export function FirmwareCatalog({assets,path=[]}){
   <strong>No releases yet from vendor sources</strong>
   <p>Open <Link href="#/assets">Devices</Link> to view or record installed firmware.</p>
  </Stack>:null;
- const compatibleModels=branch&&branchReleases.some(r=>r.models?.length>0)?<Button kind="ghost" size="md"
+ const visibleBranchReleases=branchReleases.filter(lifecycleMatches);
+ const compatibleModels=branch&&visibleBranchReleases.some(r=>!releaseOnly(r)&&r.models?.length>0)?<Button kind="ghost" size="md"
   aria-label={'Supported models for '+scope[1]+' '+scope[2]}
-  onClick={event=>{launcher.current=event.currentTarget;setDetails({name:scope[1]+' '+scope[2],releases:branchReleases});}}>
+  onClick={event=>{launcher.current=event.currentTarget;setDetails({name:scope[1]+' '+scope[2],releases:visibleBranchReleases});}}>
   Supported models
  </Button>:undefined;
  const hasBranchLifecycle=branch&&scope[2]!=='Unknown';
@@ -274,12 +285,10 @@ export function FirmwareCatalog({assets,path=[]}){
     </BreadcrumbItem>)}
    </Breadcrumb>}
    {!browsing&&<p>Search results across all vendors and branches</p>}
-   {branchList&&<small>Installed device counts include recorded firmware, even when no vendor release is listed.</small>}
-   {hasBranchLifecycle&&<Stack as="section" aria-label="Branch lifecycle" gap={2}>
-    <strong>Lifecycle</strong>
+   {hasBranchLifecycle&&<Stack as="section" className="firmware-branch-context" aria-label="Branch lifecycle" gap={3}>
+    <h2>Lifecycle</h2>
     {branchLifecycle(scope)}
    </Stack>}
-   {hasInventoryOnly&&<small>Inventory only means the recorded firmware has no exact catalog match. Release notes are not inferred.</small>}
   </Stack>}
   {details&&<Modal open passiveModal modalHeading={'Supported models for '+details.name}
    launcherButtonRef={launcher} hasScrollingContent
@@ -287,7 +296,8 @@ export function FirmwareCatalog({assets,path=[]}){
    modalLabel="Model compatibility" onRequestClose={closeModels}>
    <ModelCompatibility releases={details.releases}/>
   </Modal>}
-  {releasesAndInventory.length>0&&<TableView id="firmware-catalog" title="Firmware releases" rows={rows} tools={compatibleModels}
+  {releasesAndInventory.length>0&&<TableView id="firmware-catalog" density={branchList||!groups?"multiline":"standard"} title="Firmware releases" countNote={branchList?<small>Installed device counts include recorded firmware, even when no vendor release is listed.</small>:hasInventoryOnly?<small>Inventory only means the recorded firmware has no exact catalog match. Release notes are not inferred.</small>:undefined} rows={rows} tools={compatibleModels}
+   totalCount={groups?new Set(matches.map(r=>r[scopeFields[scope.length]])).size:rows.length}
    countLabels={groups?scope.length===0?['vendor','vendors']:scope.length===1?['product','products']:['branch','branches']:
     included.some(r=>r.inventoryOnly)?['firmware version','firmware versions']:['firmware release','firmware releases']}
    catalog compactColumns={branchList?['name','open']:groups?['name','releases','open']:['version']} compactControls={false}
@@ -296,6 +306,7 @@ export function FirmwareCatalog({assets,path=[]}){
    filterOptionRows={visibleReleases.map(r=>({sortValues:{installed:groups?branchCounts.get(branchKey(r))??0:inUse(r)?1:0}}))}
    filterDefinitions={[
     {key:'installed',label:'Installed devices',single:true,options:['In use'],value:row=>row.sortValues.installed>0?'In use':[]},
+    inventoryLifecycleFilter,
     // This option broadens the rows upstream; it must not exclude standard releases.
     ...(hasSpecial||showSpecial?[{key:'special',label:'Release scope',options:[specialBranchesLabel],value:()=>specialBranchesLabel}]:[]),
    ]}

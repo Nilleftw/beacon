@@ -40,20 +40,16 @@ for(const width of [1512,1440,1065,390,320])test('external contact consent and s
  const {writes,confirm}=await fixture(page);
  await page.goto('/#/settings/notifications/recipients');
  if(width===390){await page.getByRole('button',{name:'Light mode',exact:true}).click();await expect(page.locator('html')).toHaveClass('cds--white');}
- const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
+ const panel=page.getByRole('region',{name:'Single-customer notification contacts',exact:true});
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  await expect(panel).toBeVisible();
  await expect(panel).toContainText('No external contacts for this customer.');
- const controls=panel.getByRole('group',{name:'External customer contacts controls',exact:true});
+ const controls=panel.getByRole('group',{name:'Contacts controls',exact:true});
  const add=controls.getByRole('button',{name:'Add contact',exact:true});
  await expect(add).toBeVisible();
- if(width>=1065){
-  const search=controls.getByRole('searchbox',{name:'Search external customer contacts',exact:true});
-  await expect(search).toBeVisible();
-  const [a,b]=await Promise.all([search.boundingBox(),add.boundingBox()]);
-  expect(Math.abs(a.y-b.y)).toBeLessThan(1);
-  expect(Math.abs(a.height-b.height)).toBeLessThan(1);
- }
+ const search=controls.getByRole('searchbox',{name:'Search contacts',exact:true});
+ await expect(search).toHaveCount(0);
+ await expect(panel.getByRole('table',{name:'Contacts',exact:true})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await panel.screenshot({path:testInfo.outputPath('contact-empty.png'),animations:'disabled'});
  await panel.getByRole('button',{name:'Add contact'}).press('Enter');
@@ -61,16 +57,26 @@ for(const width of [1512,1440,1065,390,320])test('external contact consent and s
  await dialog.getByLabel('Name',{exact:true}).fill('Customer contact');
  await dialog.getByLabel('Role (optional)').fill('Security coordinator');
  await dialog.getByLabel('Email address',{exact:true}).fill('contact@example.test');
- await expect(dialog).toContainText('The contact will receive a confirmation email.');
+ await expect(dialog).toContainText('The contact will receive a confirmation email. Enable notifications only after confirmation.');
+ await expect(dialog).toContainText('Emails include the customer name, CVE IDs and match counts, never hostnames or IP addresses.');
  await expect(dialog).not.toContainText('Confirmation is requested separately after saving.');
+ const addEmail=dialog.getByRole('button',{name:'Add & send link'});
+ await expect(addEmail).toBeEnabled();await addEmail.focus();await expect(addEmail).toBeFocused();
+ expect(await addEmail.evaluate(el=>{const b=el.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(el);return [...r.getClientRects()].every(x=>x.bottom<=b.bottom&&x.right<=b.right&&x.top>=b.top&&x.left>=b.left);})).toBe(true);
  await dialog.screenshot({path:testInfo.outputPath('contact-add.png'),animations:'disabled'});
- await dialog.getByRole('button',{name:'Add and send confirmation'}).press('Enter');
+ await dialog.getByRole('button',{name:'Add & send link'}).press('Enter');
  await expect(panel).toContainText('Contact added. Confirmation email queued.');
  await expect(panel).toContainText('Confirmation queued');
  expect(writes).toEqual([{method:'POST',pathname:path,body:{name:'Customer contact',role:'Security coordinator',critical:true,high:false,kev:true,email:'contact@example.test'}}]);
  await expect(panel).toContainText('Disabled');
  confirm();await page.reload();await page.getByLabel('Customer',{exact:true}).selectOption(customer);
  await expect(panel).toContainText('Confirmed');
+ await expect(search).toBeVisible();
+ if(width>=1065){
+  const [a,b]=await Promise.all([search.boundingBox(),add.boundingBox()]);
+  expect(Math.abs(a.y-b.y)).toBeLessThan(1);
+  expect(Math.abs(a.height-b.height)).toBeLessThan(1);
+ }
  await expect(panel).toContainText('Disabled');
  await menu(page,'Enable notifications');
  await page.getByRole('dialog',{name:'Enable notifications'}).getByRole('button',{name:'Enable notifications'}).press('Enter');
@@ -82,6 +88,8 @@ for(const width of [1512,1440,1065,390,320])test('external contact consent and s
  await menu(page,'Edit contact');
  dialog=page.getByRole('dialog',{name:'Edit contact'});
  await expect(dialog.getByLabel('New email address (optional)')).toHaveValue('');
+ await expect(dialog).toContainText('Editing sends no email.');
+ await expect(dialog).toContainText('A new address disables notifications until confirmed and enabled again.');
  await dialog.screenshot({path:testInfo.outputPath('contact-edit.png'),animations:'disabled'});
  await dialog.getByLabel('Role (optional)').fill('Security engineer');
  await dialog.getByRole('button',{name:'Save contact'}).click();
@@ -188,7 +196,7 @@ test('dense compact list with long contact names fits 320px',async({page},testIn
  await fixture(page,seed);
  await page.goto('/#/settings/notifications/recipients');
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
- const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
+ const panel=page.getByRole('region',{name:'Single-customer notification contacts',exact:true});
  await expect(panel).toContainText('8 contacts');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
  await panel.screenshot({path:testInfo.outputPath('contact-dense.png'),animations:'disabled'});
@@ -200,7 +208,7 @@ test('pending contact confirmation refreshes quietly without reselecting custome
  const {confirm,writes}=await fixture(page,seed);
  await page.goto('/#/settings/notifications/recipients');
  await page.getByLabel('Customer',{exact:true}).selectOption(customer);
- const panel=page.getByRole('region',{name:'External customer contacts',exact:true});
+ const panel=page.getByRole('region',{name:'Single-customer notification contacts',exact:true});
  await expect(panel).toContainText('Confirmation requested');
  confirm();
  await page.clock.fastForward(11000);

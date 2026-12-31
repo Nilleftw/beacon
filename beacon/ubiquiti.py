@@ -1,4 +1,4 @@
-"""Conservative UniFi identity and public download catalog (not an upgrade path)."""
+"""Conservative Ubiquiti identity and public download catalog (not an upgrade path)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,21 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlsplit
 
+from beacon import network_lifecycle
+
 INDEX = "https://www.ui.com/download/unifi"
 PRODUCT_BASE = "https://www.ui.com/download/software/"
 MAX_BYTES = 8_000_000
 SLUG = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.-]{0,79}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
+EDGE_VERSION = re.compile(VERSION.pattern + r"(?:-hotfix\.[1-9][0-9]{0,3})?")
+EDGE_MODELS = frozenset({"ER-X", "ER-X-SFP", "EP-R6", "ER-10X"})
+PROTECT_CAMERAS = "UniFi Protect Cameras"
+PROTECT_APP = "UniFi Protect Application"
+EDGEROUTER = "EdgeRouter"
+# Source-declared identities; labels for other EdgeMAX hardware are not inferred.
+REVIEW_REQUIRED = frozenset({PROTECT_CAMERAS.casefold(), EDGEROUTER.casefold()})
 
 # Official download identifiers and CNA product names from CVE-2026-47369,
 # CVE-2026-34909 and CVE-2026-55116. Keep distinct product types distinct.
@@ -61,8 +70,11 @@ FAMILIES = (
     "UniFi Gateways",
     "UniFi Network Application",
     "UniFi OS Server",
+    PROTECT_CAMERAS,
+    PROTECT_APP,
+    EDGEROUTER,
 )
-PRODUCT_ALIASES = {**dict.fromkeys(OS_SCOPES, "unifi os")}
+PRODUCT_ALIASES = {**dict.fromkeys(OS_SCOPES, "unifi os"), "edgemax edgerouter": "edgerouter"}
 
 
 def cna_scope(label: str, raw_product: str, model: str | None) -> bool | None:
@@ -115,18 +127,24 @@ def selected_models(raw: bytes) -> dict[str, tuple[str, str]]:
         raise ValueError("Invalid UniFi product index")
     result: dict[str, tuple[str, str]] = {}
     for item in products:
-        if not isinstance(item, dict) or item.get("productLine") != "unifi":
+        if not isinstance(item, dict):
             continue
         model, slug = item.get("name"), item.get("slug")
         if not isinstance(model, str) or not isinstance(slug, str) or not SLUG.fullmatch(slug):
             continue
-        if model == "UniFi OS Server":
-            result[slug] = (model, "UniFi OS Server")
-            continue
-        if not MODEL_NAME.fullmatch(model):
+        if not MODEL_NAME.fullmatch(model) and model != "UniFi OS Server":
             continue
         kind = item.get("subCategory")
-        if model in {"UCK-G2-PLUS", "UCK-G2", "ENVR", "UNVR-Pro", "UNVR"} or kind == "CONSOLE":
+        line, declared_family = item.get("productLine"), item.get("familyName")
+        if line == "uisp" and declared_family == "EdgeMAX®" and model in EDGE_MODELS:
+            family = EDGEROUTER
+        elif line != "unifi":
+            continue
+        elif model == "UniFi OS Server":
+            family = "UniFi OS Server"
+        elif kind == "CAMERA" and declared_family == "UniFi® Protect":
+            family = PROTECT_CAMERAS
+        elif model in {"UCK-G2-PLUS", "UCK-G2", "ENVR", "UNVR-Pro", "UNVR"} or kind == "CONSOLE":
             family = "UniFi OS"
         elif kind == "GATEWAY" or model in {"USG", "USG-PRO-4", "UXG-Pro"}:
             family = "UniFi Gateways"
@@ -178,7 +196,23 @@ def parse_product(raw: bytes, model: str, family: str) -> list[dict[str, Any]]:
             if row.get("enabled") is not True:
                 continue
             version, name = row.get("version"), row.get("name")
-            if not isinstance(version, str) or not VERSION.fullmatch(version) or not isinstance(name, str):
+            if not isinstance(version, str) or not isinstance(name, str):
+                continue
+            if family in {EDGEROUTER, PROTECT_CAMERAS}:
+                # Explicit vendor display prefix, not an installed version comparison.
+                version = version.removeprefix("v")
+            if family == EDGEROUTER:
+                # A model's page can list shared firmware whose title excludes the
+                # particular device; require an exact model token and version in
+                # the vendor's enumerated title as well as the verified page heading.
+                match = re.fullmatch(
+                    r"EdgeRouter ([A-Z0-9/-]+): Firmware v?(" + EDGE_VERSION.pattern + r")", name
+                )
+                if (group["category"] != "firmware" or not EDGE_VERSION.fullmatch(version)
+                        or not match or match[2] != version or model not in match[1].split("/")):
+                    continue
+            elif not VERSION.fullmatch(version) or (
+                    family == PROTECT_CAMERAS and group["category"] != "firmware"):
                 continue
             # The product-specific download metadata is the model/release evidence;
             # never copy controller versions into device firmware.
@@ -207,7 +241,8 @@ def parse_product(raw: bytes, model: str, family: str) -> list[dict[str, Any]]:
 
 
 def build_catalog(index: bytes, fetch: Callable[[str], bytes | None], *,
-                  include_family: Callable[[str], bool] | None = None) -> dict[str, Any]:
+                  include_family: Callable[[str], bool] | None = None,
+                  lifecycle: bytes | None = None) -> dict[str, Any]:
     # Fetch published product pages, not download binaries. Each slug comes
     # from the official bounded model index and the exact heading is verified.
     models = selected_models(index)
@@ -260,19 +295,27 @@ def build_catalog(index: bytes, fetch: Callable[[str], bytes | None], *,
                     existing["models"].append(m)
                     existing["model_sources"][m] = url
     if not rows or not items and include_family is None:
-        raise ValueError("Empty UniFi catalog")
-    return {
+        raise ValueError("Empty Ubiquiti catalog")
+    result: dict[str, Any] = {
         "vendor": "ubiquiti",
         "product_aliases": PRODUCT_ALIASES,
         "model_aliases": {label: members[0] for label, members in OS_SCOPES.items() if len(members) == 1},
-        "scope": "UniFi public product-specific download listings",
+        "scope": "Reviewed Ubiquiti public product-specific download listings",
         "models": items,
         "releases": sorted(rows.values(), key=lambda r: (r["product"], r["version"])),
         "unresolved_model_groups": unresolved,
         "sources": sources,
         "limitations": [
-            "Only selected UniFi network products and listed downloads, not the complete Ubiquiti portfolio.",
+            "Only reviewed UniFi and EdgeRouter identities and listed downloads, "
+            "not the complete Ubiquiti portfolio.",
+            "EdgeRouter catalog evidence is limited to ER-X, ER-X-SFP, EP-R6 and ER-10X.",
+            "Protect camera and EdgeRouter advisory assessment requires separate scope "
+            "and version verification.",
             "A missing download is not evidence of incompatibility or end of support.",
             "Hardware lifecycle dates have not been verified.",
         ],
     }
+    if lifecycle is not None:
+        network_lifecycle.merge_unifi_lifecycle(result, lifecycle, include_family)
+        result["limitations"].append("Vendor Legacy/Vintage statuses have no reported hardware dates.")
+    return result

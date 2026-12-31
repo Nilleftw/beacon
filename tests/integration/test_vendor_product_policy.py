@@ -26,7 +26,12 @@ def test_native_product_selection_preserves_original_evidence(tenant_context, tm
                               "WHERE vendor='fortinet'"))
         assert import_csaf(owner, RAW, SOURCE_URL)["product_excluded"]
         with owner.begin() as conn:
-            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['fortiproxy'],generation=2 "
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL, "
+                              "excluded_products=ARRAY['fortios','fortiproxy'] WHERE vendor='fortinet'"))
+        assert import_csaf(owner, RAW, SOURCE_URL)["product_excluded"]
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE vendor_product_settings SET excluded_products=NULL, "
+                              "products=ARRAY['fortiproxy'],generation=2 "
                               "WHERE vendor='fortinet'"))
         assert import_csaf(owner, RAW, SOURCE_URL)["new_revision"]
         with owner.begin() as conn:
@@ -105,7 +110,8 @@ def test_native_product_selection_preserves_original_evidence(tenant_context, tm
             assert store(conn, f"{year}-Jan", {ms3: record(ms3, ["11571"])}, {}, allow_new=False) == 0
     finally:
         with owner.begin() as conn:
-            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,excluded_products=NULL, "
+                              "generation=0"))
 
 def test_fortinet_product_generation_replays_completed_history(tenant_context, tmp_path, monkeypatch):  # noqa:F811
     from beacon.fortinet_history_checkpoint import sync_historical_catalog
@@ -143,4 +149,5 @@ def test_fortinet_product_generation_replays_completed_history(tenant_context, t
             assert conn.scalar(text("SELECT count(*) FROM advisories")) == 1
     finally:
         with owner.begin() as conn:
-            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,generation=0"))
+            conn.execute(text("UPDATE vendor_product_settings SET products=NULL,excluded_products=NULL, "
+                              "generation=0"))

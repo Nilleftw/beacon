@@ -100,16 +100,23 @@ for(const width of [1512,390,320])test('assign users to teams and list members a
  await expect(page.getByRole('table',{name:'Microsoft accounts'}).getByText(names[0],{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('users.png'),animations:'disabled'});
  await page.goto('/#/settings/teams');
- const view=page.getByRole('button',{name:'View members of '+names[0]});
+ const view=page.getByRole('button',{name:'2 users, view members of '+names[0]});
  await expect(view).toHaveText('2 users');
  await expect(page.locator('.settings-team-list li').filter({hasText:names[0]}).getByRole('button',{name:'Delete team'})).toBeDisabled();
  await page.screenshot({path:info.outputPath('teams.png'),animations:'disabled'});
  await (width===1512?view.press('Enter'):view.click());
  const members=page.getByRole('dialog',{name:'Members of '+names[0]});
- await expect(members.getByText(/lab-user · Local/)).toBeVisible();
+ await expect(members.getByText(/lab-user, Local/)).toBeVisible();
  await expect(members.getByText(/Alex Andersson-Lindgren.*Microsoft/)).toBeVisible();
  await page.screenshot({path:info.outputPath('members.png'),animations:'disabled'});
- await members.getByRole('link',{name:'Manage membership in Users & roles'}).click();
+ const membership=members.getByRole('link',{name:'Manage membership in Users & roles'});
+ const hit=await membership.evaluate(el=>{
+  const link=el.getBoundingClientRect(),parent=el.parentElement.getBoundingClientRect();
+  return {height:link.height,width:link.width,parent:parent.width};
+ });
+ expect(hit.height).toBeGreaterThanOrEqual(width<672?44:24);
+ expect(hit.width).toBeLessThan(hit.parent);
+ if(width===1512)await membership.press('Enter');else await membership.click();
  await expect(page.getByRole('table',{name:'Local accounts'})).toBeVisible();
  await assign('lab-user','');
  await expect(page.getByRole('table',{name:'Local accounts'}).getByText('Unassigned',{exact:true})).toBeVisible();
@@ -159,3 +166,40 @@ for(const width of [1440,320])test('operator sees Microsoft subscription gate '+
  await page.screenshot({path:info.outputPath('entra-gate.png'),animations:'disabled'});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });
+
+for(const width of [1512,320]){
+ test('empty Microsoft accounts replaces table and keeps account actions '+width,async({page},info)=>{
+  await page.setViewportSize({width,height:900});
+  let microsoft=[];
+  await page.route(/\/(?:auth|api)\//,route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(path==='/auth/session')return route.fulfill({json:{authenticated:true,can_manage_accounts:true}});
+   if(path==='/api/system/accounts')return route.fulfill({json:{items:[{id:'local',username:'lab-user',roles:['operator'],status:'Active'}],has_more:false}});
+   if(path==='/api/system/team-memberships')return route.fulfill({json:{items:microsoft,teams:[]}});
+   return route.fulfill({json:{items:[],has_more:false}});
+  });
+  await page.goto('/#/system/users');
+  const section=page.getByRole('region',{name:'Microsoft accounts',exact:true});
+  await expect(section.getByText('No Microsoft users have signed in yet.',{exact:true})).toBeVisible();
+  await expect(section.getByRole('table')).toHaveCount(0);
+  await expect(section.getByRole('columnheader')).toHaveCount(0);
+  await expect(section.getByRole('searchbox')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Create account',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await section.screenshot({path:info.outputPath('microsoft-empty-dark.png')});
+  await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await section.screenshot({path:info.outputPath('microsoft-empty-light.png')});
+  microsoft=[{id:'entra',provider:'entra',name:'Alex Andersson-Lindgren',display_name:'Alex Andersson-Lindgren',handle:'alex@example.test',team:null,last_verified_role:'analyst',comment:null}];
+  await page.reload();
+  const search=section.getByRole('searchbox',{name:'Search Microsoft accounts'});
+  await expect(section.getByRole('table')).toContainText('Alex Andersson-Lindgren');
+  await search.fill('nothing-matches');
+  await expect(section.getByText('No Microsoft users have signed in yet.',{exact:true})).toHaveCount(0);
+  await expect(section.getByText('No records match this view.',{exact:true})).toBeVisible();
+  await expect(section.getByRole('table')).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await search.fill('');
+  await expect(section.getByRole('table')).toContainText('Alex Andersson-Lindgren');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ });
+}

@@ -43,7 +43,7 @@ export function RequestRecovery({onBack,available,checking}) {
  return <RecoveryPanel title="Reset password">
   {checking?<p role="status">Checking password recovery…</p>:!available?<Message kind="info">Password recovery is not available right now. Contact your administrator.</Message>:status==='accepted'?<Message kind="success">If this account has a verified recovery email, a reset link will be sent.</Message>:
    <form onSubmit={submit}><Stack gap={5}>
-    <p>Enter the username for your local account. This only works if you have verified a recovery email.</p>
+    <p>Local account recovery requires a verified email.</p>
     {status==='error'&&<Message>The request could not be submitted. Try again later.</Message>}
     <TextInput id="recovery-username" labelText="Username" autoComplete="username" required minLength={3} maxLength={80}
      value={username} onChange={event=>setUsername(event.target.value)}/>
@@ -122,7 +122,7 @@ export function EnrollRecovery({onClose,canEnroll,available,checking,emailHint,e
   secondaryButtonText="Cancel" primaryButtonDisabled={status==='busy'||email.trim().length<3||password.length<16}
   onRequestClose={onClose} onRequestSubmit={()=>form.current?.requestSubmit()}>
   <form ref={form} onSubmit={submit}><Stack gap={5}>
-   <p>{emailVerified?'Your current recovery address is verified. Enter a new address to change it.':'Add or change the address used to recover this local account. Verify the new address before it can be used.'}</p>
+   <p>{emailVerified?'Enter a new address to replace your verified recovery email.':'Verify your address before it can be used for recovery.'}</p>
    {status==='error'&&<Message>The verification request could not be submitted. Check your password and try again.</Message>}
    <TextInput id="recovery-email" type="email" labelText="Recovery email address" autoComplete="email" autoFocus required
     maxLength={254} value={email} onChange={event=>setEmail(event.target.value)}/>

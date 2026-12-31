@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {inheritedTeamChoice} from './device-team.mjs';
 
 import React,{useState} from 'react';
@@ -5,8 +6,9 @@ import {Button,ButtonSet,Column,Grid,InlineNotification,Modal,OverflowMenuItem,S
 import {Add,Archive,Edit,Renew,TrashCan} from '@carbon/react/icons';
 import {DeviceFirmwarePicker} from './firmware-picker.jsx';
 import {DeviceModelPicker} from './device-model-picker.jsx';
+import {DeviceFormSection,DeviceFormField,DeviceSitePicker} from './device-form-layout.jsx';
 import {RowOverflowMenu} from './data-table.jsx';
-import {deviceCmdbIdOptionalLabel,deviceCmdbIdHelp,duplicateDeviceCmdbId} from './device-fields.mjs';
+import {deviceCmdbIdOptionalLabel,duplicateDeviceCmdbId} from './device-fields.mjs';
 import {displayVendor,releaseProduct} from './parity.jsx';
 import {api,endpoint} from './live-api.mjs';
 
@@ -62,7 +64,8 @@ function DirectoryActionDialog({customer,site,action,onClose,onSaved,teams=[],em
  const customerLifecycle=!site&&!edit;
  const retiredAt=site?.retired_at??(!site?customer.retiredAt:null);
 
- const canSave=!pending&&(edit?value.trim()&&(!siteCode||validSiteId(siteCode))&&
+ const blocked=Boolean(site&&action==='decommission'&&site.assets>0);
+ const canSave=!pending&&!blocked&&(edit?value.trim()&&(!siteCode||validSiteId(siteCode))&&
   (value.trim()!==actual||changesRefs||changesTeam||changesSiteCode):!permanent||value===actual);
  const route=endpoint(site?'sites':'customers',site?.site_id??customer.id,...(customerLifecycle?['lifecycle']:permanent?['permanent-removal']:[]))+
   '?'+new URLSearchParams({workspace_id:customer.id});
@@ -85,7 +88,7 @@ function DirectoryActionDialog({customer,site,action,onClose,onSaved,teams=[],em
   }catch(e){setError((!site&&({ACTIVE_DEPENDENCIES:'Decommission the active sites first.',HISTORY_OR_DEPENDENCIES:'Remove every site before deleting the customer.',OBJECT_ACTIVE:'Decommission the customer before deleting it.',DEFAULT_CUSTOMER:'This is the default workspace for local sign-in and cannot be deleted.'})[e.code])||messages[e.code]||(e.status===403?'You do not have permission to change this record.':'Could not save this change. Refresh and retry.'));}
   finally{setPending(false);}
  }
- const fields=<>
+ const fields=blocked?<p>{actual} has active devices. Move or decommission them first.</p>:<>
   {site&&embedded&&<TextInput id="directory-site-customer" labelText="Customer" value={customer.customer} readOnly/>}
   {!embedded&&!edit&&<Stack gap={2}><p><strong>{actual}</strong></p>
    {site&&<p>Customer: {customer.customer}</p>}
@@ -112,7 +115,7 @@ function DirectoryActionDialog({customer,site,action,onClose,onSaved,teams=[],em
    </ButtonSet>
   </Stack>
  </form></Column></Grid>;
- return <Modal open size="sm" danger={permanent||action==='decommission'} modalHeading={label}
+ return <Modal open size="sm" danger={permanent||action==='decommission'} modalHeading={blocked?'Decommission site':label}
   primaryButtonText={edit?'Save':label} primaryButtonDisabled={!canSave} secondaryButtonText="Cancel"
   selectorPrimaryFocus={edit||permanent?'#directory-action-name':undefined}
   onRequestClose={()=>{if(!pending)onClose();}} onRequestSubmit={save}>
@@ -132,18 +135,20 @@ export function CustomerEdit({customer,onSaved,teams}){
 }
 export function SiteActions({customer,site,onSaved}){
  const [action,setAction]=useState(null);
+ const trigger=React.useRef(null);
+ const close=()=>{setAction(null);requestAnimationFrame(()=>trigger.current?.focus());};
  const choices=site.retired_at?(customer.canManage?['restore','delete']:['restore']):['rename','decommission'];
  return <>
-  <RowOverflowMenu aria-label={'Actions for '+site.site} iconDescription={'Actions for '+site.site} size="sm">
+  <RowOverflowMenu ref={trigger} aria-label={'Actions for '+site.site} iconDescription={'Actions for '+site.site} size="sm">
    {choices.map(key=><OverflowMenuItem key={key} itemText={labels[key]} isDelete={key==='delete'||key==='decommission'}
-    onClick={()=>setAction(key)} disabled={site.assets>0&&key==='decommission'}/>)}
+    onClick={()=>setAction(key)}/>)}
   </RowOverflowMenu>
-  {action&&<DirectoryActionDialog customer={customer} site={site} action={action} onClose={()=>setAction(null)}
-   onSaved={message=>{setAction(null);onSaved(message);}}/>}
+  {action&&<DirectoryActionDialog customer={customer} site={site} action={action} onClose={close}
+   onSaved={message=>{close();onSaved(message);}}/>}
  </>;
 }
 
-export function DirectoryLifecycle({customer,site,onSaved,edit=false,siteHeader=false}){
+export function DirectoryLifecycle({customer,site,onSaved,edit=false,siteHeader=false,compact=false}){
  const [action,setAction]=useState(null);
  const trigger=React.useRef(null);
  const retired=Boolean(site?site.retired_at:customer.retiredAt);
@@ -157,7 +162,7 @@ export function DirectoryLifecycle({customer,site,onSaved,edit=false,siteHeader=
     <Button kind="secondary" onClick={()=>setAction('restore')}>Restore</Button>
     {customer.canManage&&<Button kind="danger--ghost" onClick={()=>setAction('delete')}>Delete permanently</Button>}
    </Stack>:
-   <Button kind={siteHeader?'ghost':'danger--ghost'} className={siteHeader?'site-decommission-trigger':undefined}
+   <Button kind="danger--ghost" size={compact?"md":undefined}
     ref={siteHeader?trigger:undefined} onClick={()=>setAction('decommission')}>{siteHeader?'Decommission site':'Decommission'}</Button>}
   {action&&<DirectoryActionDialog customer={customer} site={site} action={action} onClose={close}
    onSaved={message=>{setAction(null);onSaved(message,action);}}/>}
@@ -165,9 +170,10 @@ export function DirectoryLifecycle({customer,site,onSaved,edit=false,siteHeader=
 }
 
 export function CustomerCreate({onCreated}){
+ const trigger=React.useRef(null);
  const [open,setOpen]=useState(false),[name,setName]=useState(''),[pending,setPending]=useState(false),[error,setError]=useState('');
  const [code,setCode]=useState('');
- const close=()=>{if(!pending)setOpen(false);};
+ const close=()=>{if(!pending){setOpen(false);requestAnimationFrame(()=>trigger.current?.focus());}};
  async function save(){
   if(!open||!name.trim()||pending)return;
   setPending(true);setError('');
@@ -178,15 +184,15 @@ export function CustomerCreate({onCreated}){
   finally{setPending(false);}
  }
  return <>
-  <Button renderIcon={Add} onClick={()=>{setName('');setCode('');setError('');setOpen(true);}}>New customer</Button>
-  {open&&<Modal open size="sm" modalHeading="New customer" primaryButtonText="Create customer"
+  <Button ref={trigger} size="lg" renderIcon={Add} onClick={()=>{setName('');setCode('');setError('');setOpen(true);}}>New customer</Button>
+  {open&&createPortal(<Modal open size="sm" modalHeading="New customer" primaryButtonText="Create customer"
    secondaryButtonText="Cancel" primaryButtonDisabled={pending||!name.trim()} onRequestClose={close}
-   onRequestSubmit={save} selectorPrimaryFocus="#directory-new-customer">
+   onRequestSubmit={save} selectorPrimaryFocus="#directory-new-customer" launcherButtonRef={trigger}>
    <TextInput id="directory-new-customer" labelText="Customer name" value={name}
     onChange={event=>setName(event.target.value)} maxLength={120} required/>
    <CustomerIdField prefix="new-customer" code={code} setCode={setCode}/>
    {error&&<InlineNotification kind="error" lowContrast hideCloseButton title={error}/>}
-  </Modal>}
+  </Modal>,trigger.current?.closest('[data-floating-menu-container]')??document.body)}
  </>;
 }
 
@@ -215,7 +221,7 @@ export function DeviceLifecycle({asset,customer,onSaved,editHref,canRemove=true,
     <>{canEdit&&editHref&&<Button kind="ghost" size="sm" hasIconOnly autoAlign disabled={disabled} renderIcon={Edit}
      iconDescription={'Edit '+asset.hostname} href={editHref}/>}
      {canDecommission&&showRetire&&(retireText?
-      <Button kind="danger--tertiary" renderIcon={Archive} onClick={()=>start('retire')}>Decommission</Button>:
+      <Button kind="danger--ghost" renderIcon={Archive} onClick={()=>start('retire')}>Decommission</Button>:
       <Button kind="ghost" size="sm" hasIconOnly autoAlign disabled={disabled} renderIcon={Archive}
        iconDescription={'Decommission '+asset.hostname} onClick={()=>start('retire')}/>)}{extraAction?.(disabled)}</>}
   </Stack>
@@ -239,22 +245,19 @@ export function DeviceEditForm({asset,customer,teams,onClose,onSaved}){
  const teamChange=team!==initialTeam?{expected:initialTeam,name:team}:null;
  const initialModel=asset.model_display??asset.model??'';
  const [model,setModel]=useState(initialModel);
- const [pending,setPending]=useState(false),[error,setError]=useState('');
+ const [pending,setPending]=useState(false),[error,setError]=useState(''),[duplicateId,setDuplicateId]=useState(false);
  const vendor=displayVendor(asset.vendor),product=releaseProduct(asset.product);
  const modelChange=model!==initialModel?{expected:asset.model??null,name:model.trim()||null}:null;
  const changedVersion=value=>value?.trim()&&value.trim()!==asset.version?{expected:asset.version,name:value.trim()}:null;
  const versionChange=changedVersion(version);
  const activeSites=customer.locations.filter(item=>!item.retired_at);
- const editable=hostname.trim()&&site&&
+ const editable=hostname.trim()&&activeSites.some(item=>item.site_id===site)&&(version?.trim()||version===asset.version)&&!duplicateId&&
   (hostname.trim()!==asset.hostname||site!==asset.site_id||external.trim()!==(asset.external_id??'')||
    modelChange||versionChange||teamChange);
- async function save(event,typedVersion){
-  event?.preventDefault();
-  const nextVersion=typedVersion===undefined?versionChange:changedVersion(typedVersion);
-  if(pending||!hostname.trim()||!site||(!editable&&!nextVersion))return;
-  if(typedVersion!==undefined&&!nextVersion)return;
-  if(typedVersion!==undefined)setVersion(typedVersion);
-  setPending(true);setError('');
+ async function save(event){
+  event.preventDefault();
+  if(pending||!editable)return;
+  setPending(true);setError('');setDuplicateId(false);
   try{
    const url=endpoint('assets',asset.id,'identity')+'?'+new URLSearchParams({workspace_id:customer.id});
    await api(url,{method:'PATCH',json:{
@@ -262,40 +265,46 @@ export function DeviceEditForm({asset,customer,teams,onClose,onSaved}){
     ...(external.trim()!==(asset.external_id??'')?{external_id:{expected:asset.external_id??null,name:external.trim()||null}}:{}),
     ...(modelChange?{model:modelChange}:{}),
     ...(teamChange?{team:teamChange}:{}),
-    ...(nextVersion?{software_version:nextVersion}:{}),
+    ...(versionChange?{software_version:versionChange}:{}),
    }});
    onSaved('Device saved.');
-  }catch(e){setError(e.code==='DUPLICATE_EXTERNAL_ID'?duplicateDeviceCmdbId:
-    e.status===409?'The device changed, or the destination site is unavailable. Reload and retry.':
-    'The device could not be saved. Check the hostname, ID and permissions.');}
+  }catch(e){
+   if(e.code==='DUPLICATE_EXTERNAL_ID')setDuplicateId(true);
+   else setError(e.status===409?'The device changed, or the destination site is unavailable. Reload and retry.':
+    'The device could not be saved. Check the hostname, ID and permissions.');
+  }
   finally{setPending(false);}
  }
- return <form onSubmit={save}>
-  <Grid fullWidth withRowGap>
-   <Column sm={4} md={4} lg={6}><TextInput id="edit-site-device-hostname" labelText="Hostname" required value={hostname} onChange={event=>setHostname(event.target.value)} maxLength={253}/></Column>
-   <Column sm={4} md={4} lg={6}><TextInput id="edit-site-device-id" labelText={deviceCmdbIdOptionalLabel} helperText={deviceCmdbIdHelp} value={external} onChange={event=>setExternal(event.target.value)} maxLength={120}/></Column>
-   <Column sm={4} md={4} lg={6}><TextInput id="edit-site-device-customer" labelText="Customer" value={customer.customer} readOnly/></Column>
-   <Column sm={4} md={4} lg={6}><Select id="edit-site-device-site" labelText="Site" value={site} onChange={event=>setSite(event.target.value)}>
-    {activeSites.map(item=><SelectItem key={item.site_id} value={item.site_id} text={item.site}/>)}
-   </Select></Column>
-   <Column sm={4} md={4} lg={6}><TextInput id="edit-site-device-vendor" labelText="Vendor" value={vendor} readOnly/></Column>
-   <Column sm={4} md={4} lg={6}><TextInput id="edit-site-device-product" labelText="Software family" value={product} readOnly/></Column>
-   <Column sm={4} md={4} lg={6}><CustomerTeamField id="edit-device-team"
+ return <form className="device-form" onSubmit={save}>
+  <DeviceFormSection title="Location">
+   <DeviceFormField><TextInput id="edit-site-device-customer" labelText="Customer" value={customer.customer} readOnly/></DeviceFormField>
+   <DeviceFormField><DeviceSitePicker id="edit-site-device-site" sites={activeSites} value={site} onChange={setSite}
+    disabled={pending||!activeSites.length}/></DeviceFormField>
+  </DeviceFormSection>
+  <DeviceFormSection title="Device">
+   <DeviceFormField><TextInput id="edit-site-device-hostname" labelText="Hostname" required value={hostname} onChange={event=>setHostname(event.target.value)} maxLength={253} disabled={pending}/></DeviceFormField>
+   <DeviceFormField><TextInput id="edit-site-device-id" labelText={deviceCmdbIdOptionalLabel}
+    invalid={duplicateId} invalidText={duplicateDeviceCmdbId} value={external} onChange={event=>{setExternal(event.target.value);setDuplicateId(false);}}
+    maxLength={120} disabled={pending}/></DeviceFormField>
+   <DeviceFormField><CustomerTeamField id="edit-device-team"
     teams={[...(teams??[]),initialTeam]} value={team} onChange={setTeam} disabled={pending||!Array.isArray(teams)}
-    unassignedLabel={inheritedTeamChoice(asset)} helperText={Object.hasOwn(asset,'customer_team')?
-     team!==null?'Overrides the customer team.':asset.customer_team?'Inherited from the customer.':'No customer team is assigned.':undefined}/></Column>
-   <Column sm={4} md={4} lg={6}><DeviceModelPicker id="edit-site-device-model"
-    workspace={customer.id} vendor={asset.vendor} family={asset.product} value={model} onChange={setModel} disabled={pending}/></Column>
-   <Column sm={4} md={4} lg={6}><DeviceFirmwarePicker id="edit-site-device-firmware"
+    unassignedLabel={inheritedTeamChoice(asset)}/></DeviceFormField>
+  </DeviceFormSection>
+  <DeviceFormSection title="Hardware and software">
+   <DeviceFormField><TextInput id="edit-site-device-vendor" labelText="Vendor" value={vendor} readOnly/></DeviceFormField>
+   <DeviceFormField><TextInput id="edit-site-device-product" labelText="Software family" value={product} readOnly/></DeviceFormField>
+   <DeviceFormField><DeviceModelPicker id="edit-site-device-model"
+    workspace={customer.id} vendor={asset.vendor} family={asset.product} value={model} onChange={setModel} disabled={pending} label="Model (optional)"/></DeviceFormField>
+   <DeviceFormField><DeviceFirmwarePicker id="edit-site-device-firmware"
     vendor={vendor} product={product} model={modelChange?model:asset.model} recorded={asset.version}
-    value={version} onChange={setVersion} onUnlistedEnter={value=>save(null,value)} disabled={pending}/></Column>
-   <Column sm={4} md={8} lg={12}>
-    {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
-    <Stack orientation="horizontal" gap={3}>
-     <Button type="submit" disabled={!editable||pending}>Save changes</Button>
-     <Button kind="secondary" disabled={pending} onClick={onClose}>Cancel</Button>
-    </Stack>
-   </Column>
-  </Grid>
+    value={version} onChange={setVersion} disabled={pending}/></DeviceFormField>
+  </DeviceFormSection>
+  <Grid fullWidth><Column sm={4} md={8} lg={12}><Stack gap={4} className="device-form-actions">
+   {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
+   <Stack orientation="horizontal" gap={3} className="device-form-buttons">
+    <Button type="submit" disabled={!editable||pending}>Save changes</Button>
+    <Button kind="secondary" type="button" disabled={pending} onClick={onClose}>Cancel</Button>
+   </Stack>
+  </Stack></Column></Grid>
  </form>;
 }

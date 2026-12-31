@@ -9,8 +9,10 @@ from typing import cast
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from sqlalchemy import Engine, func, literal, select
+from sqlalchemy import Engine, func, literal, select, text
 
+from beacon import cvelist
+from beacon import direct_vendor_evidence as direct
 from beacon.advisory_metadata import advisory_cvss_base_score, advisory_severity, common_cvss_rating
 from beacon.advisory_revisions import advisory_revision_order
 from beacon.cisco_matching import cisco_catalog_ratings, cisco_finding_metadata
@@ -19,23 +21,19 @@ from beacon.cvrf import CVRF_URL_PREFIX, normalize_cvrf
 from beacon.db import AdvisoryRevision, Asset, Site, Tenant
 from beacon.descriptions import complete_vendor_ratings, ratings_for_revisions
 from beacon.findings import list_findings
-from beacon.fortinet import PRODUCTS as FORTINET_PRODUCTS
 from beacon.inventory import TrustedPrincipal, authorize, effective_team
 from beacon.kev_db import advisory_kev
 from beacon.msp_overview import msp_workspaces
 from beacon.product_scope import eligible_product
 from beacon.software_identity import inventory_product, inventory_vendor, inventory_vendor_sql
 from beacon.source_descriptions import short_matched_description
-from beacon.windows import PRODUCTS as WINDOWS_PRODUCTS
+from beacon.vendor_catalog import MATRIX, supports, version_key
+from beacon.vendor_products import PRODUCTS
 from beacon.windows import advisory_rating as windows_advisory_rating
 from beacon.workflow_status import COMPLETED_DECISIONS
 
 MAX_DEVICES = 5000
 MAX_CUSTOMERS = 500
-_FORTINET_LABELS = {family: label for label, (family, platform) in FORTINET_PRODUCTS.items() if not platform}
-_CISCO_LABELS = {"asa": "Cisco ASA", "ftd": "Cisco FTD", "ios_xe": "Cisco IOS XE", "ios": "Cisco IOS",
-                 "meraki_mx": "Meraki MX", "meraki_z": "Meraki Z", "meraki_ms": "Meraki MS",
-                 "meraki_mr": "Meraki MR"}
 
 
 class AdvisoryReportTooLarge(Exception):
@@ -85,9 +83,54 @@ def row_outcome(finding: dict[str, object] | None) -> tuple[str, str, str]:
     return assessment, status, bucket
 
 
+def _archive_or_direct_fix(
+    evidence: dict[str, object], pan_models: dict[str, dict[str, object]],
+) -> tuple[str | None, bool]:
+    """Use exactly the current finding proof, not another product's advisory solution.
+
+    Return (published version with provenance, known incompatible). The source
+    describes a version boundary, not a supported upgrade path for the model.
+    """
+    vendor = str(evidence.get("vendor", ""))
+    advisory = evidence.get("vendor_advisory_id")
+    url = evidence.get("source_url")
+    if direct.is_source(vendor, url):
+        if evidence.get("source_format") != direct.FORMATS[vendor]:
+            return None, False
+        key, label = "direct_first_fixed", direct.SOURCE_LABELS[vendor]
+    elif cvelist.is_cvelist(url) and url == cvelist.SOURCE_PREFIX + str(advisory):
+        key, label = "cvelist_first_fixed", "CVE List CNA"
+    else:
+        return None, False
+    fix = evidence.get(key)
+    if not isinstance(fix, dict) or not advisory or not evidence.get("latest_revision_sha256"):
+        return None, False
+    if (evidence.get("match_state") != "AFFECTED" or evidence.get("evaluation_stale") is not False
+            or evidence.get("workflow_state") == "RECHECK_PENDING" or fix.get("source") != label
+            or fix.get("advisory") != advisory or fix.get("revision") != evidence["latest_revision_sha256"]
+            or fix.get("product") != evidence.get("product")
+            or fix.get("installed") != evidence.get("version")
+            or any(fix.get(field) != evidence.get(field) for field in ("model", "platform", "edition"))):
+        return None, False
+    version = fix.get("version")
+    if not isinstance(version, str) or not version:
+        return None, False
+    if vendor == "palo_alto":
+        model = str(evidence.get("model") or "").strip().upper()
+        if model in {"PA-220", "PA-220R"} and not re.match(r"^10\.[12]\.", version):
+            return None, True
+        known = pan_models.get(model)
+        trains = known.get("trains") if known is not None else None
+        if (known is not None and known.get("compatibility_known") is not False
+                and isinstance(trains, dict) and version_key(version) is not None
+                and not supports(trains, version)):
+            return None, True
+    return f"{version} ({label}; model compatibility not verified)", False
+
+
 def project_row(
     customer: str, asset: dict[str, object], finding: dict[str, object] | None,
-    *, customer_report: bool = False,
+    *, customer_report: bool = False, pan_models: dict[str, dict[str, object]] | None = None,
 ) -> dict[str, object]:
     assessment, status, bucket = row_outcome(finding)
     evidence = finding or {}
@@ -107,11 +150,16 @@ def project_row(
     elif (status != "Reassessment pending" and evidence.get("match_state") == "AFFECTED"
             and fix_ref.get("version") and fix_ref.get("revision") == evidence.get("latest_revision_sha256")):
         fix = str(fix_ref["version"])
+    elif status != "Reassessment pending":
+        source_fix, incompatible = _archive_or_direct_fix(evidence, pan_models or {})
+        if incompatible:
+            fix = "No compatible fix confirmed"
+        elif source_fix:
+            fix = source_fix
     assignee = cast(dict[str, object], evidence.get("assignee") or {})
     vendor = inventory_vendor(str(asset["vendor"]))
     product = inventory_product(vendor, str(asset["product"]))
-    product = ({"microsoft": WINDOWS_PRODUCTS, "fortinet": _FORTINET_LABELS,
-                "cisco": _CISCO_LABELS}.get(vendor, {}).get(product, str(asset["product"])))
+    product = PRODUCTS.get(vendor, {}).get(product, str(asset["product"]))
     return {
         "customer": customer, "site": asset["site"], "device": asset["hostname"],
         "device_id": asset.get("external_id"),
@@ -227,6 +275,10 @@ def internal_advisory_report(
         as_of = timestamp.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         title, severity, score = advisory_id, None, None
         cves = []
+        source_specific = (vendor not in {"fortinet", "cisco", "microsoft"}
+                           or cvelist.is_cvelist(source.source_url))
+        verified_source = False
+        cna_description = None
         try:
             if vendor == "microsoft":
                 record = json.loads(source.raw_evidence)
@@ -234,12 +286,35 @@ def internal_advisory_report(
                 if record.get("cve") == advisory_id:
                     cves = [advisory_id]
                 severity, score = windows_advisory_rating(record)
+            elif cvelist.is_cvelist(source.source_url):
+                record = cvelist.parse(source.raw_evidence, source.source_url)
+                if record.digest != source.content_sha256 or record.cve != advisory_id:
+                    raise ValueError("retained CVE evidence identity mismatch")
+                info = cvelist.metadata(record, vendor)
+                title, cves = info["title"], info["cves"]
+                severity, score = info["advisory_severity"], info["advisory_cvss_base_score"]
+                descriptions = record.cna.get("descriptions")
+                if isinstance(descriptions, list):
+                    english = {_display(item["value"]) for item in descriptions
+                               if isinstance(item, dict) and item.get("lang") == "en"
+                               and isinstance(item.get("value"), str) and len(item["value"]) <= 4000}
+                    if len(english) == 1:
+                        candidate = next(iter(english))
+                        if 20 <= len(candidate) <= 500 and candidate.isprintable():
+                            cna_description = candidate
+                verified_source = True
+            elif direct.is_source(vendor, source.source_url):
+                info = direct.metadata(vendor, source.raw_evidence, source.source_url,
+                                       expected_digest=source.content_sha256, expected_id=advisory_id)
+                title, cves = info["title"], info["cves"]
+                severity, score = info["advisory_severity"], info["advisory_cvss_base_score"]
+                verified_source = True
             elif vendor == "cisco":
                 metadata = cisco_finding_metadata(source.raw_evidence, advisory_id)
                 title = metadata.title or advisory_id
                 cves = list(metadata.cves.values())
                 _, severity, score = cisco_catalog_ratings(metadata)
-            else:
+            elif vendor == "fortinet":
                 ambiguous_score = False
                 if source.source_url.startswith(CVRF_URL_PREFIX):
                     cvrf = normalize_cvrf(source.raw_evidence, source.source_url)
@@ -261,10 +336,22 @@ def internal_advisory_report(
                 severity, score = complete_vendor_ratings(
                     severity, score, description, ambiguous_score=ambiguous_score,
                 )
-        except (ValueError, TypeError, UnicodeError, RecursionError, KeyError):
+        except direct.SOURCE_ERRORS:
             pass
         cves = list(dict.fromkeys(cves))
-        kev = advisory_kev(connection, source.raw_evidence, verified_cves=cves if cves else None)
+        kev_source = b"" if source_specific else source.raw_evidence
+        kev = advisory_kev(connection, kev_source, verified_cves=cves if cves or verified_source else None)
+        pan_models: dict[str, dict[str, object]] = {}
+        if vendor == "palo_alto":
+            payload = connection.scalar(text(
+                "SELECT payload FROM vendor_catalog_snapshots WHERE vendor='palo_alto'"
+            ))
+            if (isinstance(payload, dict) and payload.get("vendor") == vendor
+                    and isinstance(payload.get("sources"), list) and isinstance(payload.get("models"), list)
+                    and any(isinstance(item, dict) and item.get("url") == MATRIX
+                            for item in payload["sources"])):
+                pan_models = {str(item["name"]): item for item in payload["models"]
+                              if isinstance(item, dict) and isinstance(item.get("name"), str)}
         rows: list[dict[str, object]] = []
         source_context: dict[str, set[str]] = {}
         for item in scope:
@@ -298,13 +385,16 @@ def internal_advisory_report(
                 if len(rows) >= MAX_DEVICES:
                     raise AdvisoryReportTooLarge("device scope exceeds the report limit")
                 finding = findings.get(asset["id"])
+                if finding and source_specific and not verified_source:
+                    # Corrupt/unreadable retained evidence is not a current verified assessment.
+                    finding = {**finding, "evaluation_stale": True}
                 row = project_row(cast(str, item["name"]), dict(asset), finding,
-                                  customer_report=customer_id is not None)
+                                  customer_report=customer_id is not None, pan_models=pan_models)
                 if (finding and finding["match_state"] == "AFFECTED" and not finding["evaluation_stale"]
                         and finding["latest_revision_sha256"] == source.content_sha256):
                     for cve in cast(list[str], finding.get("matched_cves", [])):
                         if cve in cves:
-                            matched_description = short_matched_description(finding, cve)
+                            matched_description = cna_description or short_matched_description(finding, cve)
                             if matched_description:
                                 source_context.setdefault(cve, set()).add(matched_description)
 
@@ -483,7 +573,9 @@ def customer_advisory_summary(
             elif fix == "No compatible fix confirmed":
                 action = "Ingen kompatibel fix bekräftad" if sv else fix
             else:
-                action = fix.replace("; verify separately", "; kontrollera separat") if sv else fix
+                action = (fix.replace("; verify separately", "; kontrollera separat").replace(
+                    "; model compatibility not verified", "; modellkompatibilitet ej verifierad")
+                    if sv else fix)
             version = _display(target["installed_version"]) if target["installed_version"] else (
                 "Okänd" if sv else "Unknown")
             lines.append(f"• {_display(target['product'])} {version}: {target['count']} – {action}.")

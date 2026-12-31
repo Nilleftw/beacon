@@ -1,10 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {FeatureFlags,InlineLoading,InlineNotification,Modal,Select,SelectItem,TextArea,TextInput} from '@carbon/react';
 import {api,endpoint,workspacePath} from './live-api.mjs';
-import {batchOutcomeMessage,customerGroups,saveCustomerBatches} from './advisory-batch.mjs';
+import {BatchOutcome} from './batch-outcome.jsx';
+import {customerGroups,saveCustomerBatches} from './advisory-batch.mjs';
 
 export function BatchStatus({rows,advisory,labels,onClose,onSaved,onIncomplete}){
- const groups=customerGroups(rows),[finished,setFinished]=useState(false),saving=useRef(false);
+ const groups=customerGroups(rows),[results,setResults]=useState(null),saving=useRef(false);
+ const finished=results!==null;
  const options=rows[0].nextStates.filter(state=>rows.every(row=>row.nextStates.includes(state)));
  const [state,setState]=useState(''),[reason,setReason]=useState(''),[ticket,setTicket]=useState('');
  const [evidence,setEvidence]=useState(null),[pending,setPending]=useState(false),[error,setError]=useState('');
@@ -28,8 +30,7 @@ export function BatchStatus({rows,advisory,labels,onClose,onSaved,onIncomplete})
    },(_,index)=>evidence[index]);
    if(results.every(group=>group.outcome==='saved'))onSaved(rows.length);
    else{
-    setFinished(true);
-    setError(batchOutcomeMessage(results,'Status update'));
+    setResults(results);
    }
   }finally{setPending(false);saving.current=false;}
  }
@@ -37,12 +38,12 @@ export function BatchStatus({rows,advisory,labels,onClose,onSaved,onIncomplete})
  const close=()=>{if(!pending)(finished?onIncomplete:onClose)();};
  return <FeatureFlags flags={{'enable-focus-wrap-without-sentinels':true}}>
  <Modal open size="md" modalHeading={plural?'Change status':'Change status for '+rows[0].host}
-  primaryButtonText={plural?'Save statuses':'Save status'} secondaryButtonText={finished?"Close and reload":"Cancel"} primaryButtonDisabled={!canSave}
-  selectorPrimaryFocus={options.length?'#batch-device-state':'.cds--modal-close'}
+  primaryButtonText={finished?'Close and reload':plural?'Save statuses':'Save status'} secondaryButtonText={finished?undefined:'Cancel'} primaryButtonDisabled={!finished&&!canSave}
+  selectorPrimaryFocus={finished?'[data-batch-results]':options.length?'#batch-device-state':'.cds--modal-close'}
   onKeyDownCapture={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}}}
-  onRequestClose={close} onRequestSubmit={save} hasScrollingContent={rows.length>5}>
-  <p><strong>{groups.length===1?rows[0].customer:groups.length+' customers'}</strong> · {rows.length} {plural?'devices':'device'}</p>
-  <ul>{rows.map(row=><li key={row.id}>{row.host}{groups.length>1?' · '+row.customer:''}</li>)}</ul>
+  onRequestClose={close} onRequestSubmit={finished?close:save} hasScrollingContent={rows.length>5||finished}>
+  {finished?<BatchOutcome results={results} action="Status update"/>:<><p><strong>{groups.length===1?rows[0].customer:groups.length+' customers'}</strong>, {rows.length} {plural?'devices':'device'}</p>
+  <ul>{rows.map(row=><li key={row.id}>{row.host}{groups.length>1?', '+row.customer:''}</li>)}</ul>
   {options.length>0?<Select id="batch-device-state" labelText="New status" value={state} onChange={e=>setState(e.target.value)}>
    <SelectItem value="" text="Choose status" disabled/>
    {options.map(option=><SelectItem key={option} value={option} text={labels[option]}/>)}
@@ -52,7 +53,7 @@ export function BatchStatus({rows,advisory,labels,onClose,onSaved,onIncomplete})
    <TextInput id="batch-device-ticket" labelText="Change or ticket reference (optional)" maxLength={200} value={ticket} onChange={e=>setTicket(e.target.value)}/>
   </>}
   {!error&&!evidence&&<InlineLoading description="Checking latest device status…"/>}
-  {error&&<InlineNotification kind="error" lowContrast hideCloseButton title={error}/>}
+  {error&&<InlineNotification kind="error" lowContrast hideCloseButton title={error}/>}</>}
  </Modal>
  </FeatureFlags>;
 }

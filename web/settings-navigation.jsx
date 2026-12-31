@@ -5,16 +5,18 @@ const settingsGroups=[
  ['access','Access',[
   ['teams','Teams','Create teams and review members and responsibilities.','#/settings/teams',true],
   ['users','Users & roles','Manage accounts, roles and team membership.','#/system/users',true],
-  ['security','Security','Set lockout times for failed local sign-ins.','#/settings/security','security'],
+  ['security','Security','Manage session duration and local sign-in protection.','#/settings/security','security'],
   ['sso','Single sign-on','Set up and test Microsoft Entra ID sign-in.','#/settings/sso','sso'],
  ]],
  ['integrations','Integrations',[
-  ['sources','Sources','Manage vendor modules, advisory enrichment and firmware catalogs.','#/settings/sources'],
+  ['sources','Sources','Manage vendors, advisory enrichment and firmware catalogs.','#/settings/sources'],
   ['smtp','SMTP','Set up an email relay and send a test message.','#/settings/smtp'],
+  ['netbox','NetBox','Import reviewed inventory and write back firmware.','#/settings/netbox',true],
   ['notifications','Notifications','Manage personal notification preferences and recipients.','#/settings/notifications'],
  ]],
  ['operations','Operations',[
-  ['maintenance','Maintenance','Download an encrypted Beacon backup.','#/settings/maintenance',true],
+  ['maintenance','Maintenance','Back up Beacon and review release updates.','#/settings/maintenance',true],
+  ['tls','HTTPS certificate','Review the native HTTPS certificate and expiry.','#/settings/tls',true],
   ['status','System status','Check advisory sync, assessment jobs and notification delivery.','#/system'],
   ['audit','Audit log','Review recorded actions and changes in this workspace.','#/system/audit','audit'],
   ['region','Region settings','Choose a display time zone, date format and clock format.','#/settings/region'],
@@ -45,7 +47,7 @@ export function SectionNavigation({label,items,current,onNavigate}){
 }
 
 export function SettingsNavigation({operator,securityOperator=operator,ssoOperator=operator,auditAllowed=true,current}){
- const page=current.startsWith("#/settings/notifications/")?"#/settings/notifications":current;
+ const page=/^#\/system\/sync-history(?:\/|$)/.test(current)?"#/system":current.startsWith("#/system/users/api-tokens/")?"#/system/users":current.startsWith("#/settings/notifications/")?"#/settings/notifications":current.startsWith("#/settings/maintenance/")?"#/settings/maintenance":current;
  const group=visibleSettingsGroups({operator,securityOperator,ssoOperator,auditAllowed})
   .find(([, ,links])=>links.some(([, , ,href])=>href===page));
  if(!group)return null;

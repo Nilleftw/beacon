@@ -46,8 +46,7 @@ for(const [width,light] of [[1512,false],[390,false],[320,true]])test('regional 
  await (width===1512?save.press('Enter'):save.click());
  await expect(main).toContainText('Preferences saved in this browser.');
  await page.goto('/#/system/audit');
- await expect(main).toContainText('Times are displayed in Europe/Stockholm.');
- await expect(main).toContainText('Custom date ranges use the same time zone.');
+ await expect(main).toContainText('All sites in this workspace. Timestamps and custom ranges use Europe/Stockholm.');
  await expect(main.getByRole('table',{name:'Audit events'})).toContainText('15/07/2026 12:05:06 AM');
  if(width===1512){
   await main.getByRole('radio',{name:'Custom',exact:true}).press('Space');

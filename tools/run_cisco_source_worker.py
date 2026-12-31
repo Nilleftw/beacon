@@ -30,6 +30,9 @@ from beacon.cisco_source import (
 )
 from beacon.db import AdvisoryRevision, IngestionRun
 from beacon.importer import engine_from_env
+from beacon.meraki_lifecycle import PRODUCTS as MERAKI_PRODUCTS
+from beacon.meraki_lifecycle import refresh as refresh_meraki_lifecycle
+from beacon.source_health import source_error_category, source_failure_details
 from beacon.source_settings import history_years as configured_history_years
 from beacon.vendor_modules import native_available, native_enabled, wait_enabled, wait_interval
 from beacon.vendor_products import policy
@@ -99,7 +102,7 @@ def _save_checkpoint(path: Path, observed: dict[str, str], after: str) -> None:
 def sync_cycle(
     engine: Engine, archive: Path, limit: int, fetch: Fetcher = fetch_cisco, *, backfill: bool = False,
     supported_families: bool = False, include_history: bool = False,
-    history_years: int | None = None,
+    history_years: int | None = None, retry_interval_seconds: int | None = None,
 ) -> CiscoSyncSummary:
     """Persist completed observations after imports; unprocessed changes are eligible again."""
     if not 1 <= limit <= 50:
@@ -110,6 +113,8 @@ def sync_cycle(
         raise ValueError("Include history requires the supported-families sync")
     if history_years is not None and (not include_history or not 1 <= history_years <= 3):
         raise ValueError("Cisco history window must be 1–3 calendar years in supported-families mode")
+    if retry_interval_seconds is not None and not 300 <= retry_interval_seconds <= 86400:
+        raise ValueError("Invalid Cisco retry interval")
     directory = archive / "cisco"
     directory.mkdir(parents=True, exist_ok=True)
     checkpoint = directory / (
@@ -137,7 +142,12 @@ def sync_cycle(
                 connection.execute(insert(IngestionRun).values(
                     id=uuid4(), source="CISCO_IOS_XE", status="FAILED",
                     discovered=0, attempted=0, imported=0, failure_count=1,
-                    limit_requested=limit, error_type=type(exc).__name__, coverage_details=coverage_details,
+                    limit_requested=limit, error_type=type(exc).__name__, coverage_details={
+                        **(coverage_details or {}),
+                        "failure_details": [{"category": source_error_category(type(exc).__name__)}],
+                        **({"retry_interval_seconds": retry_interval_seconds}
+                           if retry_interval_seconds is not None else {}),
+                    },
                 ))
             raise
         with engine.begin() as connection:
@@ -146,9 +156,15 @@ def sync_cycle(
                 discovered=summary["indexed_count"], attempted=summary["attempted"],
                 imported=summary["imported"], failure_count=summary["failure_count"],
                 limit_requested=limit, pending_count=summary["pending"],
-                coverage_details=coverage_details or (
-                    {"history_cutoff_year": summary["history_cutoff_year"], "product_generation": generation}
-                    if history_years is not None else None),
+                coverage_details={
+                    **(coverage_details or {}),
+                    **({"history_cutoff_year": summary["history_cutoff_year"],
+                        "product_generation": generation} if history_years is not None else {}),
+                    **({"failure_details": source_failure_details("CISCO_IOS_XE", summary["failures"])}
+                       if summary["failures"] else {}),
+                    **({"retry_interval_seconds": retry_interval_seconds}
+                       if summary["failures"] and retry_interval_seconds is not None else {}),
+                } or None,
             ))
     return summary
 
@@ -305,6 +321,7 @@ def main() -> int:
                     engine, args.archive, args.limit, backfill=args.backfill,
                     supported_families=args.supported_families, include_history=args.include_history,
                     history_years=selected_years if args.include_history else None,
+                    retry_interval_seconds=None if args.once else args.interval_seconds,
                 )
                 failed = summary["failure_count"] != 0
             except SOURCE_ERRORS as exc:
@@ -321,6 +338,24 @@ def main() -> int:
                         refresh_asa_lifecycle()
                 except (OSError, ValueError, HTTPException, RecursionError) as exc:
                     print(json.dumps({"source": "CISCO_ASA_LIFECYCLE", "status": "UNAVAILABLE",
+                                      "error_type": type(exc).__name__}), flush=True)
+                def meraki_selection() -> tuple[frozenset[str], int] | None:
+                    if not native_available() or not native_enabled(engine, "cisco"):
+                        return None
+                    with engine.begin() as conn:
+                        selected_policy = policy(conn, "cisco")
+                    return (frozenset(product for product in MERAKI_PRODUCTS
+                                      if selected_policy.catalog_includes("cisco", product)),
+                            selected_policy.generation)
+
+                try:
+                    selection = meraki_selection()
+                    if selection is not None and selection[0]:
+                        refresh_meraki_lifecycle(
+                            selection[0], still_selected=lambda: meraki_selection() == selection,
+                        )
+                except (OSError, ValueError, HTTPException, RecursionError, SQLAlchemyError) as exc:
+                    print(json.dumps({"source": "CISCO_MERAKI_LIFECYCLE", "status": "UNAVAILABLE",
                                       "error_type": type(exc).__name__}), flush=True)
             if args.once:
                 return int(failed)

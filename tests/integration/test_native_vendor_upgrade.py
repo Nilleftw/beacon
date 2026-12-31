@@ -146,7 +146,7 @@ def test_upgrade_v013_preserves_inventory_findings_history_and_native_feeds(monk
             assert native_state(conn) == {"fortinet": True, "cisco": True, "microsoft": old_automatic}
             assert not conn.scalar(text("SELECT count(*) FROM cve_selection WHERE enabled"))
             assert conn.scalar(text("SELECT count(*) FROM vendor_product_settings "
-                                    "WHERE products IS NULL AND generation=0")) == 6
+                                    "WHERE products IS NULL AND generation=0")) == 9
             after = {
                 table: set(conn.execute(text(f"SELECT row_to_json(t)::text FROM {table} t")).scalars())
                 for table in tables

@@ -12,7 +12,7 @@ const sourceStates={
 };
 
 export function SourceState({phase,requested=false}){
- return <p role="status">{phase?(requested?'On · unavailable':sourceStates[phase]??'Unavailable'):'Checking…'}</p>;
+ return <p role="status">{phase?(requested?'On (unavailable)':sourceStates[phase]??'Unavailable'):'Checking…'}</p>;
 }
 
 export function SourceRunTimes({finished,success,result,successLabel='Last successful sync',successSuffix='',lookup=false,unavailable=false}){

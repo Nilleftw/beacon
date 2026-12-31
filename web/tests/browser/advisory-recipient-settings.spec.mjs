@@ -29,23 +29,19 @@ async function fixture(page){
  });
  return {writes,confirm:()=>{items=items.map(row=>({...row,verification_status:'VERIFIED',enabled:true}));}};
 }
-for(const width of [1512,1440,1065,390,320])test('external recipient exact selected scope persists across searches '+width,async({page},testInfo)=>{
+for(const [width,light] of [[1512,false],[1440,false],[1065,false],[390,false],[320,false],[1512,true],[320,true]])test('external recipient exact selected scope persists across searches '+width+(light?' light':' dark'),async({page},testInfo)=>{
  await page.setViewportSize({width,height:950});
  const {writes,confirm}=await fixture(page);
  await page.goto('/#/settings/notifications/recipients');
+ if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
  const table=page.getByRole('table',{name:'Advisory recipients',exact:true});
- await expect(table).toBeVisible();
  await expect(page.getByText('No advisory recipients configured.')).toBeVisible();
+ await expect(table).toHaveCount(0);
  const toolbar=page.getByRole('group',{name:'Advisory recipients controls',exact:true});
  const add=toolbar.getByRole('button',{name:'Add recipient',exact:true});
  const searchInput=toolbar.getByRole('searchbox',{name:'Search advisory recipients',exact:true});
  await expect(add).toBeVisible();
- await expect(searchInput).toBeVisible();
- if(width>=1065){
-  const [searchBox,buttonBox]=await Promise.all([searchInput.boundingBox(),add.boundingBox()]);
-  expect(Math.abs(searchBox.y-buttonBox.y)).toBeLessThan(1);
-  expect(Math.abs(searchBox.height-buttonBox.height)).toBeLessThan(1);
- }
+ await expect(searchInput).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await toolbar.scrollIntoViewIfNeeded();
  await page.screenshot({path:testInfo.outputPath('recipient-toolbar.png'),animations:'disabled'});
@@ -55,8 +51,13 @@ for(const width of [1512,1440,1065,390,320])test('external recipient exact selec
  await dialog.getByLabel('Email address',{exact:true}).fill('external@example.test');
  await expect(dialog.getByRole('button',{name:'Add and send confirmation'})).toBeDisabled();
  await expect(dialog.getByRole('heading',{name:'Customers',exact:true})).toBeVisible();
+ await expect(dialog).toContainText('Recipient confirms before delivery.');
+ await expect(dialog).toContainText('Emails include customer names, matched products, CVEs and match counts, not private device details.');
  await expect(dialog.getByRole('heading',{name:'Vendors',exact:true})).toBeVisible();
  await expect(dialog.getByText('3 vendors selected',{exact:true})).toBeVisible();
+ for(const name of ['Juniper','Palo Alto Networks','Ubiquiti','MikroTik','HPE Aruba','Netgate'])await expect(dialog.getByRole('checkbox',{name,exact:true})).not.toBeChecked();
+ await dialog.getByRole('checkbox',{name:'HPE Aruba',exact:true}).press('Space');
+ await dialog.getByRole('checkbox',{name:'Netgate',exact:true}).press('Space');
  const customerTable=dialog.getByRole('table',{name:'Customers',exact:true});
  await expect(customerTable.getByRole('row')).toHaveCount(11);
  const search=dialog.getByPlaceholder('Search customers');
@@ -85,13 +86,31 @@ for(const width of [1512,1440,1065,390,320])test('external recipient exact selec
  await submit.click();
  await expect(dialog).toHaveCount(0);
  await expect(table).toContainText('Confirmation queued');
- expect(writes[0].body).toEqual({kind:'external',email:'external@example.test',vendors:['fortinet','cisco'],critical:true,high:true,kev:false,scope:'customers',customer_ids:[customers[0].id,customers[33].id]});
+ expect(writes[0].body).toEqual({kind:'external',email:'external@example.test',vendors:['fortinet','cisco','hpe','netgate'],critical:true,high:true,kev:false,scope:'customers',customer_ids:[customers[0].id,customers[33].id]});
  confirm();await page.reload();
  await expect(table).toContainText('Active');
+ await expect(searchInput).toBeVisible();
+ if(width>=1065){
+  const [searchBox,buttonBox]=await Promise.all([searchInput.boundingBox(),add.boundingBox()]);
+  expect(Math.abs(searchBox.y-buttonBox.y)).toBeLessThan(1);
+  expect(Math.abs(searchBox.height-buttonBox.height)).toBeLessThan(1);
+ }
  await expect(table).toContainText('Northwind Lab, Cedar Test Company');
  await expect(table).toContainText('Critical, High');
+ await expect(table).toContainText('Fortinet, Cisco, HPE Aruba, Netgate');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:testInfo.outputPath('recipient-list.png'),animations:'disabled',fullPage:true});
+ await table.getByRole('button',{name:'Actions for e•••@example.test',exact:true}).press('Enter');
+ await page.getByRole('menuitem',{name:'Edit recipient',exact:true}).press('Enter');
+ const edit=page.getByRole('dialog',{name:'Edit recipient',exact:true});
+ await expect(edit.getByRole('checkbox',{name:'HPE Aruba',exact:true})).toBeChecked();
+ await expect(edit).toContainText('A new address or broader customer, vendor or priority selection pauses delivery and requests new confirmation.');
+ await expect(edit.getByRole('checkbox',{name:'Netgate',exact:true})).toBeChecked();
+ await expect(edit.getByRole('checkbox',{name:'Juniper',exact:true})).not.toBeChecked();
+ await edit.locator('.cds--modal-content').evaluate(el=>el.scrollTop=0);
+ await edit.screenshot({path:testInfo.outputPath('recipient-edit.png'),animations:'disabled'});
+ await edit.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(writes).toHaveLength(1);
  await table.getByRole('button',{name:'Actions for e•••@example.test',exact:true}).press('Enter');
  await page.getByRole('menuitem',{name:'Disable notifications',exact:true}).press('Enter');
  await page.getByRole('dialog',{name:'Disable notifications'}).getByRole('button',{name:'Disable notifications'}).click();
@@ -120,8 +139,9 @@ test('Recipients never renders account subscriptions even from a legacy response
  });
  await page.goto('/#/settings/notifications/recipients');
  const table=page.getByRole('table',{name:'Advisory recipients',exact:true});
- await expect(table).toBeVisible();
- for(const account of accounts)await expect(table.getByText(account.name,{exact:true})).toHaveCount(0);
+ await expect(page.getByText('No advisory recipients configured.')).toBeVisible();
+ await expect(table).toHaveCount(0);
+ for(const account of accounts)await expect(page.getByRole('main').getByText(account.name,{exact:true})).toHaveCount(0);
  await expect(table.getByText('User-managed',{exact:true})).toHaveCount(0);
  await expect(table.getByRole('link',{name:'Edit preferences',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Add recipient',exact:true}).click();
@@ -131,4 +151,23 @@ test('Recipients never renders account subscriptions even from a legacy response
  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'My notifications',exact:true}).click();
  await expect(page.getByRole('region',{name:'Advisory notifications',exact:true})).toBeVisible();
+});
+
+for(const width of [1512,320])test('Recipients direct route does not expose administrative contacts to a Viewer '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:900});const privateReads=[],writes=[];
+ await page.route(/\/(?:api|auth)\//,route=>{
+  const request=route.request(),pathname=new URL(request.url()).pathname;
+  if(request.method()!=='GET')writes.push(pathname);
+  if(pathname===path||pathname==='/api/settings/smtp'||pathname.includes('/contact-notifications'))privateReads.push(pathname);
+  if(pathname==='/auth/session')return route.fulfill({json:{authenticated:true,role:'viewer',can_manage_accounts:false}});
+  if(pathname==='/api/account/advisory-subscription')return route.fulfill({json:{available:true,enabled:false,vendors:[],email_masked:'v•••@example.test'}});
+  return route.fulfill({json:{items:[],total:0,has_more:false}});
+ });
+ await page.goto('/#/settings/notifications/recipients');
+ await expect(page.getByRole('region',{name:'Advisory notifications',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Advisory recipients',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Single-customer notification contacts',exact:true})).toHaveCount(0);
+ expect(privateReads).toEqual([]);expect(writes).toEqual([]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+ await page.screenshot({path:info.outputPath('recipients-viewer-denied.png'),animations:'disabled'});
 });

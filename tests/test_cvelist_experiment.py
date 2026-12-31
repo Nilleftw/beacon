@@ -145,8 +145,8 @@ def test_rejected_and_mismatched_cve():
 def test_cna_status_transition_without_guessing():
     record = parse(
         raw(
-            "RouterOS",
-            "MikroTik",
+            "ExtremeXOS",
+            "Extreme Networks",
             versions=[
                 {
                     "version": "7.15.0",
@@ -159,9 +159,9 @@ def test_cna_status_transition_without_guessing():
             solutions=[],
         )
     )
-    affected = evaluate(record, "mikrotik", AssetSoftware("routeros", "7.15.3"))
+    affected = evaluate(record, "extreme", AssetSoftware("ExtremeXOS", "7.15.3"))
     assert affected.state == "AFFECTED" and affected.fixed_version == "7.15.4"
-    assert evaluate(record, "mikrotik", AssetSoftware("routeros", "7.15.4")).state == "NOT_AFFECTED"
+    assert evaluate(record, "extreme", AssetSoftware("ExtremeXOS", "7.15.4")).state == "NOT_AFFECTED"
 
 
 def test_display_preserves_status_transitions_and_qualifiers():

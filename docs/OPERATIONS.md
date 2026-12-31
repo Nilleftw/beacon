@@ -160,7 +160,12 @@ For a reviewed matching certificate, have the host administrator install both
 `tls/server.crt` and `tls/server.key` into the empty target TLS volume before
 setup, owned by 10001 with mode 0600. Reconfigure integrations using Settings
 with rotated credentials and verify the Entra registration before enabling it.
-Do not copy an old enabled flag into a running worker.
+Do not copy an old enabled flag into a running worker. The optional release notice state is also held for review;
+checks remain off in a fresh recovered installation until explicitly enabled.
+For a reviewed state file, the host administrator can restore
+`release-notices/state.json` to the empty `release_notices` volume before web
+startup, owned by 10001 with mode 0600. Set `BEACON_RELEASE_CHECK_ENABLED=0`
+for offline recovery; database-only recovery does not contain this file.
 
 Run the initializer again to distribute the recovered installation IDs, then start only setup and web.
 
@@ -312,6 +317,17 @@ project. Review and remove only its newly created volumes manually or pick
 another new project name. The source remains untouched. Restore is host-only;
 there is deliberately no in-browser destructive restore action.
 
+Use the matching release backup helper for cold restore. It places a durable
+credential quarantine marker on the TLS volume before copying PostgreSQL data
+and marks it ready only after the restore finishes. Setup revokes all restored
+API tokens in a committed database transaction before clearing the marker;
+interrupted or invalid quarantine blocks bearer authentication and issuance.
+Do not remove the marker manually. Existing accounts, API grants and audit
+history are retained, but integrations must issue fresh tokens. Earlier images
+without bearer authentication remain supported. An experimental token-enabled
+image without the quarantine is refused; do not use a previous helper, direct
+volume copy or downgrade to bypass this recovery boundary.
+
 Before starting the restored web/worker services, start only the restored
 database and invalidate restored web sessions and outstanding recovery proofs.
 For schema `0107_beacon_namespace`, the following transaction invalidates
@@ -343,6 +359,8 @@ DELETE FROM smtp_test_outbox;
 UPDATE account_invitations SET status='CANCELLED',digest=NULL,lease_until=NULL
   WHERE status<>'REDEEMED';
 -- Prevent replay from this restored copy; preserve historical delivery results.
+DELETE FROM api_tokens;
+UPDATE api_token_intake SET rate_count=0,rate_minute=date_trunc('minute',clock_timestamp());
 UPDATE assignment_notice_preferences SET enabled=false,verified_at=NULL WHERE enabled;
 UPDATE assignment_notices SET mail_status=CASE WHEN mail_status='RUNNING' THEN 'UNCERTAIN' ELSE 'CANCELLED' END,lease_until=NULL WHERE mail_status IN ('PENDING','RUNNING');
 UPDATE personal_advisory_subscriptions SET enabled=false WHERE enabled;

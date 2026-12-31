@@ -17,7 +17,9 @@ import psycopg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-SCHEMA = "0118_archive_git"
+from beacon.production_guard import EXPECTED_MIGRATION
+
+SCHEMA = EXPECTED_MIGRATION
 PRE_NAMESPACE_SCHEMA = "0106_login_protection"
 LIMIT = 64 * 1024**2
 MAX_PACKAGE = LIMIT + 9 * 1024**2
@@ -29,6 +31,7 @@ FILES = (
     "entra-graph-settings/settings.json",
     "checker-control/enabled.json",
     "checker-credentials/credentials.json",
+    "release-notices/state.json",
     "tls/server.crt",
     "tls/server.key",
 )
@@ -148,7 +151,8 @@ def dump(config, stop, host="db", port=5432):
         snapshot = conn.execute("SELECT pg_export_snapshot()").fetchone()[0]
         deadline = time.monotonic() + 300
         with subprocess.Popen(
-            ["pg_dump", "-Fc", "-w", "--lock-wait-timeout=3s", "--snapshot", snapshot],
+            ["pg_dump", "-Fc", "-w", "--exclude-table-data=public.api_tokens",
+             "--lock-wait-timeout=3s", "--snapshot", snapshot],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

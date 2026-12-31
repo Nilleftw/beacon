@@ -107,13 +107,13 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
   const lastResult=last?[
    outcomes[String(last.status).toUpperCase()]??'Status unavailable',
    formatRegionalDateTime(last.completed_at??last.created_at),
-  ].join(' · '):'—';
+  ].join(', '):'—';
   const action=<ContactActions row={row} compact={compact} onOpen={open} canVerify={canVerify}/>;
   return {...row,role:row.role||'—',verification,subscription,priority,lastResult,action,
    sortValues:{name:row.name},searchValues:[row.name,row.role,row.email_masked,verification,subscription,priority,lastResult],
    name:compact?<div className="managed-account-compact"><Stack gap={2}>
      <strong>{row.name}</strong>{row.role&&<span>{row.role}</span>}<span>{row.email_masked}</span>
-     <span>{verification} · {subscription}</span><span>{priority}</span>{last&&<small>{lastResult}</small>}
+     <span>{verification}, {subscription}</span><span>{priority}</span>{last&&<small>{lastResult}</small>}
     </Stack>{action}</div>:row.name};
  });
  const explanation={
@@ -123,31 +123,29 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
   disable:'Stop future vulnerability notifications for this contact.',
   remove:'Remove this contact and stop future vulnerability notifications. This action cannot be undone.',
  }[dialog?.action];
- return <section aria-label="External customer contacts"><Stack gap={4}>
-  <h2>External customer contacts</h2>
-  <p className="settings-section-description">These contacts belong only to the selected customer. They do not have Beacon accounts or workspace access. Adding a contact queues a confirmation email. Editing a contact does not send email.</p>
-  <p className="settings-section-description">Confirmation is required before enabling notifications. Messages include the customer name, CVE IDs and match counts. They never include hostnames or IP addresses.</p>
+ return <section aria-label="Single-customer notification contacts"><Stack gap={4}>
   {notice&&<p role="status">{notice}</p>}
   {stale&&<p role="status">Status refresh is unavailable. The last known contact status is shown.</p>}
   {loadError?<InlineNotification hideCloseButton kind="error" title="Unable to load external contacts." subtitle="Refresh to try again."/>:rows===null?
    <InlineLoading description="Loading external contacts…"/>:
-   <TableView id="notification-contacts" title="External customer contacts" rows={tableRows}
+   <TableView id="notification-contacts" title="Contacts" rows={tableRows}
     headers={[['name','Name'],['role','Role'],['email_masked','Email'],['verification','Confirmation'],['subscription','Notifications'],['priority','Priority'],['lastResult','Last result'],['action','Actions',false]]}
     rowHeader="name" compactSearch={compact} compactColumns={['name']} compactControls={false} countLabels={['contact','contacts']}
-    emptyMessage="No external contacts for this customer."
+    emptyMessage={!tableRows.length?"No external contacts for this customer.":undefined}
     tools={<Button ref={addButton} renderIcon={Add} onClick={event=>open('add',null,event.currentTarget)}>{actions.add}</Button>}/>}
   {loadError&&<div><Button kind="secondary" onClick={()=>retry(x=>x+1)}>Refresh contacts</Button></div>}
  </Stack>
- {dialog&&<Modal open size="sm" modalHeading={actions[dialog.action]} primaryButtonText={adding?'Add and send confirmation':editing?'Save contact':actions[dialog.action]} secondaryButtonText="Cancel"
+ {dialog&&<Modal open size="sm" modalHeading={actions[dialog.action]} primaryButtonText={adding?'Add & send link':editing?'Save contact':actions[dialog.action]} secondaryButtonText="Cancel"
    danger={dialog.action==='remove'} primaryButtonDisabled={busy||(isForm&&!valid)||(adding&&!canVerify)} onRequestClose={()=>close()}
    onRequestSubmit={()=>isForm?formRef.current?.requestSubmit():submit()}>
    {isForm?<form ref={formRef} onSubmit={submit}><Stack gap={4}>
     {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
-    {adding&&<p>{canVerify?'The contact will receive a confirmation email. Vulnerability notifications remain disabled until confirmed and explicitly enabled.':'Enable SMTP delivery and wait for the service to be ready before adding a contact.'}</p>}
+    {editing&&<p>Editing sends no email.</p>}
+    {adding&&<p>{canVerify?'The contact will receive a confirmation email. Enable notifications only after confirmation.':'Enable SMTP delivery and wait for the service to be ready before adding a contact.'}</p>}
     <TextInput id="contact-name" labelText="Name" value={form.name} onChange={event=>update('name',event.target.value)} required maxLength={120} disabled={busy}/>
     <TextInput id="contact-role" labelText="Role (optional)" value={form.role} onChange={event=>update('role',event.target.value)} maxLength={80} disabled={busy}/>
     <TextInput id="contact-email" type="email" labelText={editing?'New email address (optional)':'Email address'} required={adding}
-     helperText={editing?'Current address: '+target.email_masked+'. Leave blank to keep it. A new address requires confirmation and disables notifications.':'Used for confirmation and opted-in notifications.'}
+     helperText={editing?'Current address: '+target.email_masked+'. Leave blank to keep it. A new address disables notifications until confirmed and enabled again.':undefined}
      value={form.email} onChange={event=>update('email',event.target.value)} maxLength={254} disabled={busy}/>
     <fieldset><legend>Notify about any selected priority</legend>
      <Checkbox id="contact-critical" labelText="Critical severity" checked={form.critical} onChange={(_,event)=>update('critical',event.checked)} disabled={busy}/>
@@ -155,6 +153,7 @@ export function ContactNotificationSettings({customer,smtpEnabled,workerReady,on
      <Checkbox id="contact-kev" labelText="CISA KEV" checked={form.kev} onChange={(_,event)=>update('kev',event.checked)} disabled={busy}/>
      {editing&&form.high&&!target.high&&<p className="settings-section-description">Adding High severity requires a new confirmation. Notifications remain disabled until confirmed and enabled again.</p>}
     </fieldset>
+    <p className="settings-section-description">Emails include the customer name, CVE IDs and match counts, never hostnames or IP addresses.</p>
    </Stack></form>:<Stack gap={4}>
     {error&&<InlineNotification kind="error" hideCloseButton title={error}/>}
     <strong>{target.name}</strong><p>{target.email_masked}</p>

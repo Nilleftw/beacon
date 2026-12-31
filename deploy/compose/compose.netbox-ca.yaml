@@ -1,0 +1,13 @@
+# Optional CA trust for the exact deployment-approved NetBox HTTPS origin.
+# Mount the public CA bundle only, never the CA private key.
+services:
+  web:
+    environment:
+      BEACON_RUNTIME_NETBOX_CA_FILE: /run/beacon/netbox-trust/ca.pem
+    volumes:
+      - type: bind
+        source: ${BEACON_NETBOX_CA_FILE:?Set NetBox CA certificate bundle PEM file}
+        target: /run/beacon/netbox-trust/ca.pem
+        read_only: true
+        bind:
+          create_host_path: false

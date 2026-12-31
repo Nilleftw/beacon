@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {assertBlankToggleArea} from './toggle-hitarea.mjs';
 
 const path='/api/account/advisory-subscription';
 const defaultState={available:true,reason:null,email_masked:'l•••@example.test',enabled:false,vendors:[],last_result:null};
@@ -29,29 +30,32 @@ async function open(page){
 }
 const check=(dialog,name)=>dialog.getByRole('checkbox',{name,exact:true});
 const mixed=async locator=>expect(await locator.evaluate(el=>el.indeterminate)).toBe(true);
-for(const width of [1440,390])test('own vendor subscription uses derived checkboxes and explicit save '+width,async({page},testInfo)=>{
+const newVendors=['Juniper','Palo Alto Networks','Ubiquiti','MikroTik','HPE Aruba','Netgate'];
+const networkIds=['fortinet','cisco','juniper','palo_alto','ubiquiti','mikrotik','hpe','netgate'];
+for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1512,true],[390,true]])test('own vendor subscription uses derived checkboxes and explicit save '+width+(light?' light':' dark'),async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});
  const writes=await fixture(page);await page.goto('/#/settings');
- if(width===390){await page.getByRole('button',{name:'Light mode',exact:true}).click();await expect(page.locator('html')).toHaveClass('cds--white');}
+ if(light){await page.getByRole('button',{name:'Light mode',exact:true}).click();await expect(page.locator('html')).toHaveClass('cds--white');}
  let dialog=await open(page);
  await expect(dialog).toContainText('l•••@example.test');
  await expect(dialog.getByRole('switch',{name:'Personal advisory notifications'})).toHaveAttribute('aria-checked','false');
  await expect(check(dialog,'All vendors')).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await dialog.screenshot({path:testInfo.outputPath('subscription-off.png'),animations:'disabled'});
+ await assertBlankToggleArea(page,dialog.getByRole('switch',{name:'Personal advisory notifications'}),{lightReviewPath:width===1512&&!light?testInfo.outputPath('advisory-switch-light.png'):undefined});
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
  await expect(dialog).toContainText('Select at least one vendor');
  await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();
  await expect(dialog.getByRole('heading',{name:'Vendors',exact:true})).toBeVisible();
  await check(dialog,'All vendors').press('Space');
- await expect(dialog.getByText('3 vendors selected',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('9 vendors selected',{exact:true})).toBeVisible();
  const groupLabel=dialog.locator('label[for="advisory-subscription-network"]');
  const control=dialog.getByRole('button',{name:'Collapse Network & Security',exact:true});
  const cb=await groupLabel.boundingBox(), arrow=await control.boundingBox();
  expect(arrow.x+arrow.width).toBeLessThanOrEqual(cb.x);
  expect(cb.x-arrow.x).toBeLessThan(72);
 
- for(const name of ['All vendors','Network & Security','Fortinet','Cisco','Servers','Windows Server'])await expect(check(dialog,name)).toBeChecked();
+ for(const name of ['All vendors','Network & Security','Fortinet','Cisco',...newVendors,'Servers','Windows Server'])await expect(check(dialog,name)).toBeChecked();
  if(width===390)await dialog.locator('label[for="advisory-subscription-cisco"]').click();
  else await check(dialog,'Cisco').press('Space');
  await mixed(check(dialog,'All vendors'));await mixed(check(dialog,'Network & Security'));
@@ -75,16 +79,33 @@ for(const width of [1440,390])test('own vendor subscription uses derived checkbo
  expect(writes).toEqual([]);
  await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
  await expect(dialog).toContainText('Notification settings saved.');
- expect(writes).toEqual([{enabled:true,vendors:['fortinet','cisco']}]);
+ expect(writes).toEqual([{enabled:true,vendors:networkIds}]);
  await page.reload();
  await expect(dialog).toBeVisible();
  await expect(check(dialog,'Network & Security')).toBeChecked();
  await expect(check(dialog,'Windows Server')).not.toBeChecked();
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
  await dialog.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
- expect(writes.at(-1)).toEqual({enabled:false,vendors:['fortinet','cisco']});
+ await expect(dialog).toContainText('Notification settings saved.');
+ expect(writes.at(-1)).toEqual({enabled:false,vendors:networkIds});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await expect(page.getByRole('navigation',{name:'Notification settings'}).getByRole('link',{name:'Recipients'})).toHaveCount(0);
+});
+test('saved legacy vendor selection does not subscribe newly supported vendors automatically',async({page},info)=>{
+ await page.setViewportSize({width:1512,height:950});
+ const writes=await fixture(page,{state:{...defaultState,enabled:true,vendors:['fortinet','cisco','microsoft']}});
+ await page.goto('/#/settings');const dialog=await open(page);
+ await expect(dialog.getByText('3 vendors selected',{exact:true})).toBeVisible();
+ await mixed(check(dialog,'All vendors'));await mixed(check(dialog,'Network & Security'));
+ for(const name of newVendors)await expect(check(dialog,name)).not.toBeChecked();
+ await expect(check(dialog,'Windows Server')).toBeChecked();
+ await expect(dialog.getByRole('button',{name:'Save changes',exact:true})).toBeDisabled();expect(writes).toEqual([]);
+ await dialog.screenshot({path:info.outputPath('legacy-selection-preserved.png'),animations:'disabled'});
+ await check(dialog,'HPE Aruba').press('Space');
+ await dialog.getByRole('button',{name:'Save changes',exact:true}).click();
+ await expect(dialog).toContainText('Notification settings saved.');
+ expect(writes).toEqual([{enabled:true,vendors:['fortinet','cisco','hpe','microsoft']}]);
+ await page.reload();await expect(check(dialog,'HPE Aruba')).toBeChecked();await expect(check(dialog,'Netgate')).not.toBeChecked();
 });
 test('Entra account shows unavailable explanation without writes',async({page},testInfo)=>{
  await page.setViewportSize({width:1440,height:900});
@@ -243,6 +264,7 @@ for(const width of [1440,390,320])test('own customer scope shares persistent cus
  const customers=Array.from({length:34},(_,index)=>({id:'00000000-0000-4000-8000-'+String(index+1).padStart(12,'0'),name:index===0?'Northwind Lab':index===33?'Cedar Test Company':'Customer '+String(index+1).padStart(2,'0')}));
  const writes=await fixture(page,{state:{...defaultState,scope:'all',customer_ids:[],customers}});
  await page.goto('/#/settings');const dialog=await open(page);
+ await assertBlankToggleArea(page,dialog.getByRole('switch',{name:'Personal advisory notifications'}));
  await dialog.getByRole('switch',{name:'Personal advisory notifications'}).press('Space');
  await dialog.getByRole('checkbox',{name:'Cisco',exact:true}).press('Space');
  const table=dialog.getByRole('table',{name:'Customers',exact:true});

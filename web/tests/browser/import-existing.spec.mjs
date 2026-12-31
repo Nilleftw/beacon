@@ -90,14 +90,14 @@ for(const width of [1512,390])test('re-preview keeps only identical existing dev
  await button('Select all eligible updates').click();
  await expect(update(2)).toBeChecked();
  await expect(update(3)).toBeChecked();
- await button('Edit device fields on row 4').press('Enter');
+ await button('Edit fields on row 4').press('Enter');
  await expect(page.getByRole('dialog')).toBeVisible();
  await page.locator('#import-edit-version').fill('7.4.10');
  await button('Update preview').press('Enter');
  await expect.poll(()=>guardedCalls.length).toBe(1);
  await expect(update(2)).toBeChecked();
  await expect(update(3)).toBeChecked();
- await button('Edit device fields on row 3').click();
+ await button('Edit fields on row 3').click();
  await page.locator('#import-edit-version').fill('7.4.10');
  await button('Update preview').click();
  await expect(page.getByText('One existing device update was deselected because its match or values changed.',{exact:false})).toBeVisible();

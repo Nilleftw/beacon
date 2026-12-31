@@ -1,5 +1,4 @@
 import React from 'react';
-import {Stack} from '@carbon/react';
 import {SeverityTag} from '../frontend/src/AdvisoryTags';
 
 export function scenarioScoreLabel(rating){
@@ -24,7 +23,5 @@ export function AdvisorySeverity({advisory}){
 }
 
 export function AdvisorySeverityCell({advisory}){
- return <span className="advisory-severity-cell">{scenarioScoreLabel(advisory.cvssRating)?
-  <Stack as="span" gap={1}><span><AdvisorySeverity advisory={advisory}/></span><small>Scenario</small></Stack>:
-  <AdvisorySeverity advisory={advisory}/>}</span>;
+ return <span className="advisory-severity-cell"><AdvisorySeverity advisory={advisory}/></span>;
 }

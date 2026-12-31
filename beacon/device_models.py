@@ -16,8 +16,12 @@ from beacon.vendor_catalog import public_network_model_evidence, public_panos_mo
 
 _FAMILIES = {
     "palo_alto": {"pan-os": "PAN-OS"},
+    "hpe": {"aos-cx": "AOS-CX", "aos-s": "AOS-Switch (AOS-S)"},
+    "mikrotik": {"routeros": "RouterOS"},
+    "netgate": {"pfsense ce": "pfSense CE", "pfsense plus": "pfSense Plus"},
     "ubiquiti": {"unifi os": "UniFi OS", "unifi access points": "UniFi Access Points",
-                 "unifi switches": "UniFi Switches", "unifi gateways": "UniFi Gateways"},
+                 "unifi switches": "UniFi Switches", "unifi gateways": "UniFi Gateways",
+                 "unifi protect cameras": "UniFi Protect Cameras", "edgerouter": "EdgeRouter"},
     "juniper": {"junos os": "Junos OS", "junos os evolved": "Junos OS Evolved"},
     "fortinet": {
         **{key: label for label, (key, platform) in PRODUCTS.items() if platform is None},
@@ -99,7 +103,8 @@ def add_model_labels(
     pan_evidence = (public_panos_model_evidence(connection)
                     if any(k[0] == "palo_alto" for k in grouped) else {})
     network_evidence = (public_network_model_evidence(connection)
-                        if any(k[0] in {"ubiquiti", "juniper"} for k in grouped) else {})
+                        if any(k[0] in {"ubiquiti", "juniper", "mikrotik", "netgate"}
+                               for k in grouped) else {})
     alias = DeviceModelName
     query = select(
         alias.vendor, alias.family, alias.key, DeviceModel.name, DeviceModel.lifecycle_lookup_after,

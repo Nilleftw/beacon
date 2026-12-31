@@ -8,6 +8,15 @@
  > .overview-metric {
   background:var(--cds-layer-01);
   padding:s.$spacing-05;
+  &:has(.overview-metric-action) dt {padding-inline-end:s.$spacing-07;}
+  .overview-metric-action {
+   display:flex;
+   align-items:flex-start;
+   justify-content:flex-end;
+   padding:s.$spacing-05;
+   color:var(--cds-icon-interactive);
+   svg {flex:none;}
+  }
  }
  @include b.breakpoint-down(md) {
   grid-template-columns:repeat(2,minmax(0,1fr));
@@ -33,17 +42,20 @@
   .beacon-column-advisory {inline-size:auto;}
   .beacon-column-severity {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-05});}
   .beacon-column-kev {inline-size:7%;}
-  .beacon-column-vendor {inline-size:7%;}
+  .beacon-column-vendor {inline-size:s.$spacing-12;}
   .beacon-column-product {inline-size:max(8%, #{s.$spacing-12 + s.$spacing-09});}
   .beacon-column-work {inline-size:11%;}
   .beacon-column-completed {inline-size:9%;}
   .beacon-column-action {inline-size:5%;}
   :is(th,td) {white-space:normal;overflow-wrap:anywhere;}
+  td[data-table-column="vendor"] {overflow-wrap:normal;}
   td[data-table-column="action"],th.beacon-column-action {text-align:center;vertical-align:middle;}
  }
 }
 .cds--data-table[data-beacon-table="overview-priority-list"] {
  td[data-table-column="action"],th.beacon-column-action {padding-inline:0;text-align:center;vertical-align:middle;}
+ // Match the existing compact advisory table's Carbon row insets.
+ :is(td,th)[data-table-column="advisory"]:has(.priority-advisory-title) {padding-block:s.$spacing-03;}
 }
 @include b.breakpoint(lg) {
  .cds--data-table[data-beacon-table="overview-priority-list"] {
@@ -89,9 +101,27 @@
  list-style:none;
  padding:0;
  margin:0;
- > li {padding-block:s.$spacing-03;border-block-start:1px solid var(--cds-border-subtle-01);overflow-wrap:anywhere;}
+ > li {overflow-wrap:anywhere;}
+ > li + li {margin-block-start:s.$spacing-03;padding-block-start:s.$spacing-03;border-block-start:1px solid var(--cds-border-subtle-01);}
 }
 
+.server-update-member-labels {
+ display:flex;
+ flex-wrap:wrap;
+ column-gap:s.$spacing-07;
+ row-gap:s.$spacing-02;
+ small {margin-block-start:0;}
+}
+@media (width >= 66rem) {
+ .server-update-page [data-beacon-table="server-updates-table"] {
+  .beacon-column-hostname {inline-size:17%;}
+  .beacon-column-customer {inline-size:14.5%;}
+  .beacon-column-product {inline-size:19%;}
+  .beacon-column-installed {inline-size:10.5%;}
+  .beacon-column-update {inline-size:15%;}
+  .beacon-column-affected {inline-size:10.5%;}
+ }
+}
 .server-update-cve-links {
  list-style:none;
  padding:0;
@@ -99,4 +129,28 @@
  display:flex;
  flex-wrap:wrap;
  gap:s.$spacing-03 s.$spacing-05;
+}
+
+// Personal work uses the same summary and table roles as directory and advisory details.
+.directory-summary.my-work-summary .record-facts {
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:s.$spacing-03 s.$spacing-05;
+ inline-size:min(100%, calc(3 * #{s.$spacing-13} - #{s.$spacing-05}));
+}
+@media (width < 42rem) {
+ .directory-summary.my-work-summary .record-facts {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+.my-work-page [data-beacon-table="my-work-findings"] {
+ table-layout:fixed;
+ :is(td,th) {overflow-wrap:anywhere;white-space:normal;}
+}
+@media (width >= 66rem) {
+ .my-work-page [data-beacon-table="my-work-findings"] {
+  .beacon-column-finding {inline-size:27.9%;}
+  .beacon-column-hostname {inline-size:17.4%;}
+  .beacon-column-customer {inline-size:14.5%;}
+  .beacon-column-assessment {inline-size:max(13.4%, #{s.$spacing-13});}
+  .beacon-column-status {inline-size:13.4%;}
+ }
 }

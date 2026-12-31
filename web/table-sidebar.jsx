@@ -56,8 +56,18 @@ export function useTableFilters(label,triggerLabel,buttonId){
  const trigger=<IconButton id={buttonId} ref={filterButton} kind="ghost" size="lg" className="advisory-toolbar-filter" label={triggerLabel} align="bottom"
    autoAlign aria-expanded={filterOpen} aria-controls={filterOpen?filterId:undefined} onClick={toggleFilters}><Filter size={20} aria-hidden="true"/></IconButton>;
  const workspace=(reset,fields,table)=>(
-  <div className="advisories-workspace" data-filters-open={filterOpen} onKeyDown={event=>{
-   if(filterOpen&&event.key==='Escape'){event.preventDefault();event.stopPropagation();closeFilters();}
+  <div className="advisories-workspace" data-filters-open={filterOpen} onKeyDownCapture={event=>{
+   // A closed Carbon combobox can consume Escape before it bubbles. The
+   // sidebar owns Escape only after the control's own menu has been closed.
+   if(filterOpen&&event.key==='Escape'&&event.target.closest('[role=combobox][aria-expanded=false]')){
+    event.preventDefault();event.stopPropagation();closeFilters();
+   }
+  }} onKeyDown={event=>{
+   if(filterOpen&&event.key==='Escape'){
+    // Carbon's open combobox owns its first Escape; a second Escape closes the sidebar.
+    if(event.target.closest('[role=combobox][aria-expanded=true]'))return;
+    event.preventDefault();event.stopPropagation();closeFilters();
+   }
   }}>
    {filterOpen&&(
     <aside ref={panel} id={filterId} aria-label={label} className="advisory-filter-sidebar">

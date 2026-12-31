@@ -68,7 +68,7 @@ for(const width of [1512,390,320])test('show field-specific account errors at '+
  const name=dialog.getByRole('textbox',{name:'Username'});
  const note=dialog.getByRole('textbox',{name:'Comment (optional)'});
  const save=dialog.getByRole('button',{name:'Save',exact:true});
- await expect(dialog.getByText('No spaces or other special characters.',{exact:false})).toBeVisible();
+ await expect(dialog.getByText('3–20 characters: A–Z, 0–9, dots (.), underscores (_) or hyphens (-). No spaces; saved lowercase.',{exact:false})).toBeVisible();
  await name.fill('bad@name');
  await expect(name).toHaveAttribute('aria-invalid','true');
  await expect(note).not.toHaveAttribute('aria-invalid','true');

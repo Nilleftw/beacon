@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Button,Column,Form,Grid,InlineLoading,Link,Stack,TextInput,Tile} from '@carbon/react';
+import {Button,Column,Form,Grid,InlineLoading,InlineNotification,Link,Stack,TextInput,Tile} from '@carbon/react';
 import {api} from './live-api.mjs';
 import {FindingAlertSettings} from './finding-alert-settings.jsx';
 import {AdvisoryRecipientSettings} from './advisory-recipient-settings.jsx';
@@ -47,22 +47,23 @@ export function NotificationSettings({Page,operator,section,personalOnly=false})
  const recipients=operator===true&&section==='recipients';
  const legacy=operator===true&&section==='legacy-internal';
  const administrative=recipients||legacy;
- const [state,setState]=useState(null);
+ const [state,setState]=useState(null),[loadAttempt,retryLoad]=useState(0);
  useEffect(()=>{
   if(!administrative)return;
   const controller=new AbortController();
   api('/api/settings/smtp',{signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setState(data);})
    .catch(()=>{if(!controller.signal.aborted)setState({unavailable:true});});
   return()=>controller.abort();
- },[administrative]);
+ },[administrative,loadAttempt]);
  const items=[['My notifications',notificationSettingsHref],...(operator?[['Recipients',notificationSettingsHref+'/recipients']]:[]),...(legacy?[['Legacy internal',notificationSettingsHref+'/legacy-internal']]:[])];
- return <Page className="settings-subpage notification-settings-page" title="Notifications" description="Manage email and assignment notifications."
+ return <Page className="settings-subpage notification-settings-page" title="Notifications"
   returnLink={personalOnly?['#/notifications','Notifications']:['#/settings','Settings']}>
   <SectionNavigation label="Notification settings" items={items} current={administrative?notificationSettingsHref+'/'+section:items[0][1]}/>
   <Stack gap={5}>
    {!administrative?<><AdvisorySubscription/><AssignmentNotificationPreferences/></>:<>
     <p className="settings-section-description">Email delivery uses your <Link href="#/settings/smtp">SMTP settings</Link>.</p>
-    {!state?<InlineLoading description="Loading notification settings…"/>:state.unavailable&&!state.can_manage_alerts?<p role="status">Notification settings are unavailable.</p>:
+    {!state?<InlineLoading description="Loading notification settings…"/>:state.unavailable&&!state.can_manage_alerts?<Stack gap={3}><InlineNotification kind="error" lowContrast hideCloseButton title="Notification settings are unavailable."/>
+     <div><Button kind="secondary" size="sm" onClick={()=>{setState(null);retryLoad(value=>value+1);}}>Retry</Button></div></Stack>:
      state.can_manage_alerts||state.can_manage?legacy?<FindingAlertSettings internalOnly smtpEnabled={state.source==='settings'?state.enabled:null} workerReady={state.worker_ready}/>:<><AdvisoryRecipientSettings smtpEnabled={state.source==='settings'?state.enabled:null} workerReady={state.worker_ready}/><FindingAlertSettings smtpEnabled={state.source==='settings'?state.enabled:null} workerReady={state.worker_ready}/><NotificationTest state={state}/></>:
      <p>Your account cannot manage customer notifications.</p>}
    </>}

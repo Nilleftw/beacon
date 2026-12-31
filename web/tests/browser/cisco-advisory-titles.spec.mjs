@@ -47,8 +47,9 @@ for(const width of [1512,844,390,320])test('short Cisco titles across advisory v
  await page.goto('/#/advisories/'+encodeURIComponent('cisco:'+rows[0].advisory_id));
  await expect(page.getByRole('heading',{name:short,exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('detail.png'),animations:'disabled'});
- await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
- const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
+ await page.getByRole('tab',{name:'Vendor advisory',exact:true}).press('Enter');
+ const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
+ await dialog.getByRole('button',{name:'CVSS and identifiers'}).press('Enter');
  await expect(dialog.getByText(original,{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('original-title.png'),animations:'disabled'});
  await page.keyboard.press('Escape');

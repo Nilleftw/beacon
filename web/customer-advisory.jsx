@@ -68,7 +68,7 @@ export function CustomerInformation({advisory,customers,launcher,onClose}){
   secondaryButtonText="Close" onRequestClose={onClose} onRequestSubmit={mailMode?()=>mail.current?.submit():selected?copy:chooseCustomer}
   launcherButtonRef={launcher}>
   {mailMode?<ReportMailSend ref={mail} kind="customer" advisory={advisory} customerId={selected.id} locale={language} onBack={()=>setMailMode(false)} onDone={onClose} onPrimary={setMailAction}/>:!selected?<Stack gap={5}>
-   <p>Choose a customer for a vulnerability report. It shows totals, not device names or internal notes. Check the recipient before sharing.</p>
+   <p>Selected customer totals only, no device names or internal notes. Verify the recipient before sharing.</p>
    {languageSelector}
    <Search id={id+'-search'} ref={search} labelText="Search customers" placeholder="Search customers"
     value={query} onChange={event=>setQuery(event.currentTarget.value)}

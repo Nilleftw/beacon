@@ -66,7 +66,7 @@ for(const available of [true,false]){
  });
 }
 
-for(const width of [1512,1065,390,320])test('Inventory count footer preserves inset for empty and populated tables at '+width,async({page,baseURL},info)=>{
+for(const width of [1512,1065,390,320])test('Inventory replaces empty table and preserves populated count footer inset at '+width,async({page,baseURL},info)=>{
  await page.setViewportSize({width,height:900});
  await fixture(page,baseURL,{noDevices:true});
  await page.goto('/#/assets');
@@ -83,8 +83,9 @@ for(const width of [1512,1065,390,320])test('Inventory count footer preserves in
   })).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  };
- await expect(footer).toHaveText('0 devices');
- await checkInsets();
+ await expect(footer).toHaveCount(0);
+ await expect(page.getByRole('table',{name:'Devices',exact:true})).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('empty-dark.png'),animations:'disabled'});
  await page.unrouteAll({behavior:'wait'});
  await fixture(page,baseURL);

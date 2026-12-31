@@ -27,7 +27,11 @@ from beacon.smtp_delivery import SMTPDeliveryError, SMTPSettings, send_text, val
 from beacon.windows import max_age_setting
 
 PATH = "/api/account/advisory-subscription"
-VENDORS = {"fortinet": "Fortinet", "cisco": "Cisco", "microsoft": "Windows Server"}
+VENDORS = {
+    "fortinet": "Fortinet", "cisco": "Cisco", "microsoft": "Windows Server",
+    "juniper": "Juniper", "palo_alto": "Palo Alto Networks", "ubiquiti": "Ubiquiti",
+    "mikrotik": "MikroTik", "hpe": "HPE Aruba", "netgate": "Netgate",
+}
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}\Z")
 MAX_MATCHES = 10_000

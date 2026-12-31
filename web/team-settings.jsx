@@ -9,7 +9,7 @@ import './settings-hub.scss';
 const settingsBack=['#/settings','Settings'];
 
 export function SettingsHub({Page,operator,securityOperator=operator,ssoOperator=operator,auditAllowed=true,onNavigate}){
- return <Page title="Settings" description="Manage access and integrations, and check system status.">
+ return <Page title="Settings">
   <div className="settings-directory">
    {visibleSettingsGroups({operator,securityOperator,ssoOperator,auditAllowed}).map(([group,title,visible])=>{
     return <section key={group} aria-labelledby={'settings-group-'+group}>
@@ -145,7 +145,7 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
   }finally{setRemoving(false);}
  }
  const page=content=><Page className="settings-subpage" title="Teams" returnLink={settingsBack}
-  description="Teams track who is responsible for customers and devices. They do not control access. Assign users in Users & roles, and assign customers or devices in Customers or Inventory."
+  description="Teams indicate responsibility, not access."
   actions={items&&!loadError&&<Button ref={createLauncher} renderIcon={Add} onClick={openCreate}>Create team</Button>}>
   {content}
  </Page>;
@@ -155,9 +155,8 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
  </Stack>);
  if(!items)return page(<InlineLoading description="Loading teams…"/>);
  return page(<Stack gap={4}>
-  <section className="settings-team-list" aria-labelledby="settings-team-list">
+  <section className="settings-team-list" aria-label="Team assignments">
    <Stack gap={4}>
-    <h2 id="settings-team-list">Teams</h2>
     {success&&<InlineNotification kind="success" lowContrast hideCloseButton title="Team created."/>}
     {deleted&&<InlineNotification kind="success" lowContrast hideCloseButton title="Team deleted."/>}
     {renamed&&<InlineNotification kind="success" lowContrast hideCloseButton title="Team renamed."/>}
@@ -166,11 +165,11 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
      return <li key={item}>
       <span id={'settings-team-row-'+index}>
        <span>{item}</span>
-       {count?<small>{quantity(count.customers,'active customer')} · {quantity(count.devices,'active device')}</small>:
+       {count?<small>{quantity(count.customers,'active customer')}, {quantity(count.devices,'active device')}</small>:
         <small>Assignment counts unavailable</small>}
-       {members!==null?<small><Link as="button" size="sm" aria-label={'View members of '+item} onClick={event=>{memberLauncher.current=event.currentTarget;setViewMembers(item);}}>{quantity(memberCount(item),'user')}</Link></small>:<small>User membership unavailable</small>}
+       {members!==null?<small><Link as="button" size="sm" aria-label={quantity(memberCount(item),'user')+', view members of '+item} onClick={event=>{memberLauncher.current=event.currentTarget;setViewMembers(item);}}>{quantity(memberCount(item),'user')}</Link></small>:<small>User membership unavailable</small>}
        {count&&(count.retained_customers>0||count.retained_devices>0)&&<small>
-        Retained assignments: {quantity(count.retained_customers,'customer')} · {quantity(count.retained_devices,'device')}
+        Retained assignments: {quantity(count.retained_customers,'customer')}, {quantity(count.retained_devices,'device')}
        </small>}
       </span>
       <Stack orientation="horizontal" gap={2}>
@@ -182,7 +181,7 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
       </Stack>
      </li>;
     })}</ul>:<p className="empty">No teams have been created.</p>}
-    {items.length>0&&<p className="hint">Device counts include teams inherited from the customer. A team cannot be deleted while assigned to a user, customer or device, including decommissioned records.</p>}
+    <p className="hint">Assign users in Users &amp; roles; customers and devices in Customers or Inventory.{items.length>0&&' Device counts include inherited customer teams. Remove all assignments, including decommissioned records, before deleting a team.'}</p>
    </Stack>
   </section>
   {creating&&<Modal open size="sm" modalHeading="Create team" primaryButtonText="Create team"
@@ -191,7 +190,7 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
    <Stack gap={4}>
     <TextInput id="settings-team-name" ref={input} labelText="Team name" value={value}
      onChange={event=>{setValue(event.target.value);setError('');}}
-     helperText="1–120 characters. Spaces within the name are allowed." required disabled={pending}
+     helperText="1–120 characters." required disabled={pending}
      invalid={Boolean(value.trim()&&!name)||Boolean(error)} invalidText={error||"Use 1–120 characters without line breaks or control characters."}/>
    </Stack>
   </Modal>}
@@ -200,9 +199,9 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
    onRequestClose={()=>{setViewMembers(null);requestAnimationFrame(()=>memberLauncher.current?.focus());}}>
    <Stack gap={3}>
     {memberCount(viewMembers)?<ul>{members.filter(user=>user.team===viewMembers).map(user=><li key={user.provider+':'+user.id}>
-     {user.name}{user.handle&&user.handle!==user.name?' ('+user.handle+')':''} · {user.provider==='entra'?'Microsoft':'Local'}
+     {user.name}{user.handle&&user.handle!==user.name?' ('+user.handle+')':''}, {user.provider==='entra'?'Microsoft':'Local'}
     </li>)}</ul>:<p>No users are assigned to this team.</p>}
-    <Link href="#/system/users">Manage membership in Users &amp; roles</Link>
+    <Link className="standalone-action-link" href="#/system/users">Manage membership in Users &amp; roles</Link>
    </Stack>
   </Modal>}
   {renaming!==null&&<Modal open size="sm" modalHeading="Edit team"
@@ -210,7 +209,7 @@ function OperatorTeams({Page,onCreated,onDeleted,onRenamed}){
    selectorPrimaryFocus="#rename-team-name" primaryButtonDisabled={!renameAllowed}
    onRequestClose={closeRename} onRequestSubmit={rename}>
    <Stack gap={4}>
-    <p>Rename <strong className="settings-team-name">{renaming}</strong>. Users, customers and devices keep their team assignments. Only the name changes.</p>
+    <p>Rename <strong className="settings-team-name">{renaming}</strong>. Existing assignments are unchanged.</p>
     <TextInput id="rename-team-name" labelText="New team name" value={renameValue}
      disabled={renamePending} onChange={event=>{setRenameValue(event.target.value);setRenameError('');}}
      invalid={Boolean(renameValue.trim()&&!newName)} invalidText="Use 1–120 characters without line breaks or control characters."/>

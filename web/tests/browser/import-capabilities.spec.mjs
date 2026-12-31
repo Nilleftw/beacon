@@ -86,7 +86,7 @@ for(const width of [1512,1065,390,320]){
   await page.goto('/#/assets');
   await page.getByRole('button',{name:'Import & export',exact:true}).click();
   await page.getByRole('menuitem',{name:'Import devices',exact:true}).click();
-  await expect(page.getByText('This account can import devices only into its default customer. Use the single-customer template below.',{exact:true})).toBeVisible();
+  await expect(page.getByText('This account can import devices only into its default customer. Use the single-customer template.',{exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'Download CSV template with Customer ID'})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'Download single-customer CSV template'})).toBeVisible();
   await fits();
@@ -134,6 +134,7 @@ for(const width of [1512,390,320])test('CSV links and choose/preview controls st
    await expect(header).toHaveCSS('border-bottom-width','1px');
   }
   await expect(templates).toHaveCount(name==='directory'?2:1);
+  if(width<=390)for(const anchor of await templates.all())expect((await anchor.boundingBox()).height).toBeGreaterThanOrEqual(24);
   for(const anchor of await templates.all()){
    await anchor.focus();
    await expect(anchor).toBeFocused();
@@ -148,6 +149,8 @@ for(const width of [1512,390,320])test('CSV links and choose/preview controls st
   }
   await expect(preview).toBeDisabled();
   await expect(choose).toBeEnabled();
+  await expect(choose).toHaveClass(/cds--btn--primary/);
+  await expect(preview).toHaveClass(/cds--btn--secondary/);
   const matchesHeight=async()=>{
    const [file,run]=await Promise.all([choose.boundingBox(),preview.boundingBox()]);
    expect(file.height).toBe(run.height);
@@ -161,9 +164,14 @@ for(const width of [1512,390,320])test('CSV links and choose/preview controls st
   await chooser.setFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(name==='directory'?csv:singleFile)});
   await expect(preview).toBeEnabled();
   await matchesHeight();
+  await expect(choose).toHaveClass(/cds--btn--secondary/);
+  await expect(preview).toHaveClass(/cds--btn--primary/);
+  await page.screenshot({path:testInfo.outputPath(name+'-file-selected.png'),animations:'disabled'});
   if(name==='single'){
    if(width===1512)await preview.press('Enter');else await preview.click();
    await expect(page.getByText('1 of 1 row ready to import.',{exact:true})).toBeVisible();
+   await expect(preview).toHaveClass(/cds--btn--secondary/);
+   await expect(page.getByRole('button',{name:'Commit import',exact:true})).toHaveClass(/cds--btn--primary/);
   }
   await fits();
  }

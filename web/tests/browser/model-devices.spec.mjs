@@ -39,9 +39,9 @@ for(const width of [1512,1065,390,320])test('model count applies its exact filte
  await expect(page.locator('#model-catalogue-search')).toBeVisible();
  const tab=name=>page.getByRole('tab',{name,exact:true});
  async function totals(){
-  await expect(tab('Devices')).toHaveAttribute('aria-description',/^2 (?:active )?devices$/);
-  await expect(tab('Firmware catalog')).toHaveAttribute('aria-description',/^\d+ catalog releases$/);
-  await expect(tab('Models')).toHaveAttribute('aria-description','2 catalog models');
+  await expect(tab('Devices')).toHaveAccessibleDescription(/^2 (?:active )?devices$/);
+  await expect(tab('Firmware')).toHaveAccessibleDescription(/^\d+ catalog releases$/);
+  await expect(tab('Models')).toHaveAccessibleDescription('2 catalog models');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  }
  await totals();
@@ -72,7 +72,7 @@ for(const width of [1512,1065,390,320])test('model count applies its exact filte
  await tab('Devices').click();await totals();
  await expect(page.getByRole('table',{name:'Devices',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('devices-tabs.png'),animations:'disabled'});
- await tab('Firmware catalog').press('Enter');await totals();
+ await tab('Firmware').press('Enter');await totals();
  await expect(page.getByText('No releases yet from vendor sources',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('firmware-tabs.png'),animations:'disabled'});
  await tab('Models').click();await totals();

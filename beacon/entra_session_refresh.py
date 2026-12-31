@@ -29,11 +29,11 @@ from beacon.entra_settings import EntraRegistration, EntraSettingsError, EntraSt
 from beacon.inventory import TrustedPrincipal, authorize
 from beacon.local_auth import LocalAuthSettings
 from beacon.oidc import OidcReauthenticationRequired, OidcSourceError, exchange_refresh, load_provider
+from beacon.session_policy import ACTIVITY_SECONDS
 from beacon.sessions import (
     COOKIE_NAME,
     ENTRA_RENEW_BEFORE,
     ENTRA_ROLE_MAX,
-    LOCAL_IDLE,
     _digest,
     _new_tokens,
     set_csrf_cookie,
@@ -44,6 +44,7 @@ from beacon.sessions import (
 # A retry can only take over after a conservative lease; old claims cannot commit.
 CLAIM_TTL = timedelta(minutes=2)
 RETRY_DELAY = timedelta(seconds=30)
+ACTIVITY_WRITE_INTERVAL = timedelta(seconds=ACTIVITY_SECONDS)
 LOGGER = logging.getLogger(__name__)
 
 
@@ -53,6 +54,7 @@ class Claim:
     identifier: UUID
     material: RefreshMaterial = field(repr=False)
     started_at: datetime
+    was_authorized: bool
 
 
 def _now(connection: Connection) -> datetime:
@@ -98,6 +100,7 @@ def _identity_row(connection: Connection, local: LocalAuthSettings, state: Entra
     now = _now(connection)
     if (row is None or row["principal_id"] is None or row["selected_customer_tenant_id"] is None
         or row["absolute_expires_at"] is None or row["entra_idle_expires_at"] is None
+        or row["idle_timeout_minutes"] is None or row["last_activity_at"] is None
         or min(row["absolute_expires_at"], row["entra_idle_expires_at"]) <= now):
         return None
     if csrf and not hmac.compare_digest(row["csrf_hash"], supplied):
@@ -128,10 +131,13 @@ def _begin(engine: Engine, store: EntraStore, local: LocalAuthSettings,
         if currently_authorized:
             authorize(conn, TrustedPrincipal(row["principal_id"], entra_session_hash=row["id_hash"]),
                       row["selected_customer_tenant_id"])
-        idle = min(now + LOCAL_IDLE, row["absolute_expires_at"])
+        timeout = timedelta(minutes=row["idle_timeout_minutes"])
+        idle = min(now + timeout, row["absolute_expires_at"])
         values: dict[str, object] = {}
-        if currently_authorized:
-            values = {"entra_idle_expires_at": idle, "expires_at": min(idle, row["entra_role_expires_at"])}
+        last_activity = row["last_activity_at"]
+        if currently_authorized and (last_activity is None or now - last_activity >= ACTIVITY_WRITE_INTERVAL):
+            values = {"entra_idle_expires_at": idle, "expires_at": min(idle, row["entra_role_expires_at"]),
+                      "last_activity_at": now}
         if row["entra_refresh_after"] > now:
             if values:
                 conn.execute(update(AuthSession).where(
@@ -147,7 +153,7 @@ def _begin(engine: Engine, store: EntraStore, local: LocalAuthSettings,
         except ValueError:
             conn.execute(delete(AuthSession).where(AuthSession.id_hash == row["id_hash"]))
             return Response(status_code=401)
-        claim = Claim(binding, uuid4(), material, now)
+        claim = Claim(binding, uuid4(), material, now, currently_authorized)
         conn.execute(update(AuthSession).where(AuthSession.id_hash == row["id_hash"]).values(
             **values, entra_refresh_claim=claim.identifier, entra_refresh_after=now + CLAIM_TTL,
         ))
@@ -223,7 +229,20 @@ def activity(engine: Engine, store: EntraStore, local: LocalAuthSettings, reques
                                 datetime.fromtimestamp(identity.expires_at, UTC))
             if role_deadline <= now:
                 return Response(status_code=401)
-            idle = min(now + LOCAL_IDLE, row["absolute_expires_at"])
+            # Provider latency is not activity. A successful stale-role renewal
+            # can credit the original real browser event, never its completion.
+            # A second tab may have recorded newer authorized activity meanwhile.
+            last_activity = row["last_activity_at"] or claim.started_at
+            if not claim.was_authorized:
+                last_activity = max(last_activity, claim.started_at)
+            timeout = timedelta(minutes=row["idle_timeout_minutes"])
+            idle = min(last_activity + timeout, row["absolute_expires_at"])
+            if claim.was_authorized:
+                # The event was already credited by _begin, or coalesced.
+                # Preserve a concurrent policy clamp or newer event exactly.
+                idle = min(idle, row["entra_idle_expires_at"])
+            if idle <= now:
+                return Response(status_code=401)
             changed_role = role != row["entra_app_role"]
             # Only a role change rotates the local cookie and CSRF; this avoids
             # invalidating unrelated forms or cross-tab requests on routine renewal.
@@ -237,6 +256,7 @@ def activity(engine: Engine, store: EntraStore, local: LocalAuthSettings, reques
                 "id_hash": identifier, "entra_app_role": role, "entra_username": identity.username,
                 "entra_account_label": identity.account_label, "expires_at": min(idle, role_deadline),
                 "entra_role_expires_at": role_deadline, "entra_idle_expires_at": idle,
+                "last_activity_at": last_activity,
                 "entra_refresh_after": (role_deadline if role_deadline == row["absolute_expires_at"]
                                         else max(now + RETRY_DELAY, role_deadline - ENTRA_RENEW_BEFORE)),
                 "entra_refresh_claim": None,

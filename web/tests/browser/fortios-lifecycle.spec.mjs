@@ -34,10 +34,10 @@ for(const width of [1512,390,320])test('FortiGate lifecycle evidence at '+width+
  const cisco=table.getByRole('row').filter({hasText:'ASA 5505'});
  await expect(cisco.getByText('Support ended',{exact:true})).toBeVisible();
  await expect(cisco.locator('time')).toHaveText('2022-08-31');
- await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2 · Last compatible branch');
+ await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2, Last compatible branch');
  await expect(table.getByText('Support ends soon',{exact:true})).toBeVisible();
  await expect(table.getByText('Support ends',{exact:true})).toBeVisible();
- await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8 · Last compatible release');
+ await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8, Last compatible release');
  await expect(table.locator('a[href^="https://"]')).toHaveCount(0);
  if(width===1512)await expect(table.getByRole('columnheader',{name:'Firmware compatibility',exact:true})).toBeVisible();
  const evidence=async model=>{
@@ -55,12 +55,27 @@ for(const width of [1512,390,320])test('FortiGate lifecycle evidence at '+width+
  await expect(panel.getByRole('region',{name:'Firmware compatibility',exact:true})).toContainText('Last compatible branch9.2');
  await expect(panel.getByRole('link',{name:'Cisco support notice',exact:true})).toHaveAttribute('href',support);
  await expect(panel.getByRole('link',{name:'Cisco firmware compatibility',exact:true})).toHaveAttribute('href',compatibility);
+ if(width===1512){
+  // The earlier scanner compared a background count link with modal links.
+  // Only current modal targets may receive pointer/focus; verify actual hit testing.
+  const links=panel.getByRole('link');
+  for(const a of await links.all()){
+   expect(await a.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})).toBe(true);
+   await a.focus();await expect(a).toBeFocused();
+  }
+  const [a,b]=await Promise.all([links.nth(0).boundingBox(),links.nth(1).boundingBox()]);
+  const vertical=Math.abs((b.y+b.height/2)-(a.y+a.height/2));
+  const separation=Math.hypot((b.x+b.width/2)-(a.x+a.width/2),vertical);
+  expect(separation).toBeGreaterThanOrEqual(24);
+  const background=table.getByRole('link',{name:'1 device using FortiManager-VM64',exact:true});
+  expect(await background.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})).toBe(false);
+ }
  await page.screenshot({path:info.outputPath('model-evidence.png'),animations:'disabled'});
  await page.keyboard.press('Escape');
  await expect(panel).toHaveCount(0);
  await expect(trigger).toBeFocused();
  const forti=table.getByRole('row').filter({has:page.getByText('FortiGate 60F',{exact:true})});
- await expect(forti.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('8.0.1 · Compatibility verified');
+ await expect(forti.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('8.0.1, Compatibility verified');
  await expect(forti.getByText('Not verified',{exact:true})).toBeVisible();
 
  await expect(table.getByRole('row').filter({hasText:'FortiManager-VM64'}).getByText('Exact SKU needed',{exact:true})).toBeVisible();

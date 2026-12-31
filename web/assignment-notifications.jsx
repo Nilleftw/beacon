@@ -93,7 +93,7 @@ const counts=new Intl.NumberFormat();
 export function NotificationHistory({Page}){
  const compact=useCompactLayout('(width < 66rem)');
  const [position,setPosition]=useState({page:1,pageSize:25}),[scope,setScope]=useState('all');
- const [data,setData]=useState(null),[error,setError]=useState(false),[revision,setRevision]=useState(0);
+ const [data,setData]=useState(null),[loadError,setLoadError]=useState(null),[writeError,setWriteError]=useState(null),[revision,setRevision]=useState(0);
  const [writing,setWriting]=useState(false);
  const query='?'+new URLSearchParams({history:true,unread_only:scope==='unread',limit:position.pageSize,
   offset:(position.page-1)*position.pageSize});
@@ -103,8 +103,8 @@ export function NotificationHistory({Page}){
    if(controller.signal.aborted)return;
    const last=Math.max(1,Math.ceil(result.total/position.pageSize));
    if(position.page>last){setPosition(previous=>({...previous,page:last}));return;}
-   setData({query,result});setError(false);
-  }).catch(()=>{if(!controller.signal.aborted)setError(true);});
+   setData({query,result});setLoadError(null);
+  }).catch(()=>{if(!controller.signal.aborted)setLoadError({query,revision});});
   return()=>controller.abort();
  },[query,revision]);
  useEffect(()=>{
@@ -114,15 +114,24 @@ export function NotificationHistory({Page}){
   return()=>{window.removeEventListener(changedEvent,refresh);clearInterval(interval);};
  },[]);
  const result=data?.query===query?data.result:null;
+ const failed=loadError?.query===query&&loadError.revision===revision;
+ const retry=()=>{
+  setRevision(value=>value+1);
+  requestAnimationFrame(()=>{
+   (document.getElementById('notification-history-table-region')??document.getElementById('main-content'))?.focus({preventScroll:true});
+  });
+ };
+ const failure=<InlineNotification lowContrast kind="error" hideCloseButton title={result?"Notifications could not be refreshed.":"Notifications could not be loaded."}/>;
+ const loadRecovery=<Stack gap={3}>{failure}<div><Button kind="ghost" size="sm" onClick={retry}>Retry</Button></div></Stack>;
  async function read(id){
-  setWriting(true);setError(false);
+  setWriting(true);setWriteError(null);
   try{
    const changed=await api(path+'/read'+query,{method:'POST',json:{id}});
    const last=Math.max(1,Math.ceil(changed.total/position.pageSize));
    if(position.page>last)setPosition(previous=>({...previous,page:last}));
    else setData({query,result:changed});
    window.dispatchEvent(new Event(changedEvent));return true;
-  }catch{setError(true);return false;}
+  }catch{setWriteError(query);return false;}
   finally{setWriting(false);}
  }
  const rows=result?.items.map(item=>{
@@ -144,21 +153,22 @@ export function NotificationHistory({Page}){
  const switcher=<div className="advisory-status-filter">
   <ContentSwitcher lowContrast size="sm" aria-label="Notification view"
    selectedIndex={scope==='all'?0:1} onChange={({name})=>{setScope(name);setPosition(previous=>({...previous,page:1}));}}>
-   <Switch name="all" text="All" aria-controls="notification-history-table-region"/>
-   <Switch name="unread" text="Unread" aria-controls="notification-history-table-region"/>
+   <Switch name="all" text="All" aria-controls={failed&&!result?undefined:"notification-history-table-region"}/>
+   <Switch name="unread" text="Unread" aria-controls={failed&&!result?undefined:"notification-history-table-region"}/>
   </ContentSwitcher></div>;
- return <Page className="notification-history-page" title="Notifications" returnLink={['#/','Overview']}
-  description="Your assignment notifications from the last 90 days."
+ return <Page className="notification-history-page page-heading-wrap" title="Notifications" returnLink={['#/','Overview']}
+  description="Assignment notifications, last 90 days."
   actions={<><Button kind="ghost" size="md" href={notificationSettingsHref}>Notification settings</Button><Button kind="secondary" size="md" disabled={!result?.unread||writing} onClick={()=>read(null)}>Mark all as read</Button></>}>
   <Stack gap={4}>
-   {error&&<InlineNotification lowContrast kind="error" hideCloseButton title="Notifications could not be loaded or updated."/>}
+   {failed&&loadRecovery}
+   {writeError===query&&<InlineNotification lowContrast kind="error" hideCloseButton title="Notifications could not be updated."/>}
    {switcher}
-   <TableView id="notification-history" title="Notification history" rowHeader="event" pager={false}
+   {!(failed&&!result)&&<TableView id="notification-history" title="Notification history" rowHeader="event" pager={false}
     showToolbar={false} compactControls={false} compactQuery="(width < 66rem)"
     compactColumns={['event']} density="multiline" headers={headers} rows={rows}
     emptyMessage={!result?<InlineLoading description="Loading notifications…"/>:
-     scope==='unread'?'No unread notifications':'No notifications in the last 90 days'}/>
-   {result&&<p role="status">{counts.format(result.unread)} unread{scope==='all'?' · '+counts.format(result.total)+' notifications':''}</p>}
+     scope==='unread'?'No unread notifications':'No notifications in the last 90 days'}/>}
+   {result&&<p role="status">{counts.format(result.unread)} unread{scope==='all'?', '+counts.format(result.total)+(result.total===1?' notification':' notifications'):''}</p>}
    {result?.total>position.pageSize&&<Pagination id="notification-history-pagination" page={position.page}
     pageSize={position.pageSize} pageSizes={[25,50,100]} totalItems={result.total}
     onChange={({page,pageSize})=>setPosition({page,pageSize})}/>}
@@ -178,7 +188,7 @@ export function AssignmentNotificationPreferences(){
  return <Tile><section aria-labelledby="assignment-notification-heading">
   <Stack gap={4}>
    <h2 id="assignment-notification-heading">Assignment notifications</h2>
-   <p className="settings-section-description">Get optional email reminders when a colleague assigns work to you.</p>
+   <p className="settings-section-description">Email when a colleague assigns work to you.</p>
    {!data&&!error&&<InlineLoading description="Loading preferences"/>}
    {data&&<Toggle id="assignment-notice-email" labelText="Assignment email" labelA="Off" labelB="On" toggled={enabled}
     disabled={busy||(!data.available&&!enabled)} onToggle={value=>{setEnabled(value);setSaved(false);}}/>}

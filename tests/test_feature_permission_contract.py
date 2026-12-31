@@ -28,6 +28,8 @@ def test_read_and_write_are_independent_with_explicit_dependencies():
     assert required_write(editor, "PUT", "/api/system/accounts/{principal}/roles", None) is None
     assert required_write(editor, "POST", "/api/sources/msrc", None) is None
     assert allowed_read(access("settings_read"), "/api/sources/msrc", {})
+    assert allowed_read(access("settings_read"), "/api/sources/sync-history", {})
+    assert not allowed_read(reader, "/api/sources/sync-history", {})
 
 
 def test_legacy_and_preset_access_preserved():

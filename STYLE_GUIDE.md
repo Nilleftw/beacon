@@ -42,17 +42,24 @@ Record only explicitly approved decisions in the register below.
 | Beacon branding | Use the approved light and dark SVG wordmark and B mark. Full wordmark on desktop, mark in compact navigation and favicon; preserve aspect ratio and transparent background. | Owner approved original logo files and theme variants on 2026-12-20. |
 | Compact Beacon | Team and account remain reachable from the header; compact advisory and inventory rows maintain device identity and available status/actions. Batch controls may wrap. | Owner approved compact navigation and space-saving device selection. |
 | Beacon sign-in, autofilled username and password only | Where the browser exposes the autofill state, use the standard Carbon field and primary text tokens instead of the native fill tint in both themes. Keep browser autofill, keyboard focus, and forced-colors behavior. | Owner selected “Använd Carbons fältfärg” on 2026-12-12. |
+| Completed normal-sized status and fully completed list counts | Use the standard readable Carbon text colour with an existing green success indicator; retain the green Completed progress indicator and percentage. Maintain exact status and count semantics. | Owner selected “Ja, grön ikon + läsbar text” on 2026-12-30 after a Light Mode normal-text contrast failure. |
+| Header Team dropdown long options only | Ordinary option rows retain 40px minimum and actual height. Allow long exact team names to wrap and increase option height, without changing the trigger, other header menus or selection behaviour. | Owner selected “Ja, radbryt långa namn” on 2026-12-30 to distinguish long same-prefix team names. |
 
 Current approved advisory design (2026-12-21/22): use the shared severity
 pill and gray shield KEV tag from [Palette](docs/PALETTE.md#approved-beacon-advisory-tags--2026-12-22)
 in every advisory view. Previous Stitch column orders, red KEV badges, and
 different per-view tag presentations are superseded. The Overview has four
 metrics: Critical advisories, Work remaining, Needs review, and My work.
-Advisory details use one Vulnerability summary and two equal-height work
-cards at desktop widths. The Work remaining card shows only the count;
-Completed shows handled/total with a green progress indicator and percentage.
-Use the owner-approved Carbon heading-07 desktop and heading-06 compact for the primary counts. Match the Vulnerability summary heading style (heading-compact-02) for both metric labels; yellow is reserved
-for attention requiring warning, not routine remaining work.
+Advisory details use the owner-approved 2026-12-31 compact Penpot design.
+The Devices and Vendor advisory line tabs follow the shared heading. Devices
+opens first, with distinct Assessed devices, Work remaining, Completed and Not
+affected views and their scope-accurate counts. Genuine unaffected findings are
+not Completed workflow decisions. Expanded rows put the next step before
+assessment evidence; technical provenance uses a disclosure. Vendor advisory
+contains the source summary and the affected/fixed evidence without forcing an
+operator to read it during device work. Keep source identifiers and all
+security-relevant limitations accessible. Do not duplicate counts with summary
+cards or a progress bar; team progress remains available in a disclosure.
 
 Use the [runnable UI references](web/ui-reference/README.md)
 for small examples. They do not override this specification.

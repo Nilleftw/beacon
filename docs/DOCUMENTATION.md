@@ -20,8 +20,11 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | Document | Kind | Read or update when |
 | --- | --- | --- |
 | [README](../README.md) | Guide | Installing or evaluating the app. Update when the main entry points or supported scope change. |
+| [AGENTS](../AGENTS.md) | Current rule | Read before all contributor or agent work; UI density and Carbon requirements. |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Current rule | Preparing a change or review. Update the shared workflow, not individual task notes. |
 | [Release notes](releases/README.md) | Index | Find published notes and pending versions. Update for every release and patch. |
+| [Beacon v0.1.6](releases/v0.1.6.md) | Release notes | Nine vendor modules, expanded catalogs, workflow refinements and verification. |
+| [Unreleased candidate notes](releases/unreleased-candidate.md) | Working reference | Direct readers to the current version-specific draft. |
 | [Beacon v0.1.5](releases/v0.1.5.md) | Release notes | Microsoft source status clarification and synthetic demo updates. |
 | [Beacon v0.1.4](releases/v0.1.4.md) | Release notes | Six opt-in vendor modules, automatic CVE archive, migration and verification. |
 | [Beacon v0.1.3](releases/v0.1.3.md) | Release notes | Inventory CSV, local password confirmation, About and verification. |
@@ -112,3 +115,17 @@ python3 tools/check_docs_map.py
 ```
 
 The check compares the table against `git ls-files` and checks repository-local Markdown links and fragments offline. It does not check the availability or contents of external sites.
+
+## Extended implementation and evidence references
+
+| Document | Kind | Read or update when |
+| --- | --- | --- |
+| [API](API.md) | Reference | Provisioning or changing scoped programmatic credentials and API endpoints. |
+| [NetBox](NETBOX.md) | Guide | Configuring or reviewing the optional inventory integration and its validation limits. |
+| [Carbon UX audit plan](CARBON_UX_AUDIT_PLAN.md) | Current rule | Performing an evidence-based component and accessibility audit. |
+| [Product coverage register](PRODUCT_COVERAGE.md) | Reference | Checking independently verified advisory, model, firmware and lifecycle scope. |
+| [Cisco classic IOS catalog](CISCO_CLASSIC_IOS_CATALOG.md) | Evidence | Reviewing exact classic IOS release and hardware boundaries. |
+| [Cisco IOS XE catalog](CISCO_IOSXE_CATALOG.md) | Evidence | Reviewing documented Catalyst release and hardware compatibility. |
+| [Meraki lifecycle](MERAKI_LIFECYCLE.md) | Evidence | Checking explicit Meraki hardware retirement records. |
+| [MikroTik evidence](MIKROTIK_EVIDENCE.md) | Evidence | Reviewing exact RouterOS CVE scope and corroborating source evidence. |
+| [Juniper, Palo Alto and Ubiquiti portfolio](PORTFOLIO_JUNIPER_PAN_UBIQUITI.md) | Evidence | Reviewing additional product-family boundaries and evidence gaps. |

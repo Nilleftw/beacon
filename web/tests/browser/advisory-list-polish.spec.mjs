@@ -78,11 +78,12 @@ for(const width of [1698,1440,390,320])test('advisory labels, filters and eviden
  await row(0).getByRole('button',{name:'Summary for '+cases[0].advisory_id}).press('Enter');
  await page.getByRole('button',{name:'Filter advisories',exact:true}).click();
  const panel=page.getByRole('complementary',{name:'Advisory filters'});
- const product=panel.getByRole('group',{name:'Product',exact:true});
- await product.getByRole('searchbox',{name:'Search products'}).fill('Cisco ASA');
- await expect(product.getByRole('checkbox',{name:asa,exact:true})).toBeVisible();
- await product.getByRole('searchbox',{name:'Search products'}).fill('Adaptive Security Appliance');
- await product.getByRole('checkbox',{name:asa,exact:true}).press('Space');
+ const product=panel.getByRole('combobox',{name:/^Advisory product Total items selected/});
+ await product.click();await product.fill('Cisco ASA');
+ await expect(panel.getByRole('option',{name:'Cisco ASA',exact:true})).toBeVisible();
+ await product.click();await product.fill('Adaptive Security Appliance');
+ await panel.getByRole('option',{name:'Cisco ASA',exact:true}).click();
+ await product.press('Escape');
  await expect(row(1)).toHaveCount(0);
  await expect(row(3)).toBeVisible();
  await panel.getByRole('button',{name:'Close filters',exact:true}).press('Enter');
@@ -112,6 +113,6 @@ for(const width of [1698,1440,390,320])test('advisory labels, filters and eviden
  await page.screenshot({path:info.outputPath('overview-light.png'),animations:'disabled'});
  await page.goto('/#/advisories/'+encodeURIComponent('cisco:'+cases[2].advisory_id));
  await expect(page.getByLabel('Severity',{exact:true}).locator('.severity-pill.cds--tag--gray')).toBeVisible();
- await page.getByRole('button',{name:'Details',exact:true}).press('Enter');
- await expect(page.getByRole('dialog',{name:'Vendor advisory details'}).getByText('CISA KEV status: Not listed',{exact:true})).toBeVisible();
+ await page.getByRole('tab',{name:'Vendor advisory',exact:true}).press('Enter');
+ await expect(page.getByRole('tabpanel',{name:'Vendor advisory',exact:true}).getByText('Not listed',{exact:true})).toBeVisible();
 });

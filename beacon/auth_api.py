@@ -66,6 +66,13 @@ def create_auth_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
+            if settings.oidc.emergency is not None:
+                from beacon.session_policy import enforce_deployment_cap
+
+                cap = settings.oidc.emergency.deployment_maximum_minutes
+                if cap is not None:
+                    with engine.begin() as conn:
+                        enforce_deployment_cap(conn, cap)
             yield
         finally:
             engine.dispose()
@@ -136,12 +143,14 @@ def create_auth_app(
                     require_identity(connection, settings.oidc, identity.tenant_id,
                                      identity.principal_id, customer_tenant_id)
             tokens = complete_login(engine, settings.oidc.session_key, cookie, identity,
-                                    settings.oidc.tenant_id, customer_tenant_id)
+                                    settings.oidc.tenant_id, customer_tenant_id,
+                                    minutes=(settings.oidc.emergency.deployment_maximum_minutes
+                                             if settings.oidc.emergency is not None else None))
         except (PermissionError, ValueError, OidcSourceError, InvalidIdentity):
             return JSONResponse(status_code=401, content={"error": {"code": "LOGIN_FAILED"}})
         response = RedirectResponse("/", status_code=303)
-        set_session_cookie(response, tokens.cookie)
-        set_csrf_cookie(response, tokens.csrf)
+        set_session_cookie(response, tokens.cookie, seconds=tokens.cookie_seconds)
+        set_csrf_cookie(response, tokens.csrf, seconds=tokens.cookie_seconds)
         return response
 
     @app.get("/auth/session")

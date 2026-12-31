@@ -28,6 +28,8 @@ ROLES = {
 
 QUARANTINE = """
 DELETE FROM auth_sessions;
+DELETE FROM api_tokens;
+UPDATE api_token_intake SET rate_count=0,rate_minute=date_trunc('minute',clock_timestamp());
 DELETE FROM account_security_notices;
 DELETE FROM smtp_test_outbox;
 DELETE FROM report_mail_jobs;

@@ -324,6 +324,7 @@ def test_archive_download_and_cursor_status_is_real_authenticated_api(tenant_con
             assert status["state"] == "success"
             assert status["git_commit"] == verified and status["git_tree"] == tree
             assert status["parse_failures"] == 2 and "git_cache" not in status
+            assert status["parse_failure_ids"] == ["CVE-2026-1100", "CVE-2026-1101"]
             assert not status["recovery_pending"]
             rows = {r["vendor"]: r for r in result["items"]}
             assert rows["palo_alto"]["ready"] and rows["palo_alto"]["archive_missing_count"] == 1
@@ -333,6 +334,9 @@ def test_archive_download_and_cursor_status_is_real_authenticated_api(tenant_con
             health = admin.get("/api/context?source_details=true").json()
             assert health["source_health_by_vendor"]["cvelist"]["pending_modules"] == 1
             assert health["source_details_by_vendor"]["cvelist"]["download"]["parse_failures"] == 2
+            assert health["source_details_by_vendor"]["cvelist"]["download"]["parse_failure_ids"] == [
+                "CVE-2026-1100", "CVE-2026-1101",
+            ]
             assert admin.post(endpoint).status_code == 403
             assert viewer.post(endpoint, headers=viewer_headers).status_code == 403
             queued = admin.post(endpoint, headers=headers)

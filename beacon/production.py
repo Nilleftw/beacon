@@ -8,11 +8,13 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.routing import Match
 
 from beacon.api import ProductionApiSettings, create_app
+from beacon.api_tokens import ROUTES as API_TOKEN_ROUTES
 from beacon.auth_api import AuthApiSettings, create_auth_app
 from beacon.body_limit import BodyLimitMiddleware
 from beacon.local_auth import LocalAuthSettings
@@ -55,7 +57,20 @@ def create_production_app(
 
     @combined.middleware("http")
     async def no_cache(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        response = await call_next(request)
+        response: Response
+        if request.headers.getlist("authorization"):
+            # Never fall back to cookie authentication, even on a different route or method.
+            candidate = next((route for route in combined.router.routes
+                              if isinstance(route, APIRoute)
+                              and route.matches(request.scope)[0] == Match.FULL), None)
+            if (not isinstance(settings.oidc, LocalAuthSettings)
+                    or request.headers.get("cookie") or candidate is None
+                    or (request.method, candidate.path) not in API_TOKEN_ROUTES):
+                response = JSONResponse(status_code=403, content={"error": {"code": "API_SCOPE_DENIED"}})
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"

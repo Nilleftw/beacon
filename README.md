@@ -24,13 +24,18 @@ Beacon is a free, open-source, self-hosted vulnerability management platform for
 | Vendor | Coverage |
 | --- | --- |
 | Fortinet | PSIRT advisories, firmware and lifecycle catalogs for supported product families |
-| Cisco | IOS, IOS XE, ASA, FTD, selected Meraki, ISE, Catalyst and WLC applicability |
+| Cisco | IOS, IOS XE, ASA, FTD, selected Meraki, ISE, Catalyst and WLC applicability; bounded [Catalyst IOS](docs/CISCO_CLASSIC_IOS_CATALOG.md) and [IOS XE](docs/CISCO_IOSXE_CATALOG.md) catalogs |
 | Microsoft | Initial Windows Server 2019, 2022 and 2025 LTSC support via MSRC |
 | Palo Alto Networks | PAN-OS CVE records, documented models, releases and lifecycle |
 | Juniper | Junos OS and Junos OS Evolved CVE records and public model/release data |
-| Ubiquiti | Selected UniFi CVE records and public model/release data |
+| Ubiquiti | Selected UniFi and EdgeRouter CVE and public model/release evidence |
+| HPE Aruba | Official AOS-CX and AOS-Switch CSAF bulletins; selected AOS-CX release/model catalog |
+| MikroTik | RouterOS CVE records with vendor-corroborated matching, public releases and selected model identities |
+| Netgate | Signed pfSense CE and Plus advisories and documented software releases |
 
-Enable or pause individual vendors in **Settings → Sources → Vendor modules**. The three new archive-based modules are off by default and share one verified, incrementally updated Git cache. See [module configuration](docs/VENDOR_MODULES.md). Coverage varies by product and available vendor evidence. See [supported products](docs/SOURCES.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
+Enable or pause individual vendors in **Settings → Sources → Vendors**. The optional public modules start off by default. Palo Alto Networks, Juniper, Ubiquiti and MikroTik share one verified, incrementally updated Git cache; HPE Aruba and Netgate use direct authoritative vendor advisories. See [module configuration](docs/VENDOR_MODULES.md). Coverage varies by product and available vendor evidence. See the [product coverage register](docs/PRODUCT_COVERAGE.md), [firmware catalogs](docs/fortios-release-catalog.md) and [Windows Server coverage](docs/WINDOWS_SERVER.md).
+
+Operators can optionally enable release checks under **Settings → Maintenance → Updates**. Checks are off by default and do not install updates.
 
 Beacon matches recorded inventory against vendor evidence; it does not scan or patch devices. This is an early release: validate it in your environment before production use.
 
@@ -47,7 +52,7 @@ For a new installation, use Docker Engine with Compose v2 on an amd64 Linux host
    docker compose up -d
    ```
 
-3. Open `https://127.0.0.1:19444` on the host. For access from another computer, [configure the private bind address](docs/COMPOSE.md#prebuilt-docker-install) before starting. Verify the HTTPS certificate before signing in.
+3. Open `https://127.0.0.1:19444` on the host. For access from another computer, [configure the private bind address](docs/COMPOSE.md#prebuilt-docker-install) before starting. Verify the HTTPS certificate before signing in. For a direct CA-issued certificate, see [Trusted HTTPS certificates](docs/COMPOSE.md#trusted-https-certificates).
 4. Retrieve the initial password in a private terminal:
 
    ```sh

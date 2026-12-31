@@ -137,8 +137,7 @@ for(const width of [1512,1065,660,390,320])test('header disclosures are compact 
  await page.keyboard.press('Tab');
  await expect(panel.getByRole('button',{name:'Notification settings',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');
- await expect(panel.getByRole('button',{name:'About Beacon',exact:true})).toBeFocused();
- await page.keyboard.press('Tab');
+ await expect(panel.getByRole('button',{name:'About Beacon',exact:true})).toHaveCount(0);
  await expect(logout).toBeFocused();
  await page.screenshot({path:info.outputPath('account.png'),animations:'disabled'});
  await page.keyboard.press('Escape');
@@ -318,4 +317,85 @@ test('missing team preferences do not block global Settings',async({page})=>{
  const team=page.getByRole('combobox',{name:/^Team(?:$|:)/});
  await expect(team).toBeVisible();
  await expect(team).toBeDisabled();
+});
+
+for(const width of [1512,390,320])test.describe('long Team menu names at '+width,()=>{
+ test.use({hasTouch:width<672});
+ test('full names wrap without changing regular rows or exact selection',async({page,baseURL},info)=>{
+  const origin=new URL(baseURL).origin;
+  const prefix='Synthetic network security and incident coordination long shared team name for ';
+  const east=prefix+'East',west=prefix+'West',longWord='X'.repeat(120);
+  const names=['Short team',east,west,longWord,...Array.from({length:16},(_,i)=>'Synthetic additional long team '+i+' '+prefix)];
+  await page.setViewportSize({width,height:640});
+  await page.route('**/*',route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin!==origin||request.method()!=='GET')return route.abort();
+   if(url.pathname==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:'local',username:'synthetic.operator'}});
+   if(url.pathname==='/api/teams')return route.fulfill({json:{items:names,has_more:false,total:names.length}});
+   if(/^\/(api|auth)\//.test(url.pathname))return route.fulfill({json:{items:[],total:0,has_more:false}});
+   return route.continue();
+  });
+  await page.goto('/#/settings');
+  const team=page.getByRole('combobox',{name:/^Team(?:$|:)/}),menu=page.getByRole('listbox');
+  const option=name=>menu.getByRole('option',{name,exact:true});
+  await (width<672?team.tap():team.click());
+  await expect(option(east)).toBeVisible();
+  const bounds=await menu.boundingBox();
+  expect(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=640).toBe(true);
+  expect(await menu.evaluate(e=>e.scrollHeight>e.clientHeight)).toBe(true);
+  const geometry=name=>option(name).evaluate(node=>{
+   const inner=node.querySelector('.cds--list-box__menu-item__option');
+   const r=inner.getBoundingClientRect(),walker=document.createTreeWalker(inner,NodeFilter.SHOW_TEXT);
+   const lines=[];
+   while(walker.nextNode()){
+    const n=walker.currentNode;if(!n.textContent.trim())continue;
+    const range=document.createRange();range.selectNodeContents(n);
+    lines.push(...[...range.getClientRects()].filter(rect=>rect.width>0).map(rect=>({x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom})));
+   }
+   const icon=node.querySelector('.cds--list-box__menu-item__selected-icon')?.getBoundingClientRect();
+   return {height:r.height,scrollHeight:inner.scrollHeight,clientHeight:inner.clientHeight,scrollWidth:inner.scrollWidth,clientWidth:inner.clientWidth,lines,within:lines.every(line=>line.x>=r.x-1&&line.right<=r.right+1&&line.y>=r.y-1&&line.bottom<=r.bottom+1),icon:icon&&{x:icon.x,y:icon.y,right:icon.right,bottom:icon.bottom},title:node.title};
+  });
+  expect((await geometry('All teams')).height).toBe(40);
+  expect((await geometry('Short team')).height).toBe(40);
+  for(const name of [east,west,longWord]){
+   const g=await geometry(name);
+   expect(g.height).toBeGreaterThan(40);
+   expect(g.lines.length).toBeGreaterThan(1);
+   expect(g.within).toBe(true);
+   expect(g.scrollHeight).toBeLessThanOrEqual(g.clientHeight+1);
+   expect(g.scrollWidth).toBeLessThanOrEqual(g.clientWidth+1);
+   await expect(option(name).locator('span[title]')).toHaveAttribute('title',name);
+  }
+  await option(east).scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('team-long-dark.png'),animations:'disabled'});
+  await (width<672?option(west).tap():option(west).click());
+  await expect(menu).toBeHidden();
+  await team.press('Enter');
+  await expect(option(west)).toHaveAttribute('aria-selected','true');
+  await option(west).scrollIntoViewIfNeeded();
+  const selected=await geometry(west);
+  expect(selected.icon).toBeTruthy();
+  expect(selected.lines.every(line=>line.right<=selected.icon.x+1)).toBe(true);
+  // Escape cancels the disclosure and keeps the selected exact team.
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();await expect(team).toBeFocused();
+  await team.press('Enter');
+  // Keyboard selection of the other identically prefixed name, not a title or guessed abbreviation.
+  for(let i=0;i<names.length+3;i++){
+   const active=await team.getAttribute('aria-activedescendant');
+   if(active===await option(east).getAttribute('id'))break;
+   await team.press('ArrowUp');
+  }
+  await expect(team).toHaveAttribute('aria-activedescendant',await option(east).getAttribute('id'));
+  await team.press('Enter');await expect(menu).toBeHidden();
+  await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await (width<672?team.tap():team.click());
+  await expect(option(east)).toHaveAttribute('aria-selected','true');
+  await option(east).scrollIntoViewIfNeeded();
+  expect((await geometry('All teams')).height).toBe(40);
+  expect((await geometry(east)).within).toBe(true);
+  await page.screenshot({path:info.outputPath('team-long-light.png'),animations:'disabled'});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await page.keyboard.press('Escape');
+ });
 });

@@ -1,10 +1,14 @@
 @use '@carbon/react/scss/spacing' as s;
+@use '@carbon/react/scss/breakpoint' as b;
 
 .app .inventory-catalog {
  background: var(--cds-background);
 }
 .inventory-catalog-context {
  margin-block: s.$spacing-05;
+ @include b.breakpoint-down(md) {
+  .cds--breadcrumb-item .cds--link {min-block-size:s.$spacing-06;display:inline-flex;align-items:center;}
+ }
 }
 [data-beacon-table="firmware-catalog"] {
  .beacon-column-open {inline-size:s.$spacing-09 + s.$spacing-05;}
@@ -30,3 +34,95 @@
  time {white-space:nowrap;}
  .cds--tag {margin:0;}
 }
+
+// Inventory heading and tab anchors remain stable across lists and detail scopes.
+.inventory-page .inventory-tab-panel.cds--tab-content {
+ background:var(--cds-background);
+ padding-block-start:s.$spacing-06;
+ .inventory-catalog-context {margin-block-start:0;}
+}
+.inventory-context-link {
+ display:inline-flex;
+ margin-block-start:s.$spacing-05;
+}
+.table-count-with-note {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:baseline;
+ column-gap:s.$spacing-07;
+ > small:not(.table-results-count) {
+  padding-inline:s.$spacing-05;
+  padding-block-end:s.$spacing-03;
+ }
+}
+.inventory-device-record {
+ section {min-inline-size:0;}
+ .record-facts {gap:s.$spacing-07 s.$spacing-05;margin-block-start:s.$spacing-05;}
+ @include b.breakpoint(lg) {
+  .record-facts {grid-template-columns:repeat(3,minmax(0,1fr));}
+ }
+ .inventory-device-actions {
+  border-block-start:1px solid var(--cds-border-subtle-00);
+  padding-block-start:s.$spacing-03;
+  margin-block-start:s.$spacing-05;
+ }
+}
+.firmware-branch-context {
+ margin-block:s.$spacing-05;
+ h2 {margin:0;}
+}
+.firmware-lifecycle-facts {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:flex-start;
+ gap:s.$spacing-05 s.$spacing-07;
+ > div {min-inline-size:0;}
+ small {margin:0;}
+ .firmware-lifecycle-status {
+  display:grid;
+  gap:s.$spacing-02;
+  .cds--tag {margin:0;}
+ }
+}
+.model-lifecycle-summary {
+ display:flex;
+ align-items:flex-start;
+ flex-direction:column;
+}
+
+@include b.breakpoint(xlg) {
+ [data-beacon-table="model-catalogue"] {
+  table-layout:fixed;
+  .beacon-column-name {inline-size:17%;}
+  .beacon-column-vendor {inline-size:13%;}
+  .beacon-column-family {inline-size:15%;}
+  .beacon-column-devices {inline-size:7%;}
+  .beacon-column-lifecycle {inline-size:20%;}
+  .beacon-column-firmware {inline-size:21%;}
+  .beacon-column-action {inline-size:7%;}
+ }
+ [data-beacon-table="firmware-catalog"]:has(.beacon-column-lifecycle) {
+  table-layout:fixed;
+  .beacon-column-name {inline-size:19%;}
+  .beacon-column-lifecycle {inline-size:46%;}
+  .beacon-column-releases {inline-size:14%;}
+  .beacon-column-installed {inline-size:15%;}
+  .beacon-column-open {inline-size:6%;}
+ }
+ [data-beacon-table="firmware-catalog"]:has(.beacon-column-version:first-child) {
+  table-layout:fixed;
+  .beacon-column-version {inline-size:52%;}
+  .beacon-column-installed {inline-size:22%;}
+  .beacon-column-source {inline-size:26%;}
+ }
+ .firmware-lifecycle-facts:not(.firmware-lifecycle-summary) {
+  display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  > small {grid-column:span 2;}
+ }
+}
+
+:is([data-beacon-table="model-catalogue"],[data-beacon-table="firmware-catalog"]) :is(td,th) {overflow-wrap:anywhere;}
+
+// Native XL Carbon headers align at the top even when the row action is centered.
+.cds--data-table--xl:is([data-beacon-table="model-catalogue"],[data-beacon-table="firmware-catalog"]) thead th:is(.beacon-column-action,.beacon-column-open) {vertical-align:top;}

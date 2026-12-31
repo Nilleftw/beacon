@@ -19,14 +19,16 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 NATIVE = frozenset({"fortinet", "cisco", "microsoft"})
-ARCHIVE = frozenset({"palo_alto", "ubiquiti", "juniper"})
+ARCHIVE = frozenset({"palo_alto", "ubiquiti", "juniper", "mikrotik"})
+DIRECT = frozenset({"hpe", "netgate"})
+PUBLIC = ARCHIVE | DIRECT
 POLL_SECONDS = 5
 PROJECTION_TTL = 30
 LOG = logging.getLogger(__name__)
 
 
 def module_audit_id(vendor: str) -> UUID:
-    if vendor not in NATIVE | ARCHIVE:
+    if vendor not in NATIVE | PUBLIC:
         raise ValueError("Unknown vendor module")
     return uuid5(NAMESPACE_URL, "beacon:vendor-module:" + vendor)
 
@@ -87,6 +89,17 @@ def archive_download_status(connection: Connection) -> dict[str, object] | None:
                 coalesce(s.archive_delta_failures,0)) FROM cve_selection s
                 WHERE s.enabled AND s.vendor=ANY(:vendors) AND s.archive_git_commit IS NULL),0))
     """), {"vendors": sorted(ARCHIVE)})
+    # At most ten validated public CVE IDs; no vendor attribution or raw
+    # parser exception text is exposed. Older archive formats only have counts.
+    failure_ids = connection.execute(text("""
+        SELECT DISTINCT failure.value
+        FROM cve_selection s CROSS JOIN LATERAL
+            jsonb_array_elements_text(s.archive_git_parse_failures) AS failure(value)
+        WHERE s.enabled AND s.vendor=ANY(:vendors)
+            AND length(failure.value) <= 32
+            AND failure.value ~ '^CVE-[0-9]{4}-[0-9]{4,}$'
+        ORDER BY failure.value LIMIT 10
+    """), {"vendors": sorted(ARCHIVE)}).scalars().all() if parse_failures else []
     recovery_pending = row["recovery_requested"] > row["recovery_completed"]
     status = row["state"]
     if not archive_available():
@@ -107,7 +120,8 @@ def archive_download_status(connection: Connection) -> dict[str, object] | None:
             "release_tag": row["release_tag"], "published_at": row["published_at"],
             "git_commit": row["git_commit"], "git_tree": row["git_tree"],
             "recovery_pending": recovery_pending, "error_code": row["error_code"],
-            "parse_failures": int(parse_failures or 0)}
+            "parse_failures": int(parse_failures or 0),
+            **({"parse_failure_ids": list(failure_ids)} if failure_ids else {})}
 
 
 def initial_selection(value: str, *, archive: bool) -> frozenset[str] | None:
@@ -117,7 +131,7 @@ def initial_selection(value: str, *, archive: bool) -> frozenset[str] | None:
     if value.strip() == "none":
         return frozenset()
     selected = frozenset(part.strip() for part in value.split(","))
-    allowed = NATIVE | (ARCHIVE if archive else frozenset())
+    allowed = NATIVE | (PUBLIC if archive else frozenset())
     if not selected <= allowed:
         raise ValueError("Invalid initial vendor modules for this deployment")
     return selected

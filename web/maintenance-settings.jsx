@@ -1,6 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,InlineLoading,InlineNotification,Link,Modal,PasswordInput,RadioButton,RadioButtonGroup,Stack,Tile} from '@carbon/react';
+import {Button,InlineLoading,InlineNotification,Modal,PasswordInput,RadioButton,RadioButtonGroup,Stack,Tile} from '@carbon/react';
+import {ExternalLink} from './external-link.jsx';
 import {api} from './live-api.mjs';
+import {SectionNavigation} from './settings-navigation.jsx';
+import {ReleaseStatus,maintenanceUpdatesHref} from './release-notices.jsx';
 
 const path='/api/settings/maintenance/online';
 const docs='https://github.com/Nilleftw/beacon/blob/main/docs/OPERATIONS.md#online-application-backup';
@@ -12,7 +15,7 @@ const labels={
  expired:'Backup expired. Create a new copy.',cancelled:'Backup cancelled.',
 };
 
-export function MaintenanceSettings({Page,operator}){
+function BackupSettings({operator}){
  const [state,setState]=useState(null),[error,setError]=useState(''),[reload,retry]=useState(0);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[mode,setMode]=useState('full');
  const [password,setPassword]=useState(''),[repeat,setRepeat]=useState('');
@@ -56,13 +59,17 @@ export function MaintenanceSettings({Page,operator}){
    if(action==='start')close();
   }finally{setBusy(false);}
  }
- return <Page title="Maintenance" description="Back up Beacon while people continue working." returnLink={['#/settings','Settings']}>
-  {!operator?<InlineNotification kind="error" lowContrast hideCloseButton title="Only Operators can view maintenance information."/>:
+ return <>
    <Stack gap={5}>
     <Tile><Stack gap={4}>
      <h2>Application backup</h2>
-     <p>Full Beacon includes all workspaces, accounts, workflow history, integration settings, stored secrets and TLS keys. Database only excludes files. Neither includes Docker, host settings or external secrets.</p>
-     <p>Maximum compressed database size is 64 MiB. Avoid configuration changes during backup.</p>
+     <dl className="record-facts">
+      <div><dt>Database only</dt><dd>All workspaces, accounts, findings, workflow and audit history, and database settings.</dd></div>
+      <div><dt>Full Beacon</dt><dd>Database plus stored local TLS certificate/key, optional release-notice state, and supported stored SMTP, Entra and Cisco Checker credentials.</dd></div>
+      <div><dt>Excluded</dt><dd>Deployment-managed TLS certificate/key, NetBox credentials, API tokens, external secrets, Docker and host settings, and source caches.</dd></div>
+      <div><dt>Database limit</dt><dd>64 MiB compressed</dd></div>
+     </dl>
+     <p>Avoid configuration changes during backup.</p>
      {!state||status==='running'?<InlineLoading description={state?'Creating encrypted backup…':'Checking backup service…'}/>:
       status==='unavailable'?<InlineNotification kind="warning" lowContrast hideCloseButton title="Online backup unavailable." subtitle="Check that the matching prebuilt backup service is running."/>:
       <p role="status">{labels[status]}</p>}
@@ -76,10 +83,10 @@ export function MaintenanceSettings({Page,operator}){
     </Stack></Tile>
     <Tile><Stack gap={4}>
      <h2>Restore</h2>
-     <p>Use a new, isolated installation and the matching release. Review credentials and delivery settings before bringing services online.</p>
-     <div><Link href={docs} target="_blank" rel="noreferrer">Backup and recovery guide</Link></div>
+     <p>Restore to a new, isolated installation on the matching release. Re-enter NetBox credentials, issue new API tokens, and review integration credentials and delivery settings before going online.</p>
+     <div><ExternalLink href={docs}>Backup and recovery guide</ExternalLink></div>
     </Stack></Tile>
-   </Stack>}
+   </Stack>
   {confirm&&<Modal open size="sm" modalHeading="Create backup" primaryButtonText="Start backup" secondaryButtonText="Cancel"
    primaryButtonDisabled={busy||password.trim().length<16||password.length>256||password!==repeat}
    onRequestSubmit={()=>submit('start')} onRequestClose={()=>{if(!busy)close();}}>
@@ -93,5 +100,17 @@ export function MaintenanceSettings({Page,operator}){
     <PasswordInput id="backup-repeat" labelText="Confirm passphrase" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)} invalid={!!repeat&&password!==repeat} invalidText="Passphrases must match."/>
    </Stack>
   </Modal>}
+ </>;
+}
+
+const maintenanceHref='#/settings/maintenance';
+export function MaintenanceSettings({Page,operator,section,notices}){
+ const updates=section==='updates';
+ return <Page className="settings-record-page" title="Maintenance" returnLink={['#/settings','Settings']}>
+  {!operator?<InlineNotification kind="error" lowContrast hideCloseButton title="Only Operators can view maintenance information."/>:<>
+   <SectionNavigation label="Maintenance views" items={[['Backup',maintenanceHref],['Updates',maintenanceUpdatesHref]]}
+    current={updates?maintenanceUpdatesHref:maintenanceHref}/>
+   {updates?<ReleaseStatus notices={notices}/>:<BackupSettings operator={operator}/>}
+  </>}
  </Page>;
 }

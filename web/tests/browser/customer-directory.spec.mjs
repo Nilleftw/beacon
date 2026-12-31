@@ -115,7 +115,8 @@ for(const width of [1512,1065,390]){
   await expect(range).toHaveText('1–25 of 32 (34 total)');
   await expect(customerCount).toHaveCount(0);
   await customerSearch.fill('nothing-matches');
-  await expect(customerCount).toHaveText('0 matching customers (34 total)');
+  await expect(customerCount).toHaveCount(0);
+  await expect(page.getByRole('table',{name:'Customers',exact:true})).toHaveCount(0);
   await expect(page.getByText('No records match this view.')).toBeVisible();
   await customerSearch.fill('CMDB-SYN-009');
   await expect(page.getByText('No records match this view.')).toBeVisible();
@@ -294,6 +295,7 @@ for(const width of [1512,390]){
   await expect(page.getByLabel('Customer name',{exact:true})).toBeVisible();
   await button(page,'Cancel').click();
   async function checkDanger(trigger,dialogName,artifact){
+   await expect(trigger).toHaveClass(/cds--btn--danger--ghost/);
    await trigger.click();
    const dialog=page.getByRole('dialog',{name:dialogName,exact:true});
    const primary=dialog.getByRole('button',{name:'Decommission',exact:true});
@@ -303,21 +305,20 @@ for(const width of [1512,390]){
    await dialog.getByRole('button',{name:'Cancel',exact:true}).press('Enter');
    await expect(dialog).toHaveCount(0);
   }
-  await checkDanger(page.getByRole('region',{name:'Customer information'}).getByRole('button',{name:'Decommission',exact:true}),'Decommission','customer-danger');
+  await checkDanger(button(page,'Decommission'),'Decommission','customer-danger');
   await page.goto(sitePath(0));
   await link(page,'Edit site').press('Enter');
   await expect(page.getByLabel('Site name',{exact:true})).toBeVisible();
   await button(page,'Cancel').click();
   const siteAction=button(page,'Decommission site');
   await expect(page.getByRole('region',{name:'Site information'}).getByRole('button',{name:/Decommission/})).toHaveCount(0);
-  await expect(siteAction).toHaveClass(/cds--btn--ghost(?:\s|$)/);
-  await expect(siteAction).not.toHaveClass(/danger/);
+  await expect(siteAction).toHaveClass(/cds--btn--danger--ghost/);
   await page.mouse.move(8,95);
   await capture(page,testInfo,'site-actions-header');
-  await checkDanger(siteAction,'Decommission','site-danger');
+  await checkDanger(siteAction,'Decommission site','site-danger');
   await expect(siteAction).toBeFocused();
   await siteAction.press('Enter');
-  await expect(page.getByRole('dialog',{name:'Decommission',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Decommission site',exact:true}).getByRole('button',{name:'Decommission',exact:true})).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(siteAction).toBeFocused();
   await expect(link(page,'New device')).toHaveCount(0);
@@ -419,6 +420,12 @@ for(const width of [1512,390,320]){
   await expect(top).toHaveCount(0);
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
   await expect(top).toBeVisible();
+  await expect(page.locator('.back-to-top')).toHaveCSS('position',width===1512?'fixed':'static');
+  if(width!==1512){
+   const footer=await page.locator('.back-to-top').boundingBox(),table=await page.getByRole('table',{name:'Customers'}).boundingBox();
+   expect(footer.y).toBeGreaterThanOrEqual(table.y+table.height);
+   await top.scrollIntoViewIfNeeded();
+  }
   await fit(page,width);
   const hit=await top.boundingBox();
   expect(hit.width).toBe(hit.height);
@@ -520,8 +527,8 @@ for(const width of [1512,390,320]){
   await expect(page.locator('#main-content')).toBeFocused();
   await expect(page.getByRole('heading',{name:'Inventory',exact:true})).toBeVisible();
   await expect(page.getByRole('tab',{name:'Devices',exact:true})).toHaveAttribute('aria-selected','true');
-  await expect(page.getByRole('tab',{name:'Devices',exact:true})).toHaveAttribute('aria-description','3 devices');
-  await expect(page.getByText('Showing all devices for this customer, across sites and teams.')).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Devices',exact:true})).toHaveAccessibleDescription('3 devices');
+  await expect(page.getByText('All devices for this customer, across sites and teams.')).toBeVisible();
   await expect(page.getByRole('group',{name:'Active filters'})).toContainText('Customer: '+customerA);
   await expect(page.getByRole('table',{name:'Devices',exact:true})).toBeVisible();
   await expect(rows(page,'Devices')).toHaveCount(3);
@@ -565,7 +572,7 @@ test('A customer without devices keeps the customer scope and an empty Devices v
  await fixture(page,baseURL,{assetRows:[]});
  await page.goto('/#/customers/customer-2');
  await link(page,'All devices').press('Enter');
- await expect(page.getByRole('tab',{name:'Devices',exact:true})).toHaveAttribute('aria-description','0 devices');
+ await expect(page.getByRole('tab',{name:'Devices',exact:true})).toHaveAccessibleDescription('0 devices');
  await expect(page.getByRole('group',{name:'Active filters'})).toContainText('Customer: '+customers[2].name);
  await expect(page.getByText('No devices match this customer view.')).toBeVisible();
  await capture(page,testInfo,'all-devices-empty');
@@ -591,7 +598,7 @@ for(const width of [1512,390,320]){
     return Math.abs(right-range.getBoundingClientRect().right-expected)<1;
    })).toBe(true);
    const [actionBounds,filterBounds]=await Promise.all([action.boundingBox(),button(page,'Filter Status').boundingBox()]);
-   expect(Math.abs((actionBounds.x+actionBounds.width/2)-(filterBounds.x+filterBounds.width/2))).toBeLessThanOrEqual(24);
+   expect(filterBounds.x+filterBounds.width).toBeLessThanOrEqual((await button(page,'New site').boundingBox()).x+1);
   }else{
    await expect(column).toHaveCount(0);
    const [actionBounds,recordBounds]=await Promise.all([action.boundingBox(),first.locator('.directory-record').boundingBox()]);
@@ -613,12 +620,17 @@ for(const width of [1512,390,320]){
   await capture(page,testInfo,'customer-sites-edit-dark');
   await button(editDialog,'Cancel').press('Enter');
   await expect(editDialog).toHaveCount(0);
-  await button(page,'New site').click();
+  const createSite=button(page,'New site');
+  await expect(button(page,'New site')).toHaveCount(1);
+  await createSite.press('Enter');
   const newSite=page.getByRole('dialog',{name:'New site for '+customerA,exact:true});
   await expect(newSite.getByLabel('Site name',{exact:true})).toBeFocused();
+  await fit(page,width);
   await capture(page,testInfo,'customer-sites-create-dark');
   await button(newSite,'Cancel').press('Enter');
   await expect(newSite).toHaveCount(0);
+  await expect(createSite).toBeFocused();
+  await fit(page,width);
   if(width===1512){
    await button(page,'Light mode').click();
    await expect(page.locator('html')).toHaveClass('cds--white');
@@ -644,11 +656,11 @@ test('Inventory combines Customer and Site without losing sort, filter or export
  await page.keyboard.press('Escape');
  await button(page,'Filter devices').click();
  const panel=page.getByRole('complementary',{name:'Devices filters'});
- await expect(panel.getByRole('checkbox',{name:'HQ2026 · '+customerA,exact:true})).toBeVisible();
- await expect(panel.getByRole('checkbox',{name:'HQ2026 · '+customerB,exact:true})).toBeVisible();
+ await expect(panel.getByRole('checkbox',{name:'HQ2026, '+customerA,exact:true})).toBeVisible();
+ await expect(panel.getByRole('checkbox',{name:'HQ2026, '+customerB,exact:true})).toBeVisible();
  await panel.getByRole('checkbox',{name:customerA,exact:true}).press('Space');
- await expect(panel.getByRole('checkbox',{name:'HQ2026 · '+customerB,exact:true})).toHaveCount(0);
- await panel.getByRole('checkbox',{name:'SITE1 · '+customerA,exact:true}).press('Space');
+ await expect(panel.getByRole('checkbox',{name:'HQ2026, '+customerB,exact:true})).toHaveCount(0);
+ await panel.getByRole('checkbox',{name:'SITE1, '+customerA,exact:true}).press('Space');
  await expect(cells).toHaveCount(1);
  await expect(cells.first()).toContainText('SITE1');
  await button(panel,'Close filters').press('Enter');
@@ -684,4 +696,41 @@ for(const width of [1512,1280,390,320])test('Customers header stays sticky with 
   await region.locator('table').evaluate(el=>{el.style.removeProperty('min-width');});
   await expect(region).toHaveAttribute('data-page-sticky','true');
  }
+});
+
+test('approved directory toolbars, wrapped team names and blocked site decommission', async({page,baseURL},info)=>{
+ await page.setViewportSize({width:1512,height:982});
+ const longTeam='Network and Security Specialists Northern Region Infrastructure Operations';
+ await fixture(page,baseURL,{customerTeams:()=>longTeam,assetRows:assets.slice(0,4).map((a,i)=>({...a,responsible_team:i?team:longTeam}))});
+ await page.goto('/#/customers');
+ await expect(button(page,'New customer')).toBeVisible();
+ await expect(button(page,'New customer').locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," cds--table-toolbar ")]')).toHaveCount(1);
+ await expect(table(page,'Customers')).toContainText(longTeam);
+ await capture(page,info,'approved-customers');
+ await page.goto('/#/customers/customer-0');
+ await expect(link(page,'Edit customer')).toHaveClass(/cds--btn--tertiary/);
+ await expect(button(page,'New site').locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," cds--table-toolbar ")]')).toHaveCount(1);
+ await expect(page.getByRole('region',{name:'Customer information'})).toContainText(longTeam);
+ await capture(page,info,'approved-customer-detail');
+ const menu=button(rows(page,'Sites').first(),'Actions for '+siteName);
+ await menu.press('Enter');
+ await page.getByRole('menuitem',{name:'Decommission',exact:true}).press('Enter');
+ const blocked=page.getByRole('dialog',{name:'Decommission site',exact:true});
+ await expect(blocked).toContainText('has active devices');
+ await expect(button(blocked,'Decommission')).toBeDisabled();
+ await capture(page,info,'approved-blocked');
+ await button(blocked,'Cancel').press('Enter');
+ await expect(menu).toBeFocused();
+ await page.goto(sitePath(0));
+ await expect(table(page,'Devices')).toContainText(longTeam);
+ await expect(table(page,'Devices')).toHaveClass(/cds--data-table--xl/);
+ const teamCell=table(page,'Devices').locator('td[data-table-column=team]').first();
+ expect(await teamCell.evaluate(el=>el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await expect(table(page,'Devices').getByRole('checkbox')).toHaveCount(0);
+ await capture(page,info,'approved-site-long-team');
+ await button(page,'Select devices').press('Enter');
+ await expect(table(page,'Devices').getByRole('checkbox')).not.toHaveCount(0);
+ await button(page,'Done selecting devices').press('Enter');
+ await expect(button(page,'Select devices')).toBeFocused();
+ await fit(page,1512);
 });

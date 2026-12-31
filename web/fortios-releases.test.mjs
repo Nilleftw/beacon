@@ -224,3 +224,171 @@ test('public network release choices have exact vendor, product and model scope'
  assert.equal(recordedFirmwareBranch('Juniper','junos os','23.4R2-S8.13'),'23.4');
  loadVendorCatalogs([]);
 });
+
+test('IOS XE choices preserve exact model, platform, release and source identity',async()=>{
+ const {loadProductReleases,catalogModelsForProduct}=await import('./firmware-releases.mjs');
+ const source='https://example.invalid/synthetic-platform';
+ const row={vendor:'Cisco',product:'Cisco IOS XE',version:'17.15.7',build:'',kind:'standard',source};
+ loadProductReleases([
+  {...row,platform:'Catalyst 9200',models:['C9200L-24P-4G']},
+  {...row,platform:'Catalyst 9300',models:['C9300-24P-A']},
+  {...row,platform:'Catalyst 9800',models:['C9800-40-K9']},
+  {...row,platform:'Catalyst 9200',version:'17.18.6',models:['C9200L-24P-4G']},
+  {...row,platform:'Catalyst 9800',version:'17.18.2',models:['CW9800L','C9800-40-K9']},
+  {...row,platform:'Catalyst 9500',models:['C9500-24Q','C9500-24Q-A']},
+  {...row,platform:'Catalyst 9500',version:'17.15.6',models:['C9500-24Q','C9500-24Q-A']},
+  {...row,platform:'Catalyst 9500',version:'17.18.6',models:['C9500-24Q']},
+  {...row,platform:'Catalyst 9500',version:'17.12.6',models:['C9500-24Q']},
+  {...row,platform:'Unreviewed platform',models:['UNKNOWN']},
+ ]);
+ assert.equal(firmwareReleases.filter(r=>r.product==='Cisco IOS XE').length,8);
+ assert.equal(new Set(firmwareReleases.filter(r=>r.version==='17.15.7').map(r=>r.scope)).size,4);
+ assert.deepEqual(versionsForProduct('Cisco','ios_xe','C9200L-24P-4G'),['17.18.6','17.15.7']);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco IOS XE','CW9800L'),['17.18.2']);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco IOS XE','C9500-24Q'),['17.18.6','17.15.7','17.15.6']);
+ assert.equal(catalogRelease('Cisco','ios_xe','17.18.6','C9500-24Q').platform,'Catalyst 9500');
+ assert.equal(catalogRelease('Cisco','ios_xe','17.12.6','C9500-24Q'),null);
+ assert.equal(catalogRelease('Cisco','ios_xe','17.18.6','C9500-24Q-A'),null);
+ assert.equal(catalogRelease('Cisco','ios_xe','17.15.6','C9500-24Q-A').platform,'Catalyst 9500');
+ assert.deepEqual(versionsForProduct('Cisco','Cisco IOS XE','C9500-24Q-2Q-A'),[]);
+ for(const model of [null,'C9200L','C9200L-24P-4X','C9120AXI-E','ASR1001-X'])
+  assert.deepEqual(versionsForProduct('Cisco','Cisco IOS XE',model),[]);
+ assert.deepEqual(versionsForProduct('Fortinet','Cisco IOS XE','C9200L-24P-4G'),[]);
+ assert.deepEqual(versionsForProduct('Cisco','Cisco IOS','C9200L-24P-4G'),[]);
+ assert.equal(catalogRelease('Cisco','ios_xe','17.15.07','c9200l-24p-4g').platform,'Catalyst 9200');
+ assert.equal(catalogRelease('Cisco','ios_xe','17.15.7','C9300-24P-A').source,source);
+ assert.equal(catalogRelease('Cisco','ios_xe','17.15.7','CW9800L'),null);
+ assert.equal(catalogRelease('Cisco','ios_xe','cat9k_lite_iosxe.17.15.07.SPA.bin','C9200L-24P-4G'),null);
+ assert.deepEqual(recordedFirmwareIdentity('Cisco','ios_xe','17.15.04D'),{version:'17.15.4d',branch:'17.15'});
+ assert.deepEqual(catalogModelsForProduct('Cisco','Cisco IOS XE'),['C9200L-24P-4G','C9300-24P-A','C9500-24Q','C9500-24Q-A','C9800-40-K9','CW9800L']);
+ assert.deepEqual(catalogModelsForProduct('Cisco','Cisco IOS'),[]);
+ loadProductReleases([]);
+ assert.deepEqual(versionsForProduct('Cisco','ios_xe','C9200L-24P-4G'),[]);
+});
+
+test('RouterOS and pfSense release-only metadata supplies observations, never model compatibility',async()=>{
+ const {deviceFirmwareVersions,recordedFirmwareIdentity,catalogSoftwareLifecycle,catalogModelsForProduct}=await import('./firmware-releases.mjs');
+ loadVendorCatalogs([
+  {vendor:'mikrotik',payload:{models:[{name:'RB750Gr3',product:'RouterOS'}],releases:[{product:'RouterOS',version:'7.24.2',models:[],kind:'release-notes'}]}},
+  {vendor:'netgate',payload:{models:[{name:'Netgate 1100',product:'pfSense Plus'},{name:'Netgate 8300',product:'pfSense Plus'}],releases:[{product:'pfSense CE',version:'2.8.1',models:[],kind:'release-notes'},{product:'pfSense Plus',version:'26.03',models:[],kind:'release-notes'}]}},
+ ]);
+ assert.deepEqual(deviceFirmwareVersions('MikroTik','RouterOS','RB750Gr3'),['7.24.2']);
+ assert.deepEqual(deviceFirmwareVersions('Netgate','pfSense CE',null),['2.8.1']);
+ assert.deepEqual(deviceFirmwareVersions('Netgate','pfSense Plus','synthetic'),['26.03']);
+ assert.deepEqual(catalogModelsForProduct('Netgate','pfSense Plus'),['Netgate 1100','Netgate 8300']);
+ assert.deepEqual(catalogModelsForProduct('Netgate','pfSense CE'),[]);
+ assert.equal(catalogRelease('Netgate','pfSense Plus','26.03','Netgate 1100'),null);
+ assert.deepEqual(versionsForProduct('Netgate','pfSense Plus','Netgate 1100'),[]);
+ const timeline={scope:'general',product:'Junos OS',branch:'22.4',source:'https://example.test/vendor-lifecycle',general_end_of_support:'2027-01-01'};
+ loadVendorCatalogs([{vendor:'juniper',payload:{software_lifecycle:[timeline]}}]);
+ assert.deepEqual(catalogSoftwareLifecycle('Juniper','Junos OS','22.4'),{...timeline,vendor:'Juniper'});
+ assert.equal(catalogSoftwareLifecycle('Juniper','Junos OS Evolved','22.4'),null);
+ assert.equal(catalogSoftwareLifecycle('Juniper','Junos OS','22.3'),null);
+ loadVendorCatalogs([{vendor:'juniper',payload:{software_lifecycle:[timeline,{...timeline,general_end_of_support:'2028-01-01'}]}}]);
+ assert.equal(catalogSoftwareLifecycle('Juniper','Junos OS','22.4'),null);
+ assert.deepEqual(versionsForProduct('MikroTik','RouterOS','RB750Gr3'),[]);
+ assert.equal(catalogRelease('Netgate','pfSense CE','2.8.1','synthetic'),null);
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','AOS-CX','FL.10.13.1000'),{version:'FL.10.13.1000',branch:'10.13'});
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','AOS-Switch (AOS-S)','WC.16.11.0031'),{version:'WC.16.11.0031',branch:'16.11'});
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','aos-s','16.11.0032'),{version:'16.11.0032',branch:'16.11'});
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','AOS-CX','WC.16.11.0031'),{version:'Unknown',branch:'Unknown'});
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','aos-s','WC.16.10.0031'),{version:'Unknown',branch:'Unknown'});
+ assert.deepEqual(recordedFirmwareIdentity('HPE Aruba','aos-s','10.13.1000'),{version:'Unknown',branch:'Unknown'});
+ assert.deepEqual(recordedFirmwareIdentity('MikroTik','RouterOS','7.24rc1'),{version:'Unknown',branch:'Unknown'});
+ });
+
+
+test('FortiMail, FortiWeb and FortiProxy catalog choices use only exact product/model/build evidence',async()=>{
+ const {loadProductReleases,catalogModelsForProduct}=await import('./firmware-releases.mjs');
+ const source='https://example.invalid/synthetic-fortinet-release-notes';
+ loadProductReleases([
+  {product:'FortiMail',version:'7.6.3',build:'792',models:['FML-900F'],kind:'standard',source},
+  {product:'FortiMail',version:'7.6.4',build:'818',models:['FML-900F','FML-900G'],kind:'standard',source},
+  {product:'FortiProxy',version:'7.6.7',build:'1663',models:['FPX-400G'],kind:'standard',source},
+  {product:'FortiWeb',version:'8.0.8',build:'0140',models:['FWB-400F'],kind:'standard',source},
+ ]);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiMail'),['FML-900F','FML-900G']);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiProxy'),['FPX-400G']);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiWeb'),['FWB-400F']);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiMail Cloud'),[]);
+ assert.deepEqual(catalogModelsForProduct('Cisco','FortiMail'),[]);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiMail','FortiMail 900G'),['v7.6.4-build818']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiMail','FML-900F'),['v7.6.4-build818','v7.6.3-build792']);
+ assert.equal(catalogRelease('Fortinet','FortiMail','7.6.3-build792','900G'),null);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiProxy','FWB-400F'),[]);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiWeb','FortiWeb 400F'),['v8.0.8-build0140']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiMail Cloud','FML-900G'),[]);
+ assert.equal(firmwareLabel('Fortinet','FortiMail','v7.6.4-build818'),'7.6.4 build 818');
+ loadProductReleases([]);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiMail'),[]);
+});
+
+test('reviewed Ubiquiti product catalogs preserve hotfix and model boundaries',()=>{
+ loadVendorCatalogs([{vendor:'ubiquiti',payload:{product_aliases:{'edgemax edgerouter':'edgerouter'},models:[
+  {name:'ER-X',product:'EdgeRouter'},{name:'ER-10X',product:'EdgeRouter'},{name:'UVC-G4-PRO',product:'UniFi Protect Cameras'}
+ ],releases:[
+  {product:'EdgeRouter',version:'2.0.9-hotfix.7',kind:'vendor-download-list',models:['ER-X','ER-10X']},
+  {product:'EdgeRouter',version:'1.10.11',kind:'vendor-download-list',models:['ER-X']},
+  {product:'UniFi Protect Cameras',version:'4.30.0',kind:'vendor-download-list',models:['UVC-G4-PRO']}
+ ]}}]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','EdgeRouter','ER-10X'),['2.0.9-hotfix.7']);
+ assert.deepEqual(versionsForProduct('Ubiquiti','EdgeRouter','ER-X'),['2.0.9-hotfix.7','1.10.11']);
+ assert.deepEqual(versionsForProduct('Ubiquiti','EdgeRouter','ER-4'),[]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','UniFi Protect Cameras','ER-X'),[]);
+ assert.deepEqual(versionsForProduct('Ubiquiti','UniFi Protect Application',null),[]);
+ assert.equal(catalogRelease('Ubiquiti','EdgeRouter','v2.0.9-hotfix.7','ER-X')?.version,'2.0.9-hotfix.7');
+ assert.equal(catalogRelease('Ubiquiti','EdgeRouter','1.10.11','ER-10X'),null);
+ assert.equal(catalogRelease('Ubiquiti','UniFi Protect Cameras','v4.30.0','UVC-G4-PRO')?.version,'4.30.0');
+ assert.deepEqual(recordedFirmwareIdentity('Ubiquiti','EdgeRouter','v2.0.9-hotfix.7'),{version:'2.0.9-hotfix.7',branch:'2.0'});
+ assert.deepEqual(recordedFirmwareIdentity('Ubiquiti','EdgeRouter','2.0.9-beta'),{version:'Unknown',branch:'Unknown'});
+ assert.equal(firmwareLabel('Ubiquiti','EdgeRouter','v2.0.9-hotfix.7','ER-X'),'2.0.9-hotfix.7');
+ loadVendorCatalogs([]);
+});
+
+
+test('FortiADC, FortiPAM and FortiDeceptor choices preserve exact SKU and build boundaries',async()=>{
+ const {loadProductReleases,catalogModelsForProduct}=await import('./firmware-releases.mjs');
+ const source='https://example.invalid/synthetic-fortinet-release-notes';
+ loadProductReleases([
+  {product:'FortiADC',version:'8.0.4',build:'0136',models:['FAD-100F'],kind:'standard',source},
+  {product:'FortiPAM',version:'7.0.1',build:'0034',models:['FPA-400G','FPA-1000G','FPA-1100G','FPA-3000G'],kind:'standard',source},
+  {product:'FortiDeceptor',version:'6.3.1',build:'0516',models:['FDC-100G','FDC-1000G','FDR-100G'],kind:'standard',source},
+ ]);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiADC'),['FAD-100F']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiADC','FAD-100F'),['v8.0.4-build0136']);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiPAM'),['FPA-400G','FPA-1000G','FPA-1100G','FPA-3000G']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiPAM','FPA-100G'),[]);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiPAM','FPA-400G'),['v7.0.1-build0034']);
+ assert.deepEqual(catalogModelsForProduct('Fortinet','FortiDeceptor'),['FDC-100G','FDC-1000G','FDR-100G']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiDeceptor','FDR-100G'),['v6.3.1-build0516']);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiDeceptor','FDR-1000G'),[]);
+ for(const name of ['100G','FortiDeceptor 100G','FDR_100G'])assert.deepEqual(versionsForProduct('Fortinet','FortiDeceptor',name),[]);
+ assert.equal(catalogRelease('Fortinet','FortiDeceptor','V6.3.1-build0516','FDR-100G'),null);
+ assert.equal(catalogRelease('Fortinet','FortiDeceptor','v6.3.1.F-build0516','FDR-100G'),null);
+ assert.equal(catalogRelease('Fortinet','FortiPAM','7.0.1-build34','FPA-400G'),null);
+ assert.deepEqual(versionsForProduct('Fortinet','FortiADC','FPA-400G'),[]);
+ loadProductReleases([]);
+});
+
+
+test('classic Cisco IOS exact releases and PIDs stay distinct from IOS XE',async()=>{
+ const {loadProductReleases,catalogModelsForProduct}=await import('./firmware-releases.mjs');
+ const row={vendor:'Cisco',product:'Cisco IOS',version:'15.2(7)E14',build:'',kind:'standard',
+  platform:'Catalyst 2960-X',source:'https://example.invalid/synthetic-source',models:['WS-C2960X-24TS-L']};
+ loadProductReleases([row,{...row,version:'15.2(7)E0a'},
+  {...row,platform:'Catalyst 2960-XR',models:['WS-C2960XR-24TD-I']},
+  {...row,version:'15.2(5)E6'},{...row,models:['WS-C2960XR-24TD-I']},
+  {...row,product:'Cisco IOS XE',version:'17.18.6',platform:'Catalyst 9500',models:['C9500-24Q']}]);
+ assert.deepEqual(catalogModelsForProduct('Cisco','ios'),['WS-C2960X-24TS-L','WS-C2960XR-24TD-I']);
+ assert.deepEqual(versionsForProduct('Cisco','ios','WS-C2960X-24TS-L'),['15.2(7)E14','15.2(7)E0a']);
+ assert.deepEqual(versionsForProduct('Cisco','ios','WS-C2960XR-24TD-I'),['15.2(7)E14']);
+ assert.deepEqual(versionsForProduct('Cisco','ios','WS-C2960X-24TS'),[]);
+ assert.deepEqual(versionsForProduct('Cisco','ios_xe','WS-C2960X-24TS-L'),[]);
+ assert.deepEqual(versionsForProduct('Cisco','ios','C9500-24Q'),[]);
+ assert.equal(catalogRelease('Cisco','ios','15.2(7)E14','WS-C2960X-24TS-L').platform,'Catalyst 2960-X');
+ assert.equal(catalogRelease('Cisco','ios','15.2(7)E','WS-C2960X-24TS-L'),null);
+ assert.equal(catalogRelease('Cisco','ios','15.2(7)e14','WS-C2960X-24TS-L'),null);
+ assert.deepEqual(recordedFirmwareIdentity('Cisco','ios','15.2(7)E0a'),{version:'15.2(7)E0a',branch:'15.2(7)E'});
+ assert.equal(recordedFirmwareIdentity('Cisco','ios','17.18.6').version,'Unknown');
+ loadProductReleases([]);
+});

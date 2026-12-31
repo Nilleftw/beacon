@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, Connection, Engine, delete, func, insert, 
 from beacon.auth_claims import EntraIdentity, beacon_app_role
 from beacon.db import AuthSession
 from beacon.entra_refresh_crypto import RefreshBinding, RefreshMaterial, seal_refresh
+from beacon.session_policy import ACTIVITY_SECONDS, policy_for_login
 
 COOKIE_NAME = "__Host-beacon"
 CSRF_COOKIE_NAME = "__Host-beacon-csrf"
@@ -30,6 +31,7 @@ LOCAL_MAX_MINUTES = 8 * 60
 class SessionTokens:
     cookie: str
     csrf: str
+    cookie_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -111,7 +113,7 @@ def consume_oauth(engine: Engine, key: str, cookie: str, state: str) -> tuple[st
 def complete_login(
     engine: Engine, key: str, cookie: str, identity: EntraIdentity,
     expected_tenant_id: UUID, customer_tenant_id: UUID, *, managed_app_role: str | None = None,
-    renewal: tuple[UUID, UUID, RefreshMaterial] | None = None, minutes: int = LOCAL_MAX_MINUTES,
+    renewal: tuple[UUID, UUID, RefreshMaterial] | None = None, minutes: int | None = None,
 ) -> SessionTokens:
     """Require a customer grant and rotate the cookie after token verification."""
     if identity.tenant_id != expected_tenant_id:
@@ -122,6 +124,9 @@ def complete_login(
     with engine.begin() as connection:
         from beacon.audit import record_audit
         from beacon.inventory import TrustedPrincipal, authorize
+        from beacon.session_policy import policy_for_login
+
+        policy = policy_for_login(connection, minutes)
 
         if managed_app_role is None:
             scope = authorize(connection, TrustedPrincipal(identity.principal_id), customer_tenant_id)
@@ -138,16 +143,19 @@ def complete_login(
             raise PermissionError("OAuth session unavailable")
         now = connection.execute(select(func.clock_timestamp())).scalar_one()
         session_hash = _digest(key, tokens.cookie)
-        fixed_deadline = now + timedelta(minutes=SESSION_MINUTES)
-        if managed_app_role is not None:
-            fixed_deadline = min(fixed_deadline, now + timedelta(minutes=minutes))
-            if identity.issued_at is not None and identity.expires_at is not None:
-                fixed_deadline = min(fixed_deadline,
-                                     datetime.fromtimestamp(identity.issued_at, UTC) + ENTRA_ROLE_MAX,
-                                     datetime.fromtimestamp(identity.expires_at, UTC))
-            if fixed_deadline <= now:
-                raise PermissionError("role freshness unavailable")
-        deadlines: dict[str, object] = {"expires_at": fixed_deadline}
+        # Fixed OIDC never becomes renewable just because the local policy permits
+        # a longer session. Its hard bound also respects signed token freshness.
+        fixed_deadline = now + timedelta(minutes=min(
+            SESSION_MINUTES, policy.effective_idle_minutes, policy.effective_maximum_minutes,
+        ))
+        if identity.issued_at is not None and identity.expires_at is not None:
+            fixed_deadline = min(fixed_deadline,
+                                 datetime.fromtimestamp(identity.issued_at, UTC) + ENTRA_ROLE_MAX,
+                                 datetime.fromtimestamp(identity.expires_at, UTC))
+        if fixed_deadline <= now:
+            raise PermissionError("role freshness unavailable")
+        cookie_deadline = fixed_deadline
+        deadlines: dict[str, object] = {"expires_at": fixed_deadline, "absolute_expires_at": fixed_deadline}
         if renewal is not None:
             if managed_app_role is None or identity.expires_at is None or identity.issued_at is None:
                 raise PermissionError("renewal requires verified managed identity")
@@ -155,8 +163,9 @@ def complete_login(
             if (material.subject != identity.subject or material.issued_at != identity.issued_at
                 or material.auth_time != identity.auth_time):
                 raise PermissionError("renewal identity mismatch")
-            absolute = now + timedelta(minutes=min(minutes, LOCAL_MAX_MINUTES))
-            idle = min(now + LOCAL_IDLE, absolute)
+            absolute = now + timedelta(minutes=policy.effective_maximum_minutes)
+            cookie_deadline = absolute
+            idle = min(now + timedelta(minutes=policy.effective_idle_minutes), absolute)
             role = min(absolute, now + ENTRA_ROLE_MAX,
                        datetime.fromtimestamp(identity.issued_at, UTC) + ENTRA_ROLE_MAX,
                        datetime.fromtimestamp(identity.expires_at, UTC))
@@ -175,7 +184,8 @@ def complete_login(
             entra_username=identity.username, entra_account_label=identity.account_label,
             entra_app_role=managed_app_role,
             selected_customer_tenant_id=customer_tenant_id,
-            created_at=now, **deadlines,
+            created_at=now, idle_timeout_minutes=policy.effective_idle_minutes,
+            last_activity_at=now, **deadlines,
         ))
         if managed_app_role is not None:
             scope = authorize(connection, TrustedPrincipal(identity.principal_id,
@@ -185,34 +195,38 @@ def complete_login(
         record_verified_profile(connection, identity, effective_role=scope.role)
         record_audit(connection, customer_tenant_id, identity.principal_id,
                      "LOGIN_SUCCEEDED", identity.principal_id)
-    return tokens
+    return SessionTokens(tokens.cookie, tokens.csrf,
+                         max(0, int((cookie_deadline - now).total_seconds())))
 
 
 def complete_local_login(engine: Engine, key: str, principal_id: UUID,
-                         customer_tenant_id: UUID, *, minutes: int = LOCAL_MAX_MINUTES) -> SessionTokens:
+                         customer_tenant_id: UUID, *, minutes: int | None = None) -> SessionTokens:
     """Create a fresh local session only after an explicit tenant grant check."""
     with engine.begin() as connection:
         return issue_local_login(connection, key, principal_id, customer_tenant_id, minutes=minutes)
 
 
 def issue_local_login(
-    connection: Connection, key: str, principal_id: UUID, customer_tenant_id: UUID, *, minutes: int,
+    connection: Connection, key: str, principal_id: UUID, customer_tenant_id: UUID, *, minutes: int | None,
 ) -> SessionTokens:
     from beacon.audit import record_audit
     from beacon.inventory import TrustedPrincipal, authorize
 
     tokens = _new_tokens()
     authorize(connection, TrustedPrincipal(principal_id), customer_tenant_id)
+    policy = policy_for_login(connection, minutes)
     now = connection.execute(select(func.clock_timestamp())).scalar_one()
-    absolute = now + timedelta(minutes=min(minutes, LOCAL_MAX_MINUTES))
+    absolute = now + timedelta(minutes=policy.effective_maximum_minutes)
     connection.execute(insert(AuthSession).values(
         id_hash=_digest(key, tokens.cookie), csrf_hash=_digest(key, tokens.csrf),
         principal_id=principal_id, entra_tenant_id=UUID(int=0),
         selected_customer_tenant_id=customer_tenant_id,
-        created_at=now, expires_at=min(now + LOCAL_IDLE, absolute), absolute_expires_at=absolute,
+        created_at=now, expires_at=min(now + timedelta(minutes=policy.effective_idle_minutes), absolute),
+        absolute_expires_at=absolute, idle_timeout_minutes=policy.effective_idle_minutes,
+        last_activity_at=now,
     ))
     record_audit(connection, customer_tenant_id, principal_id, "LOGIN_SUCCEEDED", principal_id)
-    return tokens
+    return SessionTokens(tokens.cookie, tokens.csrf, policy.effective_maximum_minutes * 60)
 
 
 def record_local_activity(connection: Connection, key: str, cookie: str, principal_id: UUID) -> bool:
@@ -220,6 +234,7 @@ def record_local_activity(connection: Connection, key: str, cookie: str, princip
     identifier = _digest(key, cookie)
     row = connection.execute(select(
         AuthSession.expires_at, AuthSession.absolute_expires_at,
+        AuthSession.idle_timeout_minutes, AuthSession.last_activity_at,
     ).where(
         AuthSession.id_hash == identifier, AuthSession.principal_id == principal_id,
         AuthSession.entra_tenant_id == UUID(int=0),
@@ -231,18 +246,43 @@ def record_local_activity(connection: Connection, key: str, cookie: str, princip
         return False
     if row.absolute_expires_at is None:
         return True  # Pre-upgrade sessions retain their fixed deadline.
-    deadline = min(now + LOCAL_IDLE, row.absolute_expires_at)
+    if row.absolute_expires_at <= now:
+        return False
+    if row.idle_timeout_minutes is None or row.last_activity_at is None:
+        return True  # No trustworthy idle state; retain the fixed existing deadline.
+    if now - row.last_activity_at < timedelta(seconds=ACTIVITY_SECONDS):
+        return True  # Coalesce simultaneous or repeated client events server-side.
+    deadline = min(now + timedelta(minutes=row.idle_timeout_minutes), row.absolute_expires_at)
     if deadline <= now:
         return False
     connection.execute(update(AuthSession).where(
         AuthSession.id_hash == identifier,
-    ).values(expires_at=deadline))
+    ).values(expires_at=deadline, last_activity_at=now))
     return True
 
 
 def _session_is_live() -> ColumnElement[bool]:
     # PostgreSQL LEAST ignores NULL for legacy and Entra rows.
     return func.least(AuthSession.expires_at, AuthSession.absolute_expires_at) > func.clock_timestamp()
+
+
+def require_current_session(
+    connection: Connection, key: str, cookie: str, csrf: str, principal_id: UUID,
+) -> None:
+    """Revalidate a sensitive setting request after acquiring its policy lock."""
+    try:
+        identifier, supplied = _digest(key, cookie), _digest(key, csrf)
+    except ValueError as exc:
+        raise PermissionError("session unavailable") from exc
+    row = connection.execute(select(
+        AuthSession.expires_at, AuthSession.absolute_expires_at, AuthSession.csrf_hash,
+    ).where(AuthSession.id_hash == identifier, AuthSession.principal_id == principal_id)
+        .with_for_update(read=True)).one_or_none()
+    now = connection.execute(select(func.clock_timestamp())).scalar_one()
+    if (row is None or row.expires_at <= now
+            or (row.absolute_expires_at is not None and row.absolute_expires_at <= now)
+            or not hmac.compare_digest(row.csrf_hash, supplied)):
+        raise PermissionError("session unavailable")
 
 
 def active_local_session(connection: Connection, key: str, cookie: str, principal_id: UUID) -> bool:

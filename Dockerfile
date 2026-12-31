@@ -12,7 +12,7 @@ COPY frontend/public/ ./frontend/public/
 RUN pnpm --dir web build
 
 FROM docker.io/library/python:3.12-slim-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 git ca-certificates gpgv \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o 10001 -g 10001 -m 0700 /run/beacon/backup \
  && touch /run/beacon/backup/.volume
@@ -23,7 +23,7 @@ RUN pip install --no-cache-dir uv==0.13.10 \
  && uv sync --locked --no-dev --no-install-project --no-cache \
  && groupadd --system --gid 10001 beacon \
  && useradd --system --uid 10001 --gid 10001 --no-create-home beacon \
- && install -d -o 10001 -g 10001 -m 0700 /run/beacon/tls /var/lib/beacon/tls /var/lib/beacon/sources \
+ && install -d -o 10001 -g 10001 -m 0700 /run/beacon/tls /run/beacon/managed-tls /run/beacon/netbox-trust /var/lib/beacon/tls /var/lib/beacon/sources \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/fortios /var/lib/beacon/fortios-sync /var/lib/beacon/kev-sync /var/lib/beacon/checker /var/lib/beacon/plan \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/lifecycle-fortinet /var/lib/beacon/lifecycle-cisco \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/checker-control /var/lib/beacon/checker-credentials /var/lib/beacon/smtp-settings /var/lib/beacon/smtp-heartbeat /var/lib/beacon/entra-settings /var/lib/beacon/maintenance /var/lib/beacon/maintenance-requests \
@@ -35,7 +35,11 @@ RUN pip install --no-cache-dir uv==0.13.10 \
           /var/lib/beacon/lifecycle-fortinet/.volume /var/lib/beacon/lifecycle-cisco/.volume
 # Keep optional runtime volume preparation independent of locked dependency installation.
 RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/cvelist /var/lib/beacon/vendor-modules /var/lib/beacon/entra-graph-settings \
- && touch /var/lib/beacon/cvelist/.volume /var/lib/beacon/vendor-modules/.volume /var/lib/beacon/entra-graph-settings/.volume
+ && touch /var/lib/beacon/cvelist/.volume /var/lib/beacon/vendor-modules/.volume /var/lib/beacon/entra-graph-settings/.volume \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/release-notices \
+ && touch /var/lib/beacon/release-notices/.volume \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/beacon/netbox-secrets \
+ && touch /var/lib/beacon/netbox-secrets/.volume
 COPY LICENSE NOTICE ./
 COPY alembic.ini ./
 COPY beacon/ ./beacon/

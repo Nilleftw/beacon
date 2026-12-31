@@ -2,6 +2,8 @@
 
 ## Versions
 
+- [v0.1.6](v0.1.6.md): nine vendor modules, expanded catalogs, workflow refinements, administration and verification.
+
 - [v0.1.5](v0.1.5.md): Microsoft source status clarification and synthetic demo updates; [GitHub release and assets when published](https://github.com/Nilleftw/beacon/releases/tag/v0.1.5).
 
 - [v0.1.4](v0.1.4.md): six vendor modules and automatic archive updates; [GitHub release and assets when published](https://github.com/Nilleftw/beacon/releases/tag/v0.1.4).

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import Engine, func, select, tuple_
 
+from beacon import direct_vendor_evidence as direct
 from beacon.cisco_matching import cisco_finding_metadata, cisco_matched_cve_indices, cisco_matched_cvss
 from beacon.csaf import normalize_csaf
 from beacon.db import AdvisoryRevision, Asset, Finding, NotificationOutbox, Site, WorkflowEvent
@@ -77,9 +78,15 @@ def group_notices(signals: list[NoticeSignal], kev: set[str]) -> list[dict[str, 
 
 
 def _asset_priority(vendor: str, advisory: str, raw: bytes, source: str, product: str,
-                    platform: str | None, pointers: list[str]) -> tuple[bool, frozenset[str]]:
+                    platform: str | None, pointers: list[str],
+                    digest: str | None = None) -> tuple[bool, frozenset[str]]:
     try:
-        if vendor == "fortinet":
+        if direct.is_source(vendor, source):
+            document = direct.read(vendor, raw, source, expected_digest=digest, expected_id=advisory)
+            positive = direct.positive_map(vendor, document)
+            scores = direct.scores_for(vendor, document, pointers)
+            cves = frozenset(cve for pointer in pointers for cve in positive.get(pointer, ()))
+        elif vendor == "fortinet":
             parsed = normalize_csaf(raw, source)
             entries = cast(list[dict[str, object]], parsed["entries"])
             scores = matched_cvss_scores(entries, product, platform, pointers)
@@ -93,7 +100,7 @@ def _asset_priority(vendor: str, advisory: str, raw: bytes, source: str, product
                              if i in metadata.cves)
         else:
             return False, frozenset()
-    except (ValueError, TypeError, UnicodeError, RecursionError):
+    except direct.SOURCE_ERRORS:
         return False, frozenset()
     return any(score["severity"] in {"CRITICAL", "HIGH"} for score in scores), cves
 
@@ -190,7 +197,7 @@ def action_notices(
             raw, source = sources.get((key[1], key[2], row.latest_revision_sha256), (b"", ""))
             priority, cves = _asset_priority(
                 key[1], key[2], raw, source, inventory_product(key[1], row.product), row.platform,
-                row.evidence_pointers,
+                row.evidence_pointers, row.latest_revision_sha256,
             )
             signals.append(NoticeSignal(
                 at, key[1], key[2], row.latest_revision_sha256, kind, row.effective_team, row.customer_name,

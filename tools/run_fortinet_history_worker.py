@@ -54,7 +54,8 @@ def main() -> int:
                 report = sync_historical_catalog(engine, args.archive, args.limit,
                                                  refresh_seconds=args.refresh_seconds, cutoff=cutoff,
                                                  generation=generation or 0)
-                record_fortinet_history(engine, report, args.limit)
+                record_fortinet_history(engine, report, args.limit,
+                                        automatic_retry=not args.once)
             except (OSError, ValueError, sqlite3.Error, SQLAlchemyError) as exc:
                 print(json.dumps({"status": "FAILED", "error_type": type(exc).__name__}), flush=True)
                 if args.once or args.refresh_seconds is None:

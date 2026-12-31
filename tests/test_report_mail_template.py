@@ -109,3 +109,12 @@ def test_long_customer_subject_keeps_advisory_identifier_within_mail_limit(repor
     subject = render_report_mail(report, "customer", "en")["subject"]
     assert len(subject) <= 160
     assert subject.endswith(report["advisory_id"])
+
+
+@pytest.mark.parametrize("language, phrase", [("en", "model compatibility not verified"),
+                                              ("sv", "modellkompatibilitet ej verifierad")])
+def test_source_fix_caveat_is_preserved_in_customer_html(report, language, phrase):
+    report["remediation_targets"] = [{"product": "AOS-CX", "installed_version": "10.13.0003", "count": 1,
+                                      "fix": "10.13.0006 (HPE CSAF; model compatibility not verified)"}]
+    result = render_report_mail(report, "customer", language)
+    assert phrase in result["html"] and "HPE CSAF" in result["html"]

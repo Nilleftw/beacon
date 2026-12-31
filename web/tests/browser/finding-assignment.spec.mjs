@@ -103,7 +103,15 @@ for(const width of [1512,390])test('assign and show My work, then reassign and u
  await page.goto(detail);
  const table=page.getByRole('table',{name:'Devices and customers'});
  await expect(table.getByText('Unassigned',{exact:true})).toBeVisible();
- if(width===1512)await expect(table.getByRole('columnheader',{name:'Assignee'})).toBeVisible();
+ if(width===1512){
+  await expect(table.getByRole('columnheader',{name:'Assignee'})).toBeVisible();
+  const headerGeometry=await table.locator('thead .cds--table-header-label').evaluateAll(labels=>labels.filter(el=>el.textContent.trim()).map(el=>({
+   label:el.textContent.trim(),padding:getComputedStyle(el).paddingBlockStart,y:el.getBoundingClientRect().top+parseFloat(getComputedStyle(el).paddingBlockStart),
+  })));
+  expect(headerGeometry.length).toBeGreaterThan(2);
+  expect(headerGeometry.every(header=>header.padding==='16px')).toBe(true);
+  expect(Math.max(...headerGeometry.map(h=>h.y))-Math.min(...headerGeometry.map(h=>h.y))).toBeLessThan(2);
+ }
  expect(state.reads()).toBe(0);
  await page.screenshot({path:testInfo.outputPath('finding-before-assignment.png'),animations:'disabled'});
  await openAction(page,'Assign',width===1512);
@@ -118,6 +126,8 @@ for(const width of [1512,390])test('assign and show My work, then reassign and u
  await openAction(page,'View work history',true);
  const historyDialog=page.getByRole('dialog',{name:'Work history'});
  await expect(historyDialog.getByText('Assigned to '+me.label,{exact:true})).toBeVisible();
+ await expect(historyDialog.locator('li small').first()).not.toContainText(' · ');
+ await expect(historyDialog.locator('li small').first()).toContainText(', ');
  await expect(historyDialog.getByText('Synthetic status reason',{exact:true})).toBeVisible();
  await widthCheck(page,width);
  await page.screenshot({path:testInfo.outputPath('finding-history.png'),animations:'disabled'});
@@ -126,11 +136,21 @@ for(const width of [1512,390])test('assign and show My work, then reassign and u
  await expect(actions(page)).toBeFocused();
  await page.goto('/#/');
  await expect(page.getByRole('heading',{name:'Priority advisories'})).toBeVisible();
- await expect(page.getByRole('link',{name:'My work: 1 open finding, 1 needs review',exact:true})).toHaveText('My work (1)');
- await page.getByRole('link',{name:'My work: 1 open finding, 1 needs review',exact:true}).press('Enter');
+ const myWorkLink=page.getByRole('link',{name:'My work: 1 open finding, 1 needs review',exact:true});
+ const myWorkMetric=page.locator('.overview-metric').filter({has:myWorkLink});
+ await expect(myWorkLink).toBeVisible();
+ await expect(myWorkLink).toHaveAttribute('href','#/my-work');
+ await expect(myWorkMetric.locator('dt')).toHaveText('My work');
+ await expect(myWorkMetric.locator('.overview-metric-value')).toBeVisible();
+ await expect(myWorkMetric.locator('.overview-metric-value')).toHaveText('1');
+ await myWorkLink.press('Enter');
  await expect(page.getByRole('heading',{name:'My work',exact:true})).toBeVisible();
- await expect(page.getByRole('status').filter({hasText:'Work remaining: 1'})).toContainText('Work remaining: 1, Needs review: 1');
+ const summary=page.getByRole('status',{name:'My work summary'});
+ await expect(summary.locator('dd')).toHaveText(['1','1','All teams']);
  const personalTable=page.getByRole('table',{name:'My work findings'});
+ await expect(personalTable.getByText('Needs verification',{exact:true})).toBeVisible();
+ await expect(personalTable.getByText('Investigating',{exact:true})).toBeVisible();
+ await expect(personalTable.getByText('Needs review',{exact:true})).toHaveCount(0);
  if(width===1512)await expect(personalTable.getByRole('columnheader',{name:'Last change'})).toBeVisible();
  const lastChange=personalTable.locator('time[datetime="2026-12-10T10:00:00Z"]');
  await expect(lastChange).toBeVisible();
@@ -268,6 +288,7 @@ test('advisory detail landscape header and rotation',async({page,baseURL},info)=
    await page.keyboard.press('Escape');
    await expect(actions(page)).toBeFocused();
    await table.getByRole('button',{name:'Details for '+host}).click();
+   await table.locator('.advisory-row-details').first().getByRole('button',{name:'Technical details'}).press('Enter');
    await expect(table.getByRole('region',{name:'Assessment basis'})).toBeVisible();
    await page.screenshot({path:info.outputPath('detail-expanded.png'),animations:'disabled'});
    await table.getByRole('button',{name:'Details for '+host}).click();

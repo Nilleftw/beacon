@@ -172,9 +172,9 @@ for(const width of [1512,1065,390,320])test('Help language stays local to the gu
  await choose(0,'General');
  await expect(article.getByText('Your session can renew automatically during use.',{exact:false})).toBeVisible();
  await expect(picker).toHaveAccessibleName('Language');
- await expect(article.getByRole('link',{name:'Project repository',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon');
- await expect(article.getByRole('link',{name:'Release notes',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon/releases');
- await expect(article.getByRole('link',{name:'Report an issue',exact:true})).toHaveAttribute('href','https://github.com/Nilleftw/beacon/issues');
+ await expect(article.getByRole('link',{name:'Project repository',exact:true})).toHaveCount(0);
+ await expect(article.getByRole('link',{name:'Release notes',exact:true})).toHaveCount(0);
+ await expect(article.getByRole('link',{name:'Report an issue',exact:true})).toHaveCount(0);
  await picker.selectOption('sv');
  await expect(article).toHaveAttribute('lang','sv');
  await expect(article.getByText('Sessionen kan förnyas automatiskt vid aktivitet.',{exact:false})).toBeVisible();
@@ -233,8 +233,10 @@ for(const width of [1512,390,320])test('all help guides share layout and languag
  await page.screenshot({path:info.outputPath('servers-dark.png'),fullPage:true,animations:'disabled'});
  await choose(0,'General');
  await expect(page).toHaveURL(/#\/help\/general$/);
- await expect(current('General').getByRole('heading',{name:'About Beacon'})).toBeVisible();
+ await expect(current('General').getByRole('heading',{name:'About Beacon'})).toHaveCount(0);
  await expect(current('General').getByText('Sign in with Microsoft',{exact:true})).toBeVisible();
+ await expect(current('General').getByRole('link',{name:'Security',exact:true})).toHaveAttribute('href','#/settings/security');
+ await expect(current('General').getByText('Activity renews the idle timeout only.',{exact:false})).toBeVisible();
  await expect(current('General').getByText('SMTP',{exact:true})).toBeVisible();
  await expect(current('General').getByRole('link',{name:'System status',exact:true})).toHaveAttribute('href','#/system');
  await expect(current('General').getByText('Palo Alto Networks, Juniper and Ubiquiti',{exact:false})).toBeVisible();
@@ -248,7 +250,7 @@ for(const width of [1512,390,320])test('all help guides share layout and languag
  await choose(2,'Servers');
  await expect(current('Servers').getByRole('heading',{name:'Snabbguide för Windows Server'})).toBeVisible();
  await choose(0,'Allmänt');
- await expect(current('Allmänt').getByRole('heading',{name:'Om Beacon'})).toBeVisible();
+ await expect(current('Allmänt').getByRole('heading',{name:'Om Beacon'})).toHaveCount(0);
  await expect(current('Allmänt').getByText('Palo Alto Networks, Juniper och Ubiquiti',{exact:false})).toBeVisible();
  await expect(current('Allmänt').getByRole('link',{name:'System status',exact:true})).toHaveAttribute('href','#/system');
  await page.getByRole('button',{name:'Light mode',exact:true}).click();

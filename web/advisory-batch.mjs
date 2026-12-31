@@ -31,14 +31,11 @@ export async function saveCustomerBatches(path,rows,body,item){
  return results;
 }
 
-export function batchOutcomeMessage(results,action){
+export function batchOutcome(results,action){
  const saved=results.filter(group=>group.outcome==='saved').reduce((count,group)=>count+group.entries.length,0);
  const total=results.reduce((count,group)=>count+group.entries.length,0);
- const details=results.map(group=>{
-  const count=group.entries.length,devices=count===1?'device':'devices';
-  const state={saved:'saved',changed:'changed since review; nothing saved',rejected:'not permitted or invalid; nothing saved',
-   unknown:'update could not be confirmed', 'not attempted':'not attempted'}[group.outcome];
-  return group.customer+': '+count+' '+devices+' — '+state+'.';
- });
- return action+' confirmed for '+saved+' of '+total+' devices. '+details.join(' ')+' Close and reload the device list before retrying.';
+ const details=results.map(group=>({workspace:group.workspace,customer:group.customer,count:group.entries.length,
+  status:{saved:'Saved',changed:'Changed since review; nothing saved',rejected:'Not permitted or invalid; nothing saved',
+   unknown:'Update could not be confirmed', 'not attempted':'Not attempted'}[group.outcome]}));
+ return {title:action+' confirmed for '+saved+' of '+total+' devices.',details};
 }

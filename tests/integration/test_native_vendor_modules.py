@@ -17,7 +17,7 @@ from beacon.db import Advisory, AdvisoryRevision, ManagedLocalAccount, MspGrant
 from beacon.local_auth import LocalAuthSettings, hash_password
 from beacon.production import create_production_app
 from beacon.sessions import CSRF_COOKIE_NAME
-from beacon.vendor_modules import ARCHIVE, NATIVE, native_enabled, projected_enabled, publish
+from beacon.vendor_modules import ARCHIVE, NATIVE, PUBLIC, native_enabled, projected_enabled, publish
 from tools import (
     run_cisco_source_worker,
     run_fortinet_history_worker,
@@ -61,6 +61,7 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
         history = Mock(return_value={"complete": True, "catalog_error": None, "failures": []})
         cisco = Mock(return_value={"failure_count": 0})
         lifecycle = Mock()
+        meraki_lifecycle = Mock()
         msrc = Mock(return_value=True)
         for worker, flag, method, call in (
             (run_fortinet_source_worker, "BEACON_ENABLE_SOURCE_WORKER", "sync_current_to_db", current),
@@ -72,6 +73,7 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
             monkeypatch.setattr(worker, method, call)
         monkeypatch.setattr(run_fortinet_history_worker, "record_fortinet_history", Mock())
         monkeypatch.setattr(run_cisco_source_worker, "refresh_asa_lifecycle", lifecycle)
+        monkeypatch.setattr(run_cisco_source_worker, "refresh_meraki_lifecycle", meraki_lifecycle)
         monkeypatch.setattr(run_msrc_source_worker, "consume", msrc)
         monkeypatch.setattr(run_msrc_source_worker, "automatic_cycle", Mock())
         for enabled in (False, True):
@@ -87,7 +89,7 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
                 monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), "--once", *opts])
                 assert worker.main() == 0
             assert run_msrc_source_worker.step(source) is enabled
-            for call in (current, history, cisco, lifecycle, msrc):
+            for call in (current, history, cisco, lifecycle, meraki_lifecycle, msrc):
                 assert call.call_count == int(enabled)
         from datetime import UTC, datetime
         assert history.call_args.kwargs["cutoff"].year == datetime.now(UTC).year
@@ -101,12 +103,21 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
                                         "--supported-families", "--include-history"])
         assert run_cisco_source_worker.main() == 0
         assert lifecycle.call_count == 1
+        assert meraki_lifecycle.call_count == 1
+        with owner.begin() as conn:
+            conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['meraki_mr'] "
+                              "WHERE vendor='cisco'"))
+        assert run_cisco_source_worker.main() == 0
+        assert meraki_lifecycle.call_count == 2
+        assert meraki_lifecycle.call_args.args[0] == frozenset({"meraki_mr"})
+        assert lifecycle.call_count == 1
         with owner.begin() as conn:
             conn.execute(text("UPDATE vendor_product_settings SET products=ARRAY['asa'] "
                               "WHERE vendor='cisco'"))
         monkeypatch.setenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", "0")
         assert run_cisco_source_worker.main() == 0
         assert lifecycle.call_count == 1
+        assert meraki_lifecycle.call_count == 2
     finally:
         with owner.begin() as conn:
             conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
@@ -116,7 +127,9 @@ def test_native_worker_entrypoints_pause_and_resume(monkeypatch, tmp_path):
         owner.dispose()
 
 
-def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_context, monkeypatch, tmp_path):  # noqa: F811
+def test_hybrid_nine_modules_authenticated_and_native_evidence_retained(
+    tenant_context, monkeypatch, tmp_path,  # noqa: F811
+):
     source_url = os.environ.get("BEACON_SOURCE_DATABASE_URL")
     if os.environ.get("BEACON_TEST_PUBLIC_CATALOG") != "1" or not source_url:
         pytest.skip("isolated catalog lab not configured")
@@ -192,16 +205,27 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             viewer_csrf = signin(viewer, member_name)
             assert unsigned.get(path).status_code == 403
             rows = admin.get(path).json()["items"]
-            assert {r["vendor"] for r in rows} == NATIVE | ARCHIVE
+            assert {r["vendor"] for r in rows} == NATIVE | PUBLIC
             assert all(r["enabled"] and r["retained"] == 1 for r in rows if r["source_kind"] == "native")
             assert not viewer.get(path).json()["can_manage"]
             products_by_vendor = {
                 row["vendor"]: {entry["id"]: entry for entry in row["products"]} for row in rows
             }
             assert products_by_vendor["cisco"]["asa"]["catalog_kind"] == "firmware"
-            assert products_by_vendor["cisco"]["ios_xe"]["catalog"] is False
+            assert products_by_vendor["cisco"]["ios_xe"]["catalog_kind"] == "firmware"
+            assert products_by_vendor["cisco"]["ios"]["catalog"] is False
             assert products_by_vendor["ubiquiti"]["unifi network application"]["catalog_kind"] == "software"
             assert all(not entry["catalog"] for entry in products_by_vendor["microsoft"].values())
+            assert products_by_vendor["hpe"]["aos-cx"]["catalog"] is False
+            assert products_by_vendor["mikrotik"]["routeros"]["catalog_kind"] == "firmware"
+            assert products_by_vendor["netgate"]["pfsense ce"]["catalog_kind"] == "software"
+            direct = [row for row in rows if row["source_kind"] == "direct"]
+            assert {row["vendor"] for row in direct} == {"hpe", "netgate"}
+            assert all(not row["ready"] and not row["enabled"] for row in direct)
+            assert admin.put(path + "/netgate/products", headers=admin_csrf,
+                             json={"products": ["pfsense plus"]}).status_code == 200
+            assert admin.put(path + "/netgate/products", headers=admin_csrf,
+                             json={"products": None}).status_code == 200
             product_path = path + "/cisco/products"
             # Saving an unchanged All selection no longer opts in or increments the cursor.
             assert admin.put(product_path, headers=admin_csrf, json={"products": None}).status_code == 200
@@ -219,7 +243,7 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
             view_row = next(row for row in viewer.get(path).json()["items"] if row["vendor"] == "cisco")
             assert view_row["excluded_inventory"] == view_row["unrecognized_inventory"] == 0
             detailed = admin.get("/api/context?source_details=true").json()["source_details_by_vendor"]
-            assert set(detailed) == NATIVE | ARCHIVE | {"cvelist"}
+            assert set(detailed) == NATIVE | PUBLIC | {"cvelist"}
             assert admin.put(product_path, headers=admin_csrf, json={"products": None}).status_code == 200
 
             history_path = "/api/sources/history"
@@ -238,11 +262,11 @@ def test_hybrid_six_modules_authenticated_and_native_evidence_retained(tenant_co
                 ))
             assert admin.get("/api/sources/msrc").json()["automatic_enabled"]
 
-            for vendor in sorted(NATIVE | ARCHIVE):
+            for vendor in sorted(NATIVE | PUBLIC):
                 assert viewer.put(f"{path}/{vendor}/disabled", headers=viewer_csrf).status_code == 403
                 assert admin.put(f"{path}/{vendor}/disabled").status_code == 403
                 assert admin.put(f"{path}/{vendor}/disabled", headers=admin_csrf).json() == {"enabled": False}
-            assert admin.put(f"{path}/mikrotik/enabled", headers=admin_csrf).status_code == 404
+            assert admin.put(f"{path}/extreme/enabled", headers=admin_csrf).status_code == 404
             rows = admin.get(path).json()["items"]
             assert all(not row["enabled"] for row in rows)
             health = admin.get("/api/context").json()["source_health_by_vendor"]

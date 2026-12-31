@@ -169,8 +169,7 @@ export const ReportMailSend=forwardRef(function ReportMailSend({kind,advisory,cu
     <p>{recipients.length} of 10 recipients</p>
     {recipients.length>0&&<ul>{recipients.map(entry=><li key={entry.key} style={{overflowWrap:"anywhere"}}>{entry.label} <Button size="sm" kind="ghost" onClick={()=>setRecipients(previous=>previous.filter(value=>value.key!==entry.key))}>Remove</Button></li>)}</ul>}
    </>}
-   <p>{kind==='notification'?'This one-time email describes current affected devices.':kind==='internal'?'This report contains internal work information. Review the recipient carefully.':'The email includes only the selected customer’s information.'}</p>
-   <p>A preview will be prepared before sending. No subscription will be created.</p>
+   <p>{kind==='notification'?'Preview an email about current affected devices before sending. No subscription is created.':kind==='internal'?'Preview internal work information before sending; verify the recipient. No subscription is created.':'Preview only the selected customer’s totals before sending (no device names or internal notes). No subscription is created.'}</p>
   </>}
   {preview&&<>
    <div style={{overflowWrap:"anywhere"}}><p><strong>To:</strong> {!notification&&preview.recipient}</p>

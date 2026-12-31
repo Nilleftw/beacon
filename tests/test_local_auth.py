@@ -48,6 +48,10 @@ def test_local_mode_is_explicit_and_rejects_development_auth(monkeypatch: pytest
     monkeypatch.delenv("BEACON_LOCAL_ALTERNATE_ORIGIN", raising=False)
     assert LocalAuthSettings.from_env().username == "operator"
     assert LocalAuthSettings.from_env().session_minutes == 480
+    assert LocalAuthSettings.from_env().deployment_maximum_minutes is None
+    monkeypatch.setenv("BEACON_LOCAL_SESSION_MINUTES", "480")
+    assert LocalAuthSettings.from_env().deployment_maximum_minutes == 480
+    monkeypatch.delenv("BEACON_LOCAL_SESSION_MINUTES")
     assert LocalAuthSettings.from_env().allowed_origins == ("https://beacon.example",)
     monkeypatch.setenv("BEACON_LOCAL_ALTERNATE_ORIGIN", "https://proxy.example")
     assert LocalAuthSettings.from_env().allowed_origins == (
@@ -73,6 +77,7 @@ def test_local_mode_is_explicit_and_rejects_development_auth(monkeypatch: pytest
     monkeypatch.delenv("BEACON_LOCAL_ALTERNATE_ORIGIN")
     monkeypatch.setenv("BEACON_LOCAL_SESSION_MINUTES", "240")
     assert LocalAuthSettings.from_env().session_minutes == 240
+    assert LocalAuthSettings.from_env().deployment_maximum_minutes == 240
     for invalid in ("0", "14", "481", "text", "024", "999999"):
         monkeypatch.setenv("BEACON_LOCAL_SESSION_MINUTES", invalid)
         with pytest.raises(RuntimeError, match="session duration"):

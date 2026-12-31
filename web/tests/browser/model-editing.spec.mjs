@@ -74,8 +74,15 @@ for(const width of [1440,1065,390,320])test('Inventory batch picker scopes model
  const choice=dialog.getByRole('option',{name:other.name,exact:true});
  await expect(choice).toBeVisible();
  await expect(dialog.getByRole('option',{name:source.name,exact:true})).toHaveCount(0);
+ // A filtered/async catalogue must never leave the active descendant pointing
+ // to a removed option; keyboard navigation must still select the current list.
+ const liveActive=()=>model.evaluate(input=>{
+  const active=input.getAttribute('aria-activedescendant');
+  return !active||document.getElementById(active)?.getAttribute('role')==='option';
+ });
+ await expect.poll(liveActive).toBe(true);
  await page.screenshot({path:info.outputPath('batch-model-search.png'),animations:'disabled'});
- await model.press('ArrowDown');await model.press('Enter');
+ await model.press('ArrowDown');await expect.poll(liveActive).toBe(true);await model.press('Enter');
  await expect(model).toHaveValue(other.name);
  await dialog.getByRole('button',{name:'Clear selected item',exact:true}).click();
  await expect(model).toHaveValue('');

@@ -1,10 +1,10 @@
-import {isPanOS,isPublicNetworkProduct} from './firmware-releases.mjs';
+import {isPanOS,isPublicNetworkProduct,isIosXe,isClassicIos} from './firmware-releases.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {ComboBox} from '@carbon/react';
-import {isFortios,deviceFirmwareVersions,fortiosVersionsWithoutModel,firmwareLabel,recordedFirmwareOptions} from './firmware-releases.mjs';
+import {isFortios,deviceFirmwareVersions,isMeraki,fortiosVersionsWithoutModel,firmwareLabel,recordedFirmwareOptions} from './firmware-releases.mjs';
 
 // Keep catalogue observations intact; allow explicit custom entry only on device forms.
-export function FirmwarePicker({id,items,value,onChange,disabled=false,helperText,formatVersion=item=>item,placeholder='Search firmware versions',allowCustom=false,onUnlistedEnter}){
+export function FirmwarePicker({id,items,value,onChange,disabled=false,helperText,formatVersion=item=>item,placeholder='Search firmware versions',allowCustom=false,required=false}){
  const [browseByTouch,setBrowseByTouch]=useState(false);
  const field=useRef(null);
  useEffect(()=>{
@@ -38,7 +38,7 @@ export function FirmwarePicker({id,items,value,onChange,disabled=false,helperTex
   // Carbon moves focus to the input when the chevron opens the list. On touch,
   // let users browse without popping up the keyboard. Tapping the text still searches.
   onToggleClick={event=>setBrowseByTouch(event.nativeEvent.pointerType==='touch')}
-  inputProps={{maxLength:allowCustom?80:undefined,inputMode:browseByTouch?'none':undefined,onPointerDown:()=>setBrowseByTouch(false)}}
+  inputProps={{'aria-required':required||undefined,maxLength:allowCustom?80:undefined,inputMode:browseByTouch?'none':undefined,onPointerDown:()=>setBrowseByTouch(false)}}
   shouldFilterItem={allowCustom?match:({item,inputValue})=>!inputValue||inputValue===selectedLabel||formatVersion(item).toLowerCase().includes(inputValue.trim().toLowerCase())}
   onChange={({selectedItem,inputValue})=>{
    if(selectedItem!=null&&items.includes(selectedItem))onChange(selectedItem);
@@ -48,15 +48,12 @@ export function FirmwarePicker({id,items,value,onChange,disabled=false,helperTex
  if(!allowCustom)return picker;
  return <div onKeyDownCapture={event=>{
   if(event.target!==field.current||event.key!=='Enter'||event.nativeEvent.isComposing)return;
-  // Selection never implicitly submits the form. Only an unlisted nonempty
-  // observation in the edit form may explicitly invoke its save handler.
+  // Selection and custom entry update the draft; an explicit form action saves it.
   event.preventDefault();
-  const raw=event.target.value.trim();
-  if(raw&&!items.some(item=>match({item,inputValue:raw})))onUnlistedEnter?.(raw);
  }}>{picker}</div>;
 }
 
-export function DeviceFirmwarePicker({id,vendor,product,model,recorded,value,onChange,disabled,onUnlistedEnter}){
+export function DeviceFirmwarePicker({id,vendor,product,model,recorded,value,onChange,disabled}){
  const scoped=deviceFirmwareVersions(vendor,product,model);
  const unverified=isFortios(vendor,product)&&!model?.trim()&&!scoped.length;
  const releases=unverified?fortiosVersionsWithoutModel():scoped;
@@ -64,9 +61,14 @@ export function DeviceFirmwarePicker({id,vendor,product,model,recorded,value,onC
   const label=firmwareLabel(vendor,product,version,model);
   return label==='Unrecognized'?version:label;
  };
- const entryHelp=onUnlistedEnter?'No match? Press Enter to save the typed version.':'Type an unlisted version and press Enter.';
- const helperText=isPanOS(vendor,product)?(scoped.length?'Documented releases in compatible trains. Upgrade path unverified. ':'Model compatibility unknown. ')+entryHelp:isPublicNetworkProduct(vendor,product)?(scoped.length?'Documented vendor releases. Upgrade path unverified. ':'No documented releases for this selection. ')+entryHelp:!product?undefined:(unverified?'Model compatibility is unverified. ':'')+entryHelp;
+ const releaseOnly=isMeraki(vendor,product)||['mikrotik','netgate'].includes(String(vendor).toLowerCase());
+ const helperText=!product?undefined:releaseOnly?(scoped.length?
+  'Documented vendor releases; model compatibility and upgrade path not verified.':'No documented releases for this selection.'):
+  isPanOS(vendor,product)?(scoped.length?'Documented releases in compatible trains. Upgrade path unverified.':'Model compatibility unknown.'):
+  (isIosXe(vendor,product)||isClassicIos(vendor,product)||isPublicNetworkProduct(vendor,product))?
+   (scoped.length?'Documented vendor releases. Upgrade path unverified.':'No documented releases for this selection.'):
+   unverified?'Model compatibility is unverified.':!releases.length?'No documented releases for this selection.':undefined;
  return <FirmwarePicker id={id} items={recordedFirmwareOptions(value||recorded,releases,formatVersion)} value={value||null}
   onChange={onChange} disabled={disabled} formatVersion={formatVersion}
-  allowCustom onUnlistedEnter={onUnlistedEnter} placeholder="Search or enter a version" helperText={helperText}/>;
+  required allowCustom placeholder={product?'Search or enter a version':'Select a software family first'} helperText={helperText}/>;
 }

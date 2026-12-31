@@ -41,14 +41,18 @@ for(const width of [1512,390,320])test('CMDB approvals survive edits but do not 
  await page.locator('input[type=file]').setInputFiles({name:'lab.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
  await button('Preview CSV').click();
  await expect(page.getByText('7.4.13 build 0000',{exact:true})).toBeVisible();
+ await expect(button('Preview CSV')).toHaveClass(/cds--btn--primary/);
+ await expect(button('Import 0 approved devices')).toHaveClass(/cds--btn--secondary/);
  await expect(page.locator('html')).toHaveClass(/cds--g100/);
  await page.screenshot({path:info.outputPath('cmdb-build.png'),fullPage:true,animations:'disabled'});
  await page.locator('label[for="import-all-customers"]').click();
  const sites=page.locator('#import-all-sites');
  await sites.press('Space');
  await expect(button('Import 1 approved device')).toBeEnabled();
+ await expect(button('Import 1 approved device')).toHaveClass(/cds--btn--primary/);
+ await expect(button('Preview CSV')).toHaveClass(/cds--btn--secondary/);
  // Edit the actual device row and return to what was already approved.
- await button('Edit device fields on row 4').press('Enter');
+ await button('Edit fields on row 4').press('Enter');
  await expect(page.getByRole('dialog')).toBeVisible();
  const picker=page.locator('#import-firmware-picker');
  await picker.fill('2933');
@@ -64,6 +68,8 @@ for(const width of [1512,390,320])test('CMDB approvals survive edits but do not 
  await expect(page.getByRole('checkbox',{name:'Create Shared site',exact:true})).toBeChecked();
  await page.getByRole('button',{name:/^OTHER /}).click();
  await expect(page.getByRole('checkbox',{name:'Create New site',exact:true})).not.toBeChecked();
+ await expect(page.getByRole('group',{name:/^New sites for SAMPLE/})).toBeVisible();
+ await expect(page.getByRole('group',{name:/^New sites for OTHER/})).toBeVisible();
  await page.screenshot({path:info.outputPath('destination-review.png'),fullPage:true,animations:'disabled'});
  await expect(button('Import 1 approved device')).toBeEnabled();
  await button('Import 1 approved device').click();

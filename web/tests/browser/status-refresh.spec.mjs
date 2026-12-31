@@ -28,7 +28,9 @@ for(const width of [1440,1056,390,320])for(const overview of [true,false]){
   await expect(table).toContainText('Synthetic advisory');
   if(!overview){
    await page.getByRole('button',{name:'Filter advisories',exact:true}).click();
-   await page.getByRole('group',{name:'Vendor',exact:true}).getByText('Fortinet',{exact:true}).click();
+   await page.getByRole('combobox',{name:/^Vendor Total items selected/}).click();
+   await page.getByRole('option',{name:'Fortinet',exact:true}).click();
+   await page.getByRole('combobox',{name:/^Vendor Total items selected/}).press('Escape');
    await page.getByRole('button',{name:'Close filters'}).click();
    await page.getByRole('searchbox').fill('Synthetic');
    if(width>=1056)await table.getByRole('button',{name:'Advisory title',exact:true}).press('Enter');

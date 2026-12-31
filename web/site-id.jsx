@@ -17,5 +17,5 @@ export function CustomerSiteValue({customer,code,name}){
 
 export function siteFilterValue(customer,site,code,customerName){
  if(!site||!code)return [];
- return {value:JSON.stringify([customer,site]),label:code+' · '+customerName};
+ return {value:JSON.stringify([customer,site]),label:code+', '+customerName};
 }

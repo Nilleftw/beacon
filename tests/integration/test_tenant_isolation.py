@@ -2444,6 +2444,7 @@ def test_local_activity_only_renews_a_live_current_session(tenant_context):
             connection.execute(update(AuthSession).values(
                 created_at=AuthSession.created_at - shift, expires_at=AuthSession.expires_at - shift,
                 absolute_expires_at=AuthSession.absolute_expires_at - shift,
+                last_activity_at=AuthSession.last_activity_at - shift,
             ))
 
     with TestClient(create_production_app(settings), base_url=origin) as client:
@@ -6010,7 +6011,14 @@ def test_operator_model_replacement_is_atomic_and_keeps_firmware(tenant_context)
         conn.execute(update(Tenant).where(Tenant.id == tenant_b).values(retired_at=datetime.now(UTC)))
     first = catalogue_device_page(app, operator_a, tenant_a, old["id"], limit=1, offset=0)
     second = catalogue_device_page(app, operator_a, tenant_a, old["id"], limit=1, offset=1)
-    assert first["model"] == old and first["total"] == second["total"] == 2
+    assert old["active_devices"] == 2
+    assert first["model"] == {**old, "active_devices": 1} and first["total"] == second["total"] == 2
+    with owner.begin() as conn:
+        conn.execute(update(Asset).where(Asset.id == asset_ids[0][1]).values(retired_at=datetime.now(UTC)))
+    retired = next(row for row in catalog_for_operator(app, operator_a, tenant_a) if row["id"] == old["id"])
+    assert retired["active_devices"] == 0 and retired["devices"] == 2
+    with owner.begin() as conn:
+        conn.execute(update(Asset).where(Asset.id == asset_ids[0][1]).values(retired_at=None))
     assert first["has_more"] and not second["has_more"]
     assert {row["id"] for row in first["items"] + second["items"]} == {item[1] for item in asset_ids}
     assert sum(row["retired_at"] is not None for row in first["items"] + second["items"]) == 1
@@ -8140,3 +8148,49 @@ def test_security_settings_and_shared_password_backoff(tenant_context):
         with owner.begin() as conn:
             conn.execute(text("UPDATE local_login_policy SET failed_attempts=5, "
                               "initial_seconds=60, maximum_minutes=15"))
+
+
+def test_assessed_model_advisory_scope(tenant_context):
+    from beacon.advisory_status import CatalogIndices, advisory_status
+
+    owner, app, a, b, local, (foreign, viewer) = tenant_context
+    import_csaf(owner, CSAF_RAW, CSAF_URL)
+    models = [(a, local, "Model-One", "7.4.9", "East"),
+              (a, local, "Model-Two", "7.4.9", "West"),
+              (b, foreign, "Model-Private", "7.4.9", "East")]
+    for tenant, principal, model, version, team in models:
+        site = create_site(app, principal, tenant, model)
+        asset = create_asset(app, principal, tenant, AssetInput(
+            site, model, "fortinet", "fortimanager", version, model=model,
+        ))
+        evaluate_asset(app, principal, tenant, asset, "fortinet", "FG-IR-26-247")
+        with owner.begin() as conn:
+            conn.execute(update(Asset).where(Asset.id == asset).values(responsible_team=team))
+    first = ("fortinet", "fortimanager", "Model-One")
+    second = ("fortinet", "fortimanager", "Model-Two")
+    hidden = ("fortinet", "fortimanager", "Model-Private")
+    all_status = advisory_status(app, viewer, None, CatalogIndices())
+    assert all_status["assessed_models"] == [first, second]
+    assert all_status["items"][0]["open_decisions"] == 2
+    scoped = advisory_status(app, viewer, "East", CatalogIndices(), models=(first,))
+    assert scoped["items"][0]["open_decisions"] == 1
+    assert advisory_status(app, viewer, "East", CatalogIndices(), models=(second,))["items"] == []
+    assert advisory_status(app, viewer, None, CatalogIndices(), models=(hidden,))["items"] == []
+    assert advisory_status(app, foreign, None, CatalogIndices())["assessed_models"] == [hidden]
+    conf = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"], a, viewer.id)
+    with TestClient(create_app(conf)) as client:
+        path = "/api/msp/advisory-status"
+        assert client.get(path, params={"assessed_models": json.dumps(first)}).json()["items"][0][
+            "open_decisions"] == 1
+        assert client.get(path, params={"assessed_models": json.dumps(hidden)}).json()["items"] == []
+        assert client.get(path, params={"assessed_models": "invalid"}).status_code == 422
+        assert client.get(path, params=[("assessed_models", json.dumps(first))] * 51).status_code == 422
+        assert client.get(path, params={"assessed_models": json.dumps(first),
+                                        "workspace_id": b}).status_code == 403
+        # A later inventory observation retains the selected model but changes its
+        # assessment to pending recheck instead of inferring no exposure.
+        with owner.begin() as conn:
+            conn.execute(update(Asset).where(Asset.tenant_id == a, Asset.model == first[2])
+                         .values(version="7.4.10"))
+        recheck = client.get(path, params={"assessed_models": json.dumps(first)}).json()["items"][0]
+        assert recheck["pending_recheck"] == 1 and recheck["open_decisions"] == 0

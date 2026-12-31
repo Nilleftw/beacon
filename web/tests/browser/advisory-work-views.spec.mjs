@@ -1,4 +1,8 @@
 import {expect,test} from '@playwright/test';
+import {createRequire} from 'node:module';
+import fs from 'node:fs/promises';
+const ace=process.env.ACE_MODULE?createRequire(import.meta.url)(process.env.ACE_MODULE):null;
+if(ace){test.beforeAll(()=>ace.initialize());test.afterAll(()=>ace.close());}
 
 const titles=['Older open gateway advisory','Recent completed advisory','Recent review advisory','Recent unassessed advisory','Recent assessed but unmatched advisory'];
 const cases=titles.map((title,i)=>({title,vendor:'fortinet',advisory_id:'TEST-'+i,
@@ -134,10 +138,52 @@ for(const width of [1512,1065,390,320])test('active and completed work is clear 
  const toggle=page.getByRole('button',{name:'Filter advisories',exact:true});
  await toggle.click();
  const panel=page.getByRole('complementary',{name:'Advisory filters'});
- const recent=panel.getByText('Last 90 days',{exact:true});
- await recent.click();
+ await panel.getByRole('combobox',{name:'Published',exact:true}).click();
+ await panel.getByRole('option',{name:'Last 90 days',exact:true}).click();
  await expect(row(0)).toHaveCount(0);
  await panel.getByRole('button',{name:'Close filters',exact:true}).click();
  await page.getByRole('button',{name:'Reset filters',exact:true}).click();
  await expect(row(0)).toBeVisible();
+});
+
+for(const width of [1280,390,320])test('published menu remains pointer-selectable with short results at '+width,async({page},info)=>{
+ await page.setViewportSize({width,height:720});
+ await page.clock.setFixedTime(new Date('2026-12-21T17:00:00Z'));
+ await page.route(/\/(?:auth|api)\//,route=>{
+  const u=new URL(route.request().url()),items=items=>route.fulfill({json:{items,has_more:false}});
+  switch(u.pathname){
+   case '/auth/session':return route.fulfill({json:{authenticated:true}});
+   case '/api/msp/workspaces':return items([{id:'lab'}]);
+   case '/api/advisories':return items(cases);
+   case '/api/msp/advisory-status':return items(statuses);
+   default:return items([]);
+  }
+ });
+ await page.goto('/#/advisories');
+ const table=page.getByRole('table',{name:'Advisories',exact:true});
+ await expect(table.locator('tbody tr')).toHaveCount(2);
+ await page.getByRole('button',{name:'Filter advisories',exact:true}).click();
+ const panel=page.getByRole('complementary',{name:'Advisory filters'});
+ const published=panel.getByRole('combobox',{name:'Published',exact:true});
+ await published.click();
+ await page.screenshot({path:info.outputPath('published-open-dark.png'),animations:'disabled'});
+ if(ace){const report=await ace.scan(page,'published-open-'+width);await fs.writeFile(info.outputPath('native-ace.json'),JSON.stringify(report));console.log('ACE',width,JSON.stringify(report.summary.counts));expect(report.summary.counts.violation).toBe(0);}
+ await panel.getByRole('option',{name:'Last 7 days',exact:true}).click();
+ await expect(published).toContainText('Last 7 days');
+ await expect(table.locator('tbody tr')).toHaveCount(1);
+ await published.click();
+ await panel.getByRole('option',{name:'Last 90 days',exact:true}).click();
+ await expect(published).toContainText('Last 90 days');
+ await published.press('Enter');
+ await panel.getByRole('option',{name:'Custom',exact:true}).click();
+ await expect(published).toContainText('Custom');
+ await panel.getByLabel(/^From date/).fill('2026-12-19');
+ await panel.getByLabel(/^To date/).fill('2026-12-19');
+ await expect(table.locator('tbody tr')).toHaveCount(1);
+ await published.press('Enter');
+ await published.press('Home');
+ await published.press('Enter');
+ await expect(published).toContainText('Any date');
+ await expect(table.locator('tbody tr')).toHaveCount(2);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });

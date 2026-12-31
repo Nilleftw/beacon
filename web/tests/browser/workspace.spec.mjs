@@ -141,7 +141,7 @@ test('the built Carbon pilot renders the scoped inventory and documented firmwar
  await expect(inventory.getByText('outside-team.example',{exact:true})).toBeVisible();
  await teamPicker.click();
  await page.getByRole('option',{name:team,exact:true}).click();
- const firmware=page.getByRole('tab',{name:'Firmware catalog',exact:true});
+ const firmware=page.getByRole('tab',{name:'Firmware',exact:true});
  await firmware.click();
  await expect(firmware).toHaveAttribute('aria-selected','true');
  await expect(page).toHaveURL(/#\/assets\/firmware$/);
@@ -334,26 +334,33 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  const table=page.getByRole('table',{name:'Advisories',exact:true});
  await expect(table).toBeVisible();
  const panel=page.getByRole('complementary',{name:'Advisory filters'});
- const work=panel.getByRole('group',{name:'Work',exact:true});
- const published=panel.getByRole('group',{name:'Published',exact:true});
- const radio=(group,value)=>group.locator('input[type="radio"][value="'+value+'"]');
- const workChoice=value=>work.getByRole('checkbox',{name:value==='review'?'Needs review':'Unresolved',exact:true});
+ const work=panel.getByRole('combobox',{name:/^Work/});
+ const published=panel.getByRole('combobox',{name:'Published',exact:true});
+ const workMenu=panel.getByRole('listbox',{name:/^Work/});
+ const workChoice=value=>workMenu.getByRole('option',{name:value==='review'?'Needs review':'Unresolved',exact:true});
+ const periodLabels={any:'Any date',7:'Last 7 days',30:'Last 30 days',custom:'Custom'};
  const choose=async(group,value)=>{
+  await group.press('Enter');
   if(group===work){
    for(const option of ['unresolved','review']){
     const field=workChoice(option);
-    if(await field.isChecked()!==(value===option))await field.press('Space');
+    if((await field.getAttribute('aria-selected')==='true')!==(value===option))await field.click();
    }
+   await work.press('Escape');
    return;
   }
-  const id=await radio(group,value).getAttribute('id');
-  await group.locator('label[for="'+id+'"]').click();
+  await panel.getByRole('option',{name:periodLabels[value],exact:true}).click();
+ };
+ const expectWorkSelected=async value=>{
+  await work.press('Enter');
+  await expect(workChoice(value)).toHaveAttribute('aria-selected','true');
+  await work.press('Escape');
  };
  const tableFilter=page.getByRole('button',{name:'Filter advisories',exact:true});
  await expect(work).toBeHidden();
  await tableFilter.press('Enter');
- await expect(work.locator(':checked')).toHaveCount(0);
- await expect(radio(published,'any')).toBeChecked();
+ await expect(work.getByText('All',{exact:true})).toBeVisible();
+ await expect(published.getByText('Any date',{exact:true})).toBeVisible();
  await expect(table.getByText('Synthetic active',{exact:true})).toBeVisible();
  for(const mode of ['unresolved','review']){
   await choose(work,mode);
@@ -368,19 +375,21 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  await expect(table.getByText('Synthetic unassessed',{exact:true})).toHaveCount(0);
  await expect(table.getByText(/^Synthetic review for/)).toBeVisible();
  await choose(work,'review');
- const vendor=panel.getByRole('group',{name:'Vendor',exact:true});
- await vendor.getByText('Fortinet',{exact:true}).click();
- await expect(vendor.getByRole('button',{name:'Reset Vendor filter',exact:true})).toBeVisible();
+ const vendor=panel.getByRole('combobox',{name:/^Vendor Total items selected/});
+ await vendor.click();
+ await panel.getByRole('option',{name:'Fortinet',exact:true}).click();
+ await expect(vendor).toHaveAccessibleName(/Total items selected: 1/);
+ await vendor.press('Escape');
  await expect(published.getByRole('button')).toHaveCount(0);
- await published.locator(':checked').press('Escape');
+ await published.press('Escape');
  await expect(table.locator('tbody > tr')).toHaveCount(1);
  await table.getByRole('link',{name:'Open FG-IR-26-903',exact:true}).click();
  await page.getByRole('link',{name:'Back to Advisories',exact:true}).click();
  await tableFilter.click();
- await expect(workChoice('review')).toBeChecked();
- await expect(radio(published,'7')).toBeChecked();
+ await expectWorkSelected('review');
+ await expect(published.getByText('Last 7 days',{exact:true})).toBeVisible();
  await expect(table.locator('tbody > tr')).toHaveCount(1);
- await published.locator(':checked').press('Escape');
+ await published.press('Escape');
  await page.getByRole('button',{name:'Reset filters',exact:true}).click();
  await tableFilter.click();
  await choose(work,'all');
@@ -393,16 +402,16 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  await page.getByLabel('To date (Stockholm)',{exact:true}).fill('2026-03-03');
  await expect(table.getByText('Synthetic active',{exact:true})).toBeVisible();
  await expect(table.getByText('Synthetic done',{exact:true})).toHaveCount(0);
- await published.locator(':checked').press('Escape');
+ await published.press('Escape');
  await page.getByRole('searchbox').fill('does not match');
  const emptyMessage=page.getByText('No advisories match these filters.',{exact:true});
  const widen=page.getByRole('button',{name:'Search all advisories',exact:true});
  const zero=page.getByRole('status',{name:'Advisories result count'});
- await expect(zero).toHaveText(/^0 matching advisories \(\d+ total\)$/);
+ await expect(zero).toHaveCount(0);
+ await expect(table).toHaveCount(0);
  await expect(widen).toBeVisible();
- const [messageBox,actionBox,countBox]=await Promise.all([emptyMessage.boundingBox(),widen.boundingBox(),zero.boundingBox()]);
+ const [messageBox,actionBox]=await Promise.all([emptyMessage.boundingBox(),widen.boundingBox()]);
  expect(actionBox.y).toBeGreaterThan(messageBox.y+messageBox.height);
- expect(countBox.y).toBeGreaterThan(actionBox.y+actionBox.height);
  await widen.press('Enter');
  const all=page.getByRole('tab',{name:'All',exact:true});
  await expect(all).toBeFocused();
@@ -415,10 +424,10 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
  await expect(page.getByRole('searchbox')).toHaveValue('does not match');
  await page.getByRole('searchbox').fill('');
  await tableFilter.click();
- await expect(work.locator(':checked')).toHaveCount(0);
- await expect(radio(published,'any')).toBeChecked();
+ await expect(work.getByText('All',{exact:true})).toBeVisible();
+ await expect(published.getByText('Any date',{exact:true})).toBeVisible();
  await choose(work,'all');
- await published.locator(':checked').press('Escape');
+ await published.press('Escape');
  const row=text=>table.getByRole('row').filter({hasText:text});
  const numbers=r=>r.locator('td[data-table-column="remainingCount"]');
  await expect(numbers(row('Synthetic active'))).toHaveText(['7']);
@@ -437,12 +446,12 @@ test('advisory counts keep fixed meanings and separate zero from no assessment',
    expect(panelBox.x).toBeGreaterThanOrEqual(0);
    expect(panelBox.x+panelBox.width).toBeLessThanOrEqual(width);
    await choose(work,'review');
-   await expect(workChoice('review')).toBeChecked();
+   await expectWorkSelected('review');
    await choose(published,'30');
-   await expect(radio(published,'30')).toBeChecked();
+   await expect(published.getByText('Last 30 days',{exact:true})).toBeVisible();
    await choose(published,'any');
    await choose(work,'all');
-   await published.locator(':checked').press('Escape');
+   await published.press('Escape');
    await expect(panel).toBeHidden();
    await expect(sortAndFilter).toHaveAttribute('aria-expanded','false');
    await expect(row('Synthetic active')).toContainText('Work remaining: 7');
@@ -759,14 +768,22 @@ test('Fixed and editable Not applicable share completed-status typography',async
   await expect(fixed).toBeVisible();
   await expect(select).toBeEnabled();
   await expect(select.locator('.cds--list-box__label')).toHaveText('Not applicable');
-  expect(await style(fixed)).toEqual(await style(select.locator('.cds--list-box__label')));
+  const editableText=select.locator('.advisory-completed-label > span');
+  await expect(editableText).toHaveText('Not applicable');
+  expect(await style(fixed)).toEqual(await style(editableText));
   if(width<=390){
-   const relativeTop=locator=>locator.evaluate(el=>{
+   const relativeTextTop=locator=>locator.evaluate(el=>{
+    const heading=el.closest('.advisory-device-compact-heading');
+    const textRange=document.createRange();textRange.selectNodeContents(el);
+    return textRange.getBoundingClientRect().top-heading.querySelector('strong').getBoundingClientRect().bottom;
+   });
+   expect(await relativeTextTop(fixed)).toBeCloseTo(await relativeTextTop(editableText),0);
+   expect(await relativeTextTop(fixed)).toBeGreaterThanOrEqual(0);
+   const relativeIconTop=locator=>locator.evaluate(el=>{
     const heading=el.closest('.advisory-device-compact-heading');
     return el.getBoundingClientRect().top-heading.querySelector('strong').getBoundingClientRect().bottom;
    });
-   expect(await relativeTop(fixed)).toBeCloseTo(await relativeTop(select),0);
-   expect(await relativeTop(fixed)).toBeGreaterThanOrEqual(0);
+   expect(await relativeIconTop(fixedRow.locator('.advisory-completion-icon'))).toBeCloseTo(await relativeIconTop(select.locator('.advisory-completion-icon')),0);
   }
   expect(await fixedRow.getByRole('combobox').count()).toBe(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
@@ -843,6 +860,7 @@ test('recorded firmware becomes Fixed once reassessed, without a new status deci
  await actions.click();
  await page.getByRole('menuitem',{name:'Change firmware',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:/Record installed firmware/});
+ await expect(dialog.getByText('Updates Beacon’s recorded version, not the device. Queues a new assessment without closing this advisory.',{exact:true})).toBeVisible();
  await dialog.getByRole('combobox').fill('7.6.8');
  await dialog.getByRole('option',{name:'7.6.8 build 3744',exact:true}).click();
  await dialog.getByRole('button',{name:'Save firmware',exact:true}).click();

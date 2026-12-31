@@ -151,9 +151,10 @@ def restore_drill(project: str, port: int, password: str) -> int:
         print("Synthetic database restore failed.", file=sys.stderr)
         return 2
     tables = sorted(set(Base.metadata.tables) | {
-        "local_login_policy", "local_login_attempts", "local_login_rate_windows", "entra_advisory_accounts",
+        "session_policy", "local_login_policy", "local_login_attempts", "local_login_rate_windows",
+        "entra_advisory_accounts",
         "personal_advisory_subscriptions", "personal_advisory_jobs", "personal_advisory_tokens",
-        "assignment_notices", "assignment_notice_preferences",
+        "assignment_notices", "assignment_notice_preferences", "api_tokens", "api_token_intake",
     })
     counts: list[dict[str, int]] = []
     for database in ("beacon_test", "beacon_restore_check"):
@@ -336,10 +337,12 @@ def main() -> int:
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_role))
             )
             for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+                "SELECT, INSERT, UPDATE(revoked_at,last_used_at,rate_minute,rate_count) ON api_tokens",
+                "SELECT, UPDATE(rate_minute,rate_count) ON api_token_intake",
                 "SELECT, UPDATE(enabled, ready) ON cve_selection",
                 "SELECT, UPDATE(recovery_requested) ON cve_archive_download",
                 "SELECT, UPDATE(enabled) ON native_vendor_modules",
-                "SELECT, UPDATE(products, generation) ON vendor_product_settings",
+                "SELECT, UPDATE(products, excluded_products, generation) ON vendor_product_settings",
                 "SELECT ON vendor_catalog_snapshots",
                 "EXECUTE ON FUNCTION public.bind_entra_advisory(uuid,uuid,uuid,text)",
                 "EXECUTE ON FUNCTION public.entra_mail_permissions(uuid,uuid)",
@@ -471,6 +474,9 @@ def main() -> int:
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, UPDATE ON local_login_policy TO {}"
+            ).format(sql.Identifier(app_role)))
+            connection.execute(sql.SQL(
+                "GRANT SELECT, UPDATE(idle_minutes, maximum_minutes) ON session_policy TO {}"
             ).format(sql.Identifier(app_role)))
             connection.execute(sql.SQL(
                 "GRANT SELECT, INSERT, UPDATE ON local_login_attempts, local_login_rate_windows, "

@@ -84,12 +84,18 @@ def test_catalog_generation_respects_default_and_explicit_preferences(
 
 def test_catalog_capability_follows_verified_adapters():
     assert catalog_kind("fortinet", "fortios") == "firmware"
+    for product in ("fortimail", "fortiproxy", "fortiweb"):
+        assert catalog_kind("fortinet", product) == "firmware"
+    for product in ("fortiadc", "fortipam", "fortideceptor"):
+        assert catalog_kind("fortinet", product) == "firmware"
+    assert catalog_kind("fortinet", "fortisandbox") == "none"
     assert catalog_kind("fortinet", "forticlient_ems") == "software"
     assert catalog_kind("fortinet", "forticlient") == "none"
     assert catalog_kind("cisco", "asa") == "firmware"
     assert catalog_kind("cisco", "ftd") == "firmware"
     assert catalog_kind("cisco", "ise") == "software"
-    assert catalog_kind("cisco", "ios_xe") == "none"
+    assert catalog_kind("cisco", "ios_xe") == "firmware"
+    assert catalog_kind("cisco", "ios") == "firmware"
     assert catalog_kind("palo_alto", "pan-os") == "firmware"
     assert catalog_kind("juniper", "junos os evolved") == "firmware"
     assert catalog_kind("ubiquiti", "unifi switches") == "firmware"
@@ -118,3 +124,12 @@ def test_outside_history_tracked_cisco_changes_still_eligible():
         tracked=frozenset({"2023/known.json"}),
     )
     assert paths == ["2023/known.json"] and pending == 1
+
+
+def test_excluded_software_lifecycle_rows_are_retained_without_refresh():
+    active = {"product": "Junos OS", "branch": "26.1", "general_end_of_support": "2029-01-01"}
+    excluded = {"product": "Junos OS Evolved", "branch": "25.1", "general_end_of_support": "2028-01-01"}
+    fresh = {"models": [], "releases": [], "software_lifecycle": [active]}
+    prior = {"models": [], "releases": [], "software_lifecycle": [excluded]}
+    result = retain_excluded_catalog("juniper", fresh, prior, ProductPolicy(frozenset({"junos os"}), 1))
+    assert result["software_lifecycle"] == [active, excluded]

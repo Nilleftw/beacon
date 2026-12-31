@@ -6,7 +6,7 @@ device access, binaries or inventory writes are involved.
 
 ## Inventory
 
-**Inventory → Firmware catalog** groups releases by Vendor, Product, Branch
+**Inventory → Firmware** groups releases by Vendor, Product, Branch
 and Firmware. It starts without imported release records on a fresh database.
 Synchronized releases are source-backed; observed installed versions lacking
 an exact release match can appear as **Inventory only**. They do not gain
@@ -102,9 +102,12 @@ cannot start or configure a refresh.
 For a custom deployment, set `BEACON_FORTIOS_SYNC_DIR=/var/lib/beacon/fortios-sync`
 and mount the same dedicated volume at that path in web and the catalog worker.
 Both run as UID/GID 10001 and need write access to this mode-0700 control
-directory. Do not mount it into other services. Keep the actual release catalog
-volume read-only in web and the evaluator. Omit the control setting for an
-offline install; manual entry remains available.
+directory. The evaluator mounts the same directory read-only to verify recorded
+FortiMail, FortiProxy, FortiWeb, FortiADC, FortiPAM and FortiDeceptor release/build/model pairs using the retained
+product catalogs; it receives no additional credentials or internet access.
+Keep the FortiOS release catalog volume read-only in web and the evaluator.
+Offline Compose disables public workers and source requests while allowing web
+and evaluator to read retained evidence; manual entry remains available.
 
 The standard prebuilt Docker `compose.yaml` starts the catalog worker by default.
 Use it with the usual `.env` and run `docker compose up -d`; no additional
@@ -116,7 +119,7 @@ also disables the catalog worker. Manual entry remains available.
 ## Other product catalogs
 
 The same `fortios-catalog` worker polls verified product sources when
-`BEACON_FORTIOS_SYNC_DIR` is mounted. In **Settings → Sources → Vendor modules**,
+`BEACON_FORTIOS_SYNC_DIR` is mounted. In **Settings → Sources → Vendors**,
 expand a vendor and choose monitored products. Available catalogs for selected
 products synchronize automatically while that vendor is enabled. No separate
 catalog toggle or manual sync action is required. An unavailable status means
@@ -129,10 +132,21 @@ the deployment does not run the appropriate source or its state is unavailable.
 | Cisco ISE | [Official release notes](https://www.cisco.com/c/en/us/support/security/identity-services-engine/products-release-notes-list.html), general-availability history for 3.1–3.5 | Published base release/patch and date only; not a model-specific firmware choice, deployment compatibility, or fix threshold. |
 | FortiManager, FortiAnalyzer, FortiAuthenticator | Official release notes and explicit supported-model metadata | Retain only documented software/model relationships. |
 | FortiClient EMS | Official EMS release notes | Family-only records are not model-specific compatibility evidence. |
+| FortiMail | [Official appliance release notes](https://docs.fortinet.com/product/fortimail), exact build and physical model list | Preserves the published build spelling. Hypervisor rows do not identify individual VM license/SKU variants. |
+| FortiProxy | [Official release notes](https://docs.fortinet.com/product/fortiproxy), release-specific appliance and VM identifiers | Separate integrated Fortinet products are not appliance compatibility evidence. |
+| FortiWeb | [Official release notes](https://docs.fortinet.com/product/fortiweb), exact introduction build and release-specific supported hardware | Hypervisor and cloud rows do not identify individual VM model compatibility. |
+| FortiADC | [Official release notes](https://docs.fortinet.com/product/fortiadc), exact introduction build and supported hardware section | Hypervisor and cloud rows are not individual VM models. |
+| FortiPAM | [Official release notes](https://docs.fortinet.com/product/fortipam), exact release and hardware table | Commented-out rows are excluded; no VM or cloud license inference. |
+| FortiDeceptor | [Official release notes](https://docs.fortinet.com/product/fortideceptor), exact build and explicit FDC/FDR hardware models | Separate model prefixes are preserved; VM and integration rows are excluded. |
 | Cisco ASA | [Official ASA compatibility guide](https://www.cisco.com/c/en/us/td/docs/security/asa/compatibility/asamatrx.html) | Explicit supported combinations; not the Cisco Software Checker. |
+| [Cisco IOS](CISCO_CLASSIC_IOS_CATALOG.md) | Official classic IOS release notes and exact ordering PIDs | Selected Catalyst 2960-S/X/XR, 3560-X, 3750-X 15.2E releases only; no inferred upgrade path or binaries. |
+| [Cisco IOS XE](CISCO_IOSXE_CATALOG.md) | Official Catalyst 9200, 9300, 9500 and 9800 release notes and exact model introduction/support tables | 17.15 and 17.18 for 9200, 9300, 9500 and 9800; no binary availability, upgrade path, AP firmware or unreviewed platform compatibility. |
 | Cisco FTD | [Release builds](https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/roadmap/device-manager-new-features-by-release.html) and [Firepower 1000 compatibility data](https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html) | Bounded catalog reference only; not a general FTD build matcher or an automatic firmware suggestion. |
 
-FortiAP-C/-S/-U, Cisco IOS/IOS XE, Catalyst AP/controller relations and Meraki firmware catalog
-sync are not included in this set of adapters. FortiSwitchOS and FortiAP branch support dates are drawn from the existing public Fortinet lifecycle feed; FortiAP-W2 does not inherit FortiAP branch dates. A reviewed Cisco ISE 3.1–3.3 software end-of-support date and IOS XE 17.9 date are from explicit Cisco EoL notices. Missing dates remain unverified. The advisory source coverage
+FortiAP-C/-S/-U, classic Cisco IOS outside the documented fixed-switch scope, IOS XE outside the documented Catalyst scope, and Catalyst AP/controller relations are not included in this set of release adapters. The separate [public Meraki catalog](PUBLIC_VENDOR_CATALOG.md#meraki-mx-z-mr-and-ms) provides bounded release observations and exact documented model/version pairs for selected MX/Z/MR identities, not general Dashboard compatibility. [Meraki hardware lifecycle](MERAKI_LIFECYCLE.md) is available separately for exact selected model identities. FortiSwitchOS and FortiAP branch support dates are drawn from the existing public Fortinet lifecycle feed; FortiAP-W2 does not inherit FortiAP branch dates. A reviewed Cisco ISE 3.1–3.3 software end-of-support date and IOS XE 17.9 date are from explicit Cisco EoL notices. Missing dates remain unverified. The advisory source coverage
 is different from firmware catalog coverage; see [sources](SOURCES.md).
 Do not infer compatibility, a fix, exposure or lifecycle from a catalog listing.
+For FortiMail, FortiProxy, FortiWeb, FortiADC, FortiPAM and FortiDeceptor, a build-qualified observation is assessed
+as its release only when the exact retained source-backed product, build and
+model agree. Catalog evidence is not a vendor fix threshold. Changes in exact
+build recognition trigger the existing fingerprint-based reassessment queue.

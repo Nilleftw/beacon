@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, text
 
-EXPECTED_MIGRATION = "0118_archive_git"
+EXPECTED_MIGRATION = "0128_hpe_catalog_scope"
 TENANT_TABLES = (
     "tenants", "principal_grants", "sites", "assets", "findings", "evaluation_history",
     "workflow_events", "notification_outbox", "evaluation_jobs", "audit_events",
@@ -104,6 +104,15 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
         ))
         if not can_throttle_local_login:
             raise RuntimeError("production database role cannot throttle local login")
+        session_access = connection.execute(text("""
+            SELECT has_table_privilege(current_user,'public.session_policy','SELECT')
+               AND has_column_privilege(current_user,'public.session_policy','idle_minutes','UPDATE')
+               AND has_column_privilege(current_user,'public.session_policy','maximum_minutes','UPDATE'),
+               has_table_privilege(current_user,'public.session_policy','INSERT,DELETE,TRUNCATE')
+               OR has_column_privilege(current_user,'public.session_policy','singleton','UPDATE')
+        """)).one()
+        if not session_access[0] or session_access[1]:
+            raise RuntimeError("production session policy privileges are unsafe")
         account_access = connection.execute(text(
             "SELECT has_table_privilege(current_user, 'public.managed_local_accounts', 'SELECT') "
             "AND has_table_privilege(current_user, 'public.managed_local_roles', 'SELECT'), "
@@ -118,6 +127,17 @@ def verify_production_database(engine: Engine, *, manage_local_accounts: bool = 
             "AND has_table_privilege(current_user, 'public.managed_local_roles', 'INSERT')"
         )):
             raise RuntimeError("production local auth requires managed account write privileges")
+        bearer_access = connection.execute(text("""
+            SELECT has_table_privilege(current_user,'public.api_tokens','SELECT')
+                   AND has_table_privilege(current_user,'public.api_tokens','INSERT'),
+                   has_table_privilege(current_user,'public.api_tokens','DELETE,TRUNCATE')
+                   OR has_column_privilege(current_user,'public.api_tokens','digest','UPDATE')
+                   OR has_column_privilege(current_user,'public.api_tokens','scopes','UPDATE'),
+                   has_column_privilege(current_user,'public.api_tokens','revoked_at','UPDATE')
+                   AND has_column_privilege(current_user,'public.api_token_intake','rate_count','UPDATE')
+        """)).one()
+        if not bearer_access[0] or bearer_access[1] or not bearer_access[2]:
+            raise RuntimeError("production API token privileges are unsafe")
         can_read_kev = connection.scalar(text(
             "SELECT has_table_privilege(current_user, 'public.kev_snapshots', 'SELECT') "
             "AND has_table_privilege(current_user, 'public.kev_entries', 'SELECT')"

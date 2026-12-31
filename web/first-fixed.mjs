@@ -4,6 +4,17 @@ import {catalogRelease,panCompatibility} from './firmware-releases.mjs';
 export function firstFixed(advisory,f){
  const notConfirmed={reason:'Fix version not confirmed'};
  if(f.vendor!==advisory.vendorKey)return null;
+ const directSource=({hpe:'HPE CSAF',netgate:'Netgate signed advisory'})[f.vendor];
+ if(directSource){
+  if(f.match_state==='NOT_AFFECTED')return null;
+  const e=f.direct_first_fixed;
+  if(f.source_format!==(f.vendor==='hpe'?'HPE_CSAF':'NETGATE_ASC')||f.evaluation_stale!==false||f.workflow_state==='RECHECK_PENDING'||f.match_state!=='AFFECTED'||
+   !advisory.revision||advisory.key!==f.vendor_advisory_id||advisory.revision!==f.latest_revision_sha256||
+   !e||e.source!==directSource||e.advisory!==advisory.key||e.revision!==advisory.revision||
+   e.product!==f.product||e.installed!==f.version||(e.model??null)!==(f.model??null)||
+   (e.platform??null)!==(f.platform??null)||(e.edition??null)!==(f.edition??null)||!e.version)return notConfirmed;
+  return {version:e.version,source:directSource+' (model compatibility not verified)'};
+ }
  const lab=typeof f.source_url==='string'&&f.source_url==='https://www.cve.org/CVERecord?id='+advisory.key;
  if(!lab&&!['fortinet','cisco'].includes(f.vendor))return null;
  if(f.evaluation_stale!==false||f.workflow_state==='RECHECK_PENDING'||

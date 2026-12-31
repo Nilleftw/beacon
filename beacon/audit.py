@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from beacon.db import Asset, AuditEvent, DeviceModel, NotificationOutbox, Site, Tenant, WorkflowEvent
 from beacon.inventory import TrustedPrincipal, authorize, global_role
 from beacon.source_settings import history_audit_id
-from beacon.vendor_modules import ARCHIVE, NATIVE, module_audit_id
+from beacon.vendor_modules import NATIVE, PUBLIC, module_audit_id
 
 FAILED_LOGIN_ACTIONS = frozenset({"LOGIN_FAILED", "LOGIN_FAILURES_SUPPRESSED"})
 SMTP_AUDIT_ACTIONS = frozenset({"SMTP_SETTINGS_CHANGE_REQUESTED", "SMTP_SETTINGS_CHANGED",
@@ -22,12 +22,15 @@ SMTP_AUDIT_ACTIONS = frozenset({"SMTP_SETTINGS_CHANGE_REQUESTED", "SMTP_SETTINGS
 VENDOR_MODULE_ACTIONS = frozenset({"VENDOR_MODULE_ENABLED", "VENDOR_MODULE_DISABLED",
                                   "VENDOR_PRODUCTS_CHANGED"})
 SECURITY_ACTIONS = (FAILED_LOGIN_ACTIONS | SMTP_AUDIT_ACTIONS | VENDOR_MODULE_ACTIONS
-                    | {"LOGIN_POLICY_CHANGED", "ADVISORY_HISTORY_CHANGED", "CVE_ARCHIVE_RESYNC_REQUESTED"})
+                    | {"LOGIN_POLICY_CHANGED", "SESSION_POLICY_CHANGED", "ADVISORY_HISTORY_CHANGED",
+                       "CVE_ARCHIVE_RESYNC_REQUESTED",
+                       "API_TOKEN_CREATED", "API_TOKEN_REVOKED", "API_TOKEN_WRITE_REQUESTED"})
 MODULE_LABELS = {
     module_audit_id(vendor): {
         "fortinet": "Fortinet", "cisco": "Cisco", "microsoft": "Microsoft",
         "palo_alto": "Palo Alto Networks", "ubiquiti": "Ubiquiti", "juniper": "Juniper",
-    }[vendor] for vendor in NATIVE | ARCHIVE
+        "hpe": "HPE Aruba", "mikrotik": "MikroTik", "netgate": "Netgate",
+    }[vendor] for vendor in NATIVE | PUBLIC
 }
 _ANONYMOUS = UUID(int=0)
 _FAILURE_CAP = 4
@@ -36,6 +39,8 @@ _LOG = logging.getLogger(__name__)
 
 AUDIT_ACTIONS = {
     *SECURITY_ACTIONS,
+    "NETBOX_CONFIG_CHANGED", "NETBOX_CONFIG_TESTED", "NETBOX_IMPORT_COMMITTED",
+    "NETBOX_WRITEBACK_REQUESTED", "NETBOX_WRITEBACK_SUCCEEDED", "NETBOX_WRITEBACK_FAILED",
     "REPORT_MAIL_QUEUED", "REPORT_MAIL_ACCEPTED", "REPORT_MAIL_FAILED",
     "REPORT_MAIL_CANCELLED", "REPORT_MAIL_UNCERTAIN",
     "ENTRA_GRAPH_DRAFT_SAVED",
@@ -49,6 +54,7 @@ AUDIT_ACTIONS = {
     "BACKUP_DOWNLOAD_REQUESTED",
     "BACKUP_CANCEL_REQUESTED",
     "ACCOUNT_API_ACCESS_CHANGED",
+    "API_TOKEN_CREATED", "API_TOKEN_REVOKED", "API_TOKEN_WRITE_REQUESTED",
     "NOTIFICATION_SETTINGS_CHANGED",
     "NOTIFICATION_CONTACT_CREATED",
     "NOTIFICATION_CONTACT_CHANGED",
@@ -274,6 +280,10 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
                                "Further failed sign-ins in this minute are omitted."))
         elif action == "LOGIN_POLICY_CHANGED":
             row.update(record_type="Local sign-in settings")
+        elif action == "SESSION_POLICY_CHANGED":
+            from beacon.session_policy import audit_label
+
+            row.update(record_type="Session duration", record_label=audit_label(object_id))
         elif action in SMTP_AUDIT_ACTIONS:
             row.update(record_type="SMTP configuration")
         elif action == "ADVISORY_HISTORY_CHANGED":
@@ -284,6 +294,8 @@ def _read_context(connection: Connection, tenant_id: UUID, events: list[dict[str
             row.update(record_type="CVE archive", record_label="Shared CVE List cache")
         elif action in VENDOR_MODULE_ACTIONS:
             row.update(record_type="Vendor module", record_label=MODULE_LABELS.get(object_id))
+        elif action in {"API_TOKEN_CREATED", "API_TOKEN_REVOKED", "API_TOKEN_WRITE_REQUESTED"}:
+            row.update(record_type="API token")
         elif action in {"LOGIN_SUCCEEDED", "LOGOUT_SUCCEEDED"}:
             row.update(record_type="Session")
         elif action == "FINDINGS_EXPORTED":

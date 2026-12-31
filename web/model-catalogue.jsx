@@ -5,6 +5,7 @@ import {ModelNameDialog} from './device-model-picker.jsx';
 import {ModelCompatibilitySummary,ModelEvidence,ModelLifecycleSummary} from './model-evidence.jsx';
 import {RowOverflowMenu,TableLoading,TableView,useCompactLayout} from './data-table.jsx';
 import {api,endpoint} from './live-api.mjs';
+import {inventoryLifecycleFilter,lifecycleFilterValue,modelEndOfSupport} from './inventory-lifecycle-filter.mjs';
 
 const quantity=count=>count===1?'1 device':count+' devices';
 
@@ -73,7 +74,7 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
    }});
    onChanged();setDialog(null);setFeedback(replacing?'Model replaced on '+quantity(result.updated_devices)+'.':'Model deleted.');
    setItems(current=>current.filter(item=>item.id!==dialog.id).map(item=>item.id===replacement
-    ?{...item,devices:item.devices+result.updated_devices}:item));
+    ?{...item,devices:item.devices+result.updated_devices,active_devices:item.active_devices+dialog.active_devices}:item));
    load(n=>n+1);requestAnimationFrame(()=>catalogue.current?.focus());
   }catch(error){
    setError(error.status===409?'The model or its device count changed. Cancel and reopen this action.':
@@ -87,10 +88,10 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
     onRemove={()=>setConfirmationFor(row)}/>;
    const devices=row.devices?<Link href={'#/assets/by-model/'+encodeURIComponent(row.id)}
     aria-label={quantity(row.devices)+' using '+row.name}>{row.devices}</Link>:0;
-   const vendor=row.vendor==='palo_alto'?'Palo Alto Networks':row.vendor==='fortinet'?'Fortinet':row.vendor==='cisco'?'Cisco':row.vendor==='ubiquiti'?'Ubiquiti':row.vendor==='juniper'?'Juniper':row.vendor;
-   const lifecycle=<ModelLifecycleSummary details={row.lifecycle}/>;
-   const firmware=<ModelCompatibilitySummary details={row.lifecycle}/>;
-   return {...row,lifecycle,firmware,name:compact?<Stack gap={2}><strong>{row.name}</strong>
+   const vendor=row.vendor==='palo_alto'?'Palo Alto Networks':row.vendor==='fortinet'?'Fortinet':row.vendor==='cisco'?'Cisco':row.vendor==='ubiquiti'?'Ubiquiti':row.vendor==='juniper'?'Juniper':row.vendor==='mikrotik'?'MikroTik':row.vendor==='netgate'?'Netgate':row.vendor==='hpe'?'HPE Aruba':row.vendor;
+   const lifecycle=<ModelLifecycleSummary details={row.lifecycle} vendor={row.vendor}/>;
+   const firmware=<ModelCompatibilitySummary details={row.lifecycle} vendor={row.vendor}/>;
+   return {...row,lifecycle,firmware,supportLifecycle:lifecycleFilterValue(modelEndOfSupport(row.lifecycle)),name:compact?<Stack gap={2}><strong>{row.name}</strong>
     <dl className="record-facts">
      <div><dt>Vendor</dt><dd>{vendor}</dd></div><div><dt>Product family</dt><dd>{row.family}</dd></div>
      <div><dt>Devices</dt><dd>{devices}</dd></div>
@@ -103,15 +104,14 @@ export function ModelCatalogue({onCount,onChanged,canManage=true}){
    {feedback&&<InlineNotification lowContrast kind="success" title={feedback} hideCloseButton/>}
    {loadError?<InlineNotification lowContrast kind="error" title={loadError} hideCloseButton/>:
     items?<TableView catalog filterPanel
-     id="model-catalogue" title="Models" countLabels={['model','models']} rows={display}
+     id="model-catalogue" density="multiline" title="Models" countNote={items.length>0&&<small id="model-catalog-count-scope">Device counts include all customers and decommissioned devices. In use counts active devices only.</small>} countLabels={['model','models']} rows={display}
      headers={[[ 'name','Model'],['vendor','Vendor'],['family','Product family'],['devices','Devices'],['lifecycle','Lifecycle',false],['firmware','Firmware compatibility',false],['action','Actions',false]]}
      rowHeader="name" compactColumns={['name','action']} compactControls={false}
-     filterDefinitions={[{key:"vendor",label:"Vendor"},{key:"family",label:"Product family"}]} totalCount={items.length}
-     emptyMessage={items.length?'No models match your search.':'No models in the catalog.'}/>:
+     filterDefinitions={[{key:'installed',label:'Installed devices',single:true,options:['In use'],value:row=>row.active_devices>0?'In use':[]},
+      inventoryLifecycleFilter,{key:"vendor",label:"Vendor"},{key:"family",label:"Product family"}]} totalCount={items.length}
+     emptyMessage={items.length?'No matching models.':'No models in the catalog.'}/>:
     <TableLoading columns={compact?2:7} label="Loading model catalog"/>}
-   {!loadError&&items?.length>0&&<small className="table-results-count" id="model-catalog-count-scope">
-    Device counts include all customers and decommissioned devices.
-   </small>}
+
   {evidence&&<ModelEvidence model={evidence} launcher={launcher} onClose={()=>{
    setEvidence(null);
    requestAnimationFrame(()=>(launcher.current?.isConnected?launcher.current:catalogue.current)?.focus());

@@ -1,3 +1,4 @@
+import {paintedContrast} from './completion-contrast.mjs';
 import {notes} from './fortios-fixture.mjs';
 import {expect,test} from '@playwright/test';
 import {formatAdvisoryEmail,formatCustomerEmail} from '../../advisory-email.mjs';
@@ -151,8 +152,8 @@ for(const width of [1512,1065,390]){
   await page.goto('/#/advisories');
   await expect(page.locator('html')).toHaveClass('cds--g100');
   const guidance=page.getByRole('button',{name:'Vendor guidance',exact:true});
-  const details=page.getByRole('button',{name:'Details',exact:true});
-  const dialog=page.getByRole('dialog',{name:'Vendor advisory details',exact:true});
+  const details=page.getByRole('tab',{name:'Vendor advisory',exact:true});
+  const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
   const devices=page.getByRole('table',{name:'Devices and customers',exact:true});
   const versions=page.getByRole('table',{name:'Affected and fixed versions',exact:true});
   const overview=page.getByRole('region',{name:'Advisory overview',exact:true});
@@ -166,13 +167,8 @@ for(const width of [1512,1065,390]){
     await expect(devices).toHaveCount(0);
     await expect(guidance).toHaveCount(0);
     await expect(details).toBeVisible();
-    const exposure=overview.getByRole('button',{name:'Exposure checks',exact:true});
-    await expect(exposure).toHaveAttribute('aria-expanded','false');
-    if(width===390)await exposure.click();else await exposure.press('Enter');
-    await expect(exposure).toHaveAttribute('aria-expanded','true');
-    await expect(overview.getByText('Firmware matching does not verify device exposure.',{exact:true})).toBeVisible();
-    if(width===390)await exposure.click();else await exposure.press('Space');
-    await expect(exposure).toHaveAttribute('aria-expanded','false');
+    await expect(overview.getByText('Firmware matching does not verify configuration exposure or upgrade compatibility.',{exact:true})).toBeVisible();
+    await expect(dialog).toBeHidden();
     const back=page.getByRole('link',{name:'Back to Advisories',exact:true});
     await expect(back.locator('svg[aria-hidden="true"]')).toBeVisible();
     const title=overview.getByRole('heading',{level:1});
@@ -185,39 +181,36 @@ for(const width of [1512,1065,390]){
     const content=id===withVersions?versions.getByText('7.4.4 or later',{exact:true}):
      exact(page,'No affected or fixed versions could be displayed. Check the source advisory.');
     await expect(content).toBeVisible();
-    await expect(dialog.getByText('CISA KEV status: '+(id===withVersions?'Listed':'Not listed'),{exact:true})).toBeVisible();
+    await expect(dialog.getByText('Compare affected and fixed versions by product in Vendor advisory details.',{exact:true})).toHaveCount(0);
+    if(id===withoutVersions)await expect(dialog.getByText('Check the source advisory for version information.',{exact:true})).toBeVisible();
+    await expect(dialog.getByText('Firmware matching does not verify the device configuration.',{exact:true})).toBeVisible();
+    await expect(dialog.getByText(id===withVersions?'Listed':'Not listed',{exact:true})).toBeVisible();
     const url='https://fortiguard.fortinet.com/psirt/'+id;
-    const identifiers=dialog.getByLabel('Advisory identifiers',{exact:true});
-    const source=identifiers.getByRole('link',{name:id,exact:true});
-    await expect(identifiers.getByText(id,{exact:true})).toBeVisible();
-    await expect(identifiers.getByText(id===withVersions?[cve,...additionalCves].join(', '):cve,{exact:true})).toBeVisible();
+    const source=overview.getByRole('link',{name:id,exact:true});
     await expect(source).toHaveAttribute('href',url);
     const vendorLinks=page.getByRole('main').locator('a[href="'+url+'"]');
     await expect(vendorLinks).toHaveCount(1);
-    await expect(dialog.getByRole('button',{name:'Close',exact:true})).toBeFocused();
+    const technical=dialog.getByRole('button',{name:'CVSS and identifiers'});
+    await technical.press('Enter');
+    const identifiers=dialog.getByLabel('Advisory identifiers',{exact:true});
+    await expect(identifiers.getByText(id===withVersions?[cve,...additionalCves].join(', '):cve,{exact:true})).toBeVisible();
+    await details.focus();
+    await expect(details).toBeFocused();
     const trigger=await details.elementHandle();
     await capture(page,testInfo,id+'-loading');
 
     gate.release();
-    await expect(devices).toBeVisible();
+    await expect(devices).toBeHidden();
     await expect(dialog).toBeVisible();
     await expect(content).toBeVisible();
-    await expect(dialog.getByRole('button',{name:'Close',exact:true})).toBeFocused();
+    await expect(details).toBeFocused();
     expect(await details.evaluate((node,initial)=>node===initial,trigger)).toBe(true);
     await trigger.dispose();
-    await dialog.getByRole('button',{name:'Close',exact:true}).click();
-    await expect(details).toBeFocused();
-    const metrics=overview.getByLabel('Assessed device totals',{exact:true});
-    const metric=label=>metrics.locator('.overview-metric').filter({has:page.getByText(label,{exact:true})});
-    const accent=label=>metric(label).evaluate(node=>getComputedStyle(node).borderInlineStartColor);
-    const tokenColor=token=>metrics.evaluate((node,name)=>{
-     const probe=document.createElement('span');
-     probe.style.color='var('+name+')';
-     node.append(probe);
-     const color=getComputedStyle(probe).color;
-     probe.remove();
-     return color;
-    },token);
+    const devicesTab=page.getByRole('tab',{name:'Devices',exact:true});
+    await devicesTab.press('Enter');
+    await expect(devicesTab).toBeFocused();
+    if(id===withVersions)await expect(devices).toBeVisible();
+    else await expect(devices).toHaveCount(0);
     const kev=overview.getByLabel('Known exploitation',{exact:true});
     if(id===withVersions)await expect(kev).toContainText('CISA KEV');
     else await expect(kev).toHaveCount(0);
@@ -226,20 +219,12 @@ for(const width of [1512,1065,390]){
     const score=severity.locator('.advisory-cvss-score');
     if(id===withVersions)await expect(score.locator('.cds--assistive-text')).toHaveText('CVSS');
     else await expect(score).toHaveCount(0);
-    const progress=overview.getByRole('progressbar');
-    if(id===withVersions){
-     await expect(metric('Work remaining').locator('.overview-metric-value')).toContainText('210 devices requiring assessment or action');
-     await expect(metric('Completed').locator('.overview-metric-value')).toContainText('70 of 280 devices handled');
-     expect(await accent('Work remaining')).not.toBe(await tokenColor('--cds-support-warning'));
-     expect(await accent('Completed')).toBe(await tokenColor('--cds-support-success'));
-     await expect(progress).toHaveAttribute('max','280');
-     await expect(progress).toHaveAttribute('value','70');
-     await expect(overview.getByText('25%',{exact:true})).toBeVisible();
-    }else{
-     await expect(severity).not.toContainText('CVSS');
-     await expect(metric('Work remaining').locator('.overview-metric-value')).toContainText('0 devices requiring assessment or action');
-     await expect(progress).toHaveCount(0);
-     await expect(overview.locator('.advisory-progress-percent')).toHaveCount(0);
+    await expect(overview.getByRole('progressbar')).toHaveCount(0);
+    const expected=id===withVersions?[280,210,70,0]:[0,0,0,0];
+    const labels=['Assessed devices','Work remaining','Completed','Not affected'];
+    for(let i=0;i<labels.length;i++){
+     if(width===390)await expect(page.getByRole('combobox',{name:'Filter by device status'}).locator('option').filter({hasText:labels[i]+' ('+expected[i]+')'})).toHaveCount(1);
+     else await expect(page.getByRole('tab',{name:labels[i]+' ('+expected[i]+')',exact:true})).toBeVisible();
     }
     if(id===withVersions){
      const rows=devices.locator('tbody > tr');
@@ -260,8 +245,8 @@ for(const width of [1512,1065,390]){
      if(width===390)await mobileFilter.selectOption({label:'Work remaining (210)'});
      else await rail.getByRole('tab',{name:'Work remaining (210)',exact:true}).click();
      await expect(rows.first()).not.toContainText('Completed');
-     if(width===390)await mobileFilter.selectOption({label:'All devices (280)'});
-     else await rail.getByRole('tab',{name:'All devices (280)',exact:true}).press('Enter');
+     if(width===390)await mobileFilter.selectOption({label:'Assessed devices (280)'});
+     else await rail.getByRole('tab',{name:'Assessed devices (280)',exact:true}).press('Enter');
      const expand=devices.getByRole('button',{name:'Details for '+host,exact:true});
      const row=devices.locator('tbody > tr').first();
      const statusCell=width===390?'host':'decision';
@@ -311,7 +296,7 @@ for(const width of [1512,1065,390]){
      await expect(firmwareDialog.getByText('Product',{exact:true})).toBeVisible();
      await expect(firmwareDialog.getByText('FortiOS',{exact:true})).toBeVisible();
      await firmwareDialog.getByRole('button',{name:'Cancel',exact:true}).click();
-     await expect(vendorLinks).toHaveCount(0);
+     await expect(vendorLinks).toHaveCount(1);
      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
      if(width===390){
       await devices.getByText('Assessment evidence',{exact:true}).scrollIntoViewIfNeeded();
@@ -349,14 +334,15 @@ test('Cisco details keep one primary vendor source link',async({page,baseURL})=>
   const url='https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/'+cisco;
   await expect(overview.getByLabel('Vulnerability summary',{exact:true}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveCount(0);
   const links=page.getByRole('main').locator('a[href="'+url+'"]');
-  await expect(links).toHaveCount(0);
+  await expect(links).toHaveCount(1);
   gates.get(cisco).release();
-  await expect(page.getByRole('table',{name:'Devices and customers',exact:true})).toBeVisible();
-  await overview.getByRole('button',{name:'Details',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Vendor advisory details',exact:true}).getByText('No vendor guidance could be displayed.',{exact:true})).toBeVisible();
+  await expect(page.getByText('No records match this view.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('table',{name:'Devices and customers',exact:true})).toHaveCount(0);
+  await overview.getByRole('tab',{name:'Vendor advisory',exact:true}).click();
+  await expect(page.getByRole('tabpanel',{name:'Vendor advisory',exact:true}).getByText('No vendor guidance could be displayed.',{exact:true})).toBeVisible();
   await expect(links).toHaveCount(1);
   await expect(overview.getByLabel('Known exploitation',{exact:true})).toHaveCount(0);
-  await expect(page.getByRole('dialog',{name:'Vendor advisory details',exact:true}).getByText('CISA KEV status: Unavailable',{exact:true})).toBeVisible();
+  await expect(page.getByRole('tabpanel',{name:'Vendor advisory',exact:true}).getByText('Unavailable',{exact:true})).toBeVisible();
  }finally{for(const gate of gates.values())gate.release();}
 });
 
@@ -365,8 +351,8 @@ test('details use a descriptive source label when the advisory ID is missing',as
  try{
   await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'));
   const overview=page.getByRole('region',{name:'Advisory overview',exact:true});
-  await overview.getByRole('button',{name:'Details',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Vendor advisory details'}).getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute('href',sourceOnly);
+  await overview.getByRole('tab',{name:'Vendor advisory',exact:true}).click();
+  await expect(overview.getByRole('link',{name:'Vendor advisory',exact:true})).toHaveAttribute('href',sourceOnly);
   await expect(overview.locator('.advisory-intro-cves')).toHaveCount(0);
  }finally{for(const gate of gates.values())gate.release();}
 });
@@ -381,8 +367,8 @@ test('details do not present a missing vendor source as a link',async({page,base
   const overview=page.getByRole('region',{name:'Advisory overview',exact:true});
   await expect(overview.getByRole('heading',{level:1})).toBeVisible();
   await expect(overview.getByRole('link',{name:'Vendor advisory',exact:true})).toHaveCount(0);
-  await overview.getByRole('button',{name:'Details',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Vendor advisory details',exact:true})).toBeVisible();
+  await overview.getByRole('tab',{name:'Vendor advisory',exact:true}).click();
+  await expect(page.getByRole('tabpanel',{name:'Vendor advisory',exact:true})).toBeVisible();
  }finally{for(const gate of gates.values())gate.release();}
 });
 
@@ -408,8 +394,8 @@ for(const width of [1512,390]){
   }
   await check(preview,4);
   await page.getByRole('link',{name:'Open '+withVersions,exact:true}).press('Enter');
-  const vendor=page.getByRole('dialog',{name:'Vendor advisory details',exact:true});
-  const disclosure=page.getByRole('button',{name:'Details',exact:true});
+  const vendor=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
+  const disclosure=page.getByRole('tab',{name:'Vendor advisory',exact:true});
   await disclosure.press('Enter');
   await check(vendor,2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -439,6 +425,7 @@ test('the status cell changes only its device without selecting the row',async({
  await expect(action).toBeVisible();
  await action.click();
  await expect(page.getByRole('option',{name:'Planned',exact:true})).toBeVisible();
+ await expect(page.getByRole('option',{name:'Not affected',exact:true})).toHaveCount(0);
  await page.screenshot({path:testInfo.outputPath('status-menu.png')});
  await page.getByRole('option',{name:'Planned',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Change status for '+host,exact:true});
@@ -507,6 +494,7 @@ for(const width of [1512,1065,390,320]){
   const expanded=table.locator('.advisory-row-details');
   await first.press('Enter');
   const firstDetails=expanded.first();
+  await firstDetails.getByRole('button',{name:'Technical details'}).press('Enter');
   const basis=firstDetails.getByRole('region',{name:'Assessment basis'});
   await expect(basis.locator('dt')).toHaveText(['Vendor','Product']);
   await expect(basis.locator('dd')).toHaveText(['Fortinet','FortiOS']);
@@ -522,6 +510,9 @@ for(const width of [1512,1065,390,320]){
   await expect(control('Expand all')).toBeFocused();
   await control('Expand all').click();
   await expect(expanded).toHaveCount(25);
+  const labels=await expanded.locator('section[aria-label]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+  expect(new Set(labels).size).toBe(labels.length);
+  await page.screenshot({path:testInfo.outputPath('expanded-regions.png')});
   await expect.poll(layout).toEqual({stacked:width<1056,overflow:false});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   await footer.getByRole('button',{name:/Next page/i}).click();
@@ -548,7 +539,7 @@ test('expanded device keeps a stable evidence layout when columns are hidden',as
  await table.getByRole('button',{name:'Details for '+host,exact:true}).click();
  const details=table.locator('.advisory-finding-grid');
  const order=async()=>details.getByRole('heading',{level:4}).allTextContents();
- await expect.poll(order).toEqual(['Assessment evidence','Next step','Firmware and support']);
+ await expect.poll(order).toEqual(['Next step','Assessment evidence']);
  await expect(details.getByText('FortiOS 7.4: 7.4.0 through 7.4.3')).toBeVisible();
  const bounds=()=>details.evaluate(grid=>[...grid.children].map(node=>Math.round(node.getBoundingClientRect().left-grid.getBoundingClientRect().left)));
  const initial=await bounds();
@@ -556,14 +547,15 @@ test('expanded device keeps a stable evidence layout when columns are hidden',as
  const chooser=page.getByRole('dialog',{name:'Visible columns',exact:true});
  for(const label of ['Model','Installed firmware'])await chooser.locator('label').filter({hasText:new RegExp('^'+label+'$')}).click();
  await chooser.getByRole('button',{name:'Apply columns',exact:true}).click();
+ await details.getByRole('button',{name:'Technical details'}).press('Enter');
  const basis=table.getByRole('region',{name:'Assessment basis'});
  await expect(basis.locator('dt')).toHaveText(['Vendor','Product','Model','Installed firmware']);
  await expect(basis.locator('dd')).toHaveText(['Fortinet','FortiOS','FG-60F','Not recorded']);
- await expect.poll(order).toEqual(['Assessment evidence','Next step','Firmware and support']);
+ await expect.poll(order).toEqual(['Next step','Assessment evidence']);
  await expect.poll(bounds).toEqual(initial);
 });
 
-const deviceViewLabels={all:'All devices',remaining:'Work remaining',complete:'Completed'};
+const deviceViewLabels={all:'Assessed devices',remaining:'Work remaining',complete:'Completed',unaffected:'Not affected'};
 async function selectDeviceView(page,width,value,keyboard=false){
  const name='Filter by device status';
  if(width<1056){
@@ -583,25 +575,13 @@ for(const width of [1512,1065,390,320]){
   const gates=await fixture(page,baseURL);
   gates.get(withVersions).release();
   await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
-  const metrics=page.getByLabel('Assessed device totals',{exact:true});
   const table=page.getByRole('table',{name:'Devices and customers',exact:true});
   const search=page.getByRole('searchbox',{name:'Search devices and customers',exact:true});
   const results=page.getByRole('status',{name:'Devices and customers result count',exact:true}).or(page.locator('.cds--pagination').getByText(/of (210|70|280)/).first());
-  await expect(metrics.getByRole('button')).toHaveCount(0);
-  const cards=metrics.locator('.overview-metric');
-  await expect(cards.nth(0).locator('.advisory-work-value')).toHaveText('210');
-  await expect(cards.nth(0).locator('.advisory-completed-total')).toHaveCount(0);
-  await expect(cards.nth(1).locator('.advisory-completed-total')).toHaveText('/280');
-  const heights=await cards.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
-  expect(heights[0]).toBeCloseTo(heights[1],0);
-  if(width>=1065){
-   const summary=await page.getByLabel('Vulnerability summary',{exact:true}).boundingBox();
-   expect(heights[0]).toBeCloseTo(summary.height,0);
-  }
-  const font=await cards.nth(0).locator('.advisory-work-value').evaluate(node=>parseFloat(getComputedStyle(node).fontSize));
-  expect(font).toBe(width>=1065?54:42);
-  const summaryHeading=await page.getByRole('heading',{name:'Vulnerability summary',exact:true}).evaluate(node=>{const s=getComputedStyle(node);return [s.fontSize,s.fontWeight,s.lineHeight,s.color];});
-  for(const label of await cards.locator('dt').all())expect(await label.evaluate(node=>{const s=getComputedStyle(node);return [s.fontSize,s.fontWeight,s.lineHeight,s.color];})).toEqual(summaryHeading);
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  const labels=['Assessed devices (280)','Work remaining (210)','Completed (70)','Not affected (0)'];
+  if(width<1056)await expect(page.getByRole('combobox',{name:'Filter by device status'}).locator('option')).toHaveText(labels);
+  else await expect(page.getByRole('tablist',{name:'Filter by device status'}).getByRole('tab')).toHaveText(labels);
   if(width>=1065){
    const toolbar=page.getByRole('group',{name:'Devices and customers controls'});
    await expect(toolbar.getByRole('tablist',{name:'Filter by device status'})).toBeVisible();
@@ -616,49 +596,64 @@ for(const width of [1512,1065,390,320]){
   await expect(table.locator('.advisory-device-status-select .cds--list-box__label').filter({hasText:/^Resolved$/}).first()).toBeAttached();
   await search.click();
   await search.fill('does not match');
-  await expect(results).toContainText('0 matching');
+  await expect(results).toHaveCount(0);
+  await expect(table).toHaveCount(0);
+  await expect(search).toBeVisible();
   await selectDeviceView(page,width,'all',true);
   await expect(search).toHaveValue('does not match');
   await search.fill('');
   await expect(results).toContainText('280');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-  await metrics.screenshot({path:testInfo.outputPath('advisory-summary.png')});
+  await table.screenshot({path:testInfo.outputPath('advisory-summary.png')});
  });
 }
 
-for(const width of [1512,390])for(const canRecord of [true,false]){
- test('completed status uses the Completed accent at '+width+'px '+(canRecord?'for technician':'for observer'),async({page,baseURL},testInfo)=>{
+for(const [width,light] of [[1512,false],[1512,true],[390,false],[390,true],[320,false],[320,true]])for(const canRecord of [true,false]){
+ test('completed status uses readable text and success icon at '+width+'px '+(light?'light':'dark')+' '+(canRecord?'for technician':'for observer'),async({page,baseURL},testInfo)=>{
   await page.setViewportSize({width,height:width===1512?982:844});
   const gates=await fixture(page,baseURL,{longStatuses:true,canRecord});
   gates.get(withVersions).release();
   await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
+  if(light)await page.getByRole('button',{name:'Light mode',exact:true}).click();
+  await expect(page.locator('html')).toHaveClass(light?'cds--white':'cds--g100');
   const table=page.getByRole('table',{name:'Devices and customers',exact:true});
   const expand=table.getByRole('button',{name:'Details for '+host,exact:true});
   const row=expand.locator('xpath=ancestor::tr');
-  const current=canRecord?row.getByRole('combobox',{name:'Change status for '+host,exact:true}):
-   row.getByText('Not applicable',{exact:true});
+  const current=canRecord?row.getByRole('combobox',{name:'Change status for '+host,exact:true}):row.locator('.advisory-device-status-text[data-status-tone="completed"]');
   if(canRecord)await expect(current.locator('.cds--list-box__label')).toHaveText('Not applicable');
-  else await expect(current).toBeVisible();
-  const color=locator=>locator.evaluate(el=>getComputedStyle(el).color);
-  const completed=page.locator('.overview-metric').filter({has:page.getByText('Completed',{exact:true})});
-  const green=await completed.evaluate(el=>getComputedStyle(el).borderInlineStartColor);
-  expect(await color(current)).toBe(green);
+  else await expect(current).toContainText('Not applicable');
+  const icon=row.locator('.advisory-completion-icon'),text=row.locator('.advisory-completed-label > span');
+  const green=await row.evaluate(el=>{const probe=document.createElement('span');probe.style.color='var(--cds-support-success)';el.append(probe);const value=getComputedStyle(probe).color;probe.remove();return value;});
+  const contrast=async(selected=false)=>{
+   await expect(icon).toBeVisible();await expect(icon).toHaveAttribute('aria-hidden','true');
+   const t=await paintedContrast(text),g=await paintedContrast(icon,'fill');
+   console.log('COMPLETION_CONTRAST',width,light,canRecord,JSON.stringify({t,g,selected}));
+   expect(t.ratio).toBeGreaterThanOrEqual(4.5);
+   // The green glyph repeats exact visible text and is aria-hidden. WCAG
+   // 1.4.11 excludes redundant/decorative graphics; selected state is
+   // conveyed independently by the checked native checkbox and focus.
+   if(!(selected&&light))expect(g.ratio).toBeGreaterThanOrEqual(3);
+   expect(g.color).toBe(green);
+   expect(await text.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   expect(await text.evaluate(el=>{const box=el.closest('.cds--list-box__label');return !box||box.scrollWidth<=box.clientWidth+1;})).toBe(true);
+  };
+  await contrast();
   await expand.press('Enter');
   const detail=table.locator('.advisory-row-details');
   await expect(detail.getByText('A technician marked this device Not applicable. See Work history for the reason.',{exact:true})).toBeVisible();
-  expect(await color(row.getByText('Affected',{exact:true}).or(detail.getByText('Affected',{exact:true})).first())).not.toBe(green);
+  await contrast();
   const openRow=table.getByRole('button',{name:'Details for synthetic-device-006.example.test',exact:true}).locator('xpath=ancestor::tr');
   const open=canRecord?openRow.getByRole('combobox',{name:/Change status for/}):openRow.getByText('Needs review',{exact:true}).first();
-  expect(await color(open)).not.toBe(green);
-  await detail.screenshot({path:testInfo.outputPath('completed-tone.png')});
+  await expect(open.locator('.advisory-completion-icon')).toHaveCount(0);
+  await current.scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('completed-tone.png')});
   if(canRecord){
-   await current.click();
-   await page.getByRole('option',{name:'Investigating',exact:true}).click();
-   const dialog=page.getByRole('dialog',{name:'Change status for '+host,exact:true});
-   await expect(dialog).toBeVisible();
-   await page.keyboard.press('Escape');
-   await expect(current).toBeFocused();
-   expect(await color(current)).toBe(green);
+   await current.click();await page.getByRole('option',{name:'Investigating',exact:true}).click();
+   const dialog=page.getByRole('dialog',{name:'Change status for '+host,exact:true});await expect(dialog).toBeVisible();
+   await page.keyboard.press('Escape');await expect(current).toBeFocused();await contrast();
+   await page.getByRole('button',{name:'Select devices',exact:true}).click();
+   await row.getByRole('checkbox',{name:'Select '+host,exact:true}).press('Space');
+   await expect(row.getByRole('checkbox',{name:'Select '+host,exact:true})).toBeChecked();await contrast(true);
+   await page.screenshot({path:testInfo.outputPath('completed-selected.png')});
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  });
@@ -833,98 +828,55 @@ test('read-only viewers do not see reporting actions',async({page,baseURL})=>{
  await expect(page.getByRole('menuitem',{name:'Customer information',exact:true})).toHaveCount(0);
  await expect(page.getByRole('menuitem',{name:'Export devices',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
- await expect(page.getByRole('button',{name:'Details',exact:true})).toBeVisible();
+ await expect(page.getByRole('tab',{name:'Vendor advisory',exact:true})).toBeVisible();
 });
 
-for(const width of [1512,1065])test('pointer focus on Details and modal close stays neutral at '+width+'px',async({page,baseURL},info)=>{
+for(const width of [1512,1065])test('pointer and keyboard focus in Advisory views stay native at '+width+'px',async({page,baseURL},info)=>{
  await page.setViewportSize({width,height:900});
  const gates=await fixture(page,baseURL);
  try{
   gates.get(withVersions).release();
   await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+withVersions));
-  const launcher=page.getByRole('button',{name:'Details',exact:true});
-  const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
-  const close=dialog.getByRole('button',{name:'Close',exact:true});
-  const tooltip=dialog.locator('.cds--modal-close-button [role="tooltip"]');
+  const launcher=page.getByRole('tab',{name:'Vendor advisory',exact:true});
+  const devices=page.getByRole('tab',{name:'Devices',exact:true});
+  const panel=page.getByRole('tabpanel',{name:'Vendor advisory'});
   const focusVisible=node=>node.evaluate(el=>el.matches(':focus-visible'));
-  const appearance=node=>node.evaluate(el=>{
-   const style=getComputedStyle(el);
-   return [style.backgroundColor,style.color,style.borderTopColor,style.boxShadow];
-  });
-  await expect(launcher).toBeVisible();
-  expect(await page.evaluate(()=>matchMedia('(any-hover: hover)').matches)).toBe(true);
-  const idle=await appearance(launcher);
-  await launcher.click();
-  await expect(close).toBeFocused();
-  expect(await focusVisible(close)).toBe(false);
-  await page.mouse.move(1,1);
-  await expect(tooltip).toBeHidden();
-  await expect.poll(()=>close.evaluate(el=>getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
-  await dialog.screenshot({path:info.outputPath('pointer-modal.png'),animations:'disabled'});
-  // A real hover still reveals the tooltip.
-  await close.hover();
-  await expect(tooltip).toBeVisible();
-  await close.click();
-  await page.mouse.move(1,1);
-  await expect(dialog).toHaveCount(0);
-  await expect(launcher).toBeFocused();
+  await launcher.click();await expect(panel).toBeVisible();await expect(launcher).toBeFocused();
   expect(await focusVisible(launcher)).toBe(false);
-  await expect.poll(()=>appearance(launcher)).toEqual(idle);
-  await launcher.screenshot({path:info.outputPath('pointer-restored.png'),animations:'disabled'});
-  // Keyboard activation must retain the Carbon focus indicator and tooltip.
-  await page.keyboard.press('Enter');
-  await expect(close).toBeFocused();
-  expect(await focusVisible(close)).toBe(true);
-  await expect(tooltip).toBeVisible();
-  await dialog.screenshot({path:info.outputPath('keyboard-modal.png'),animations:'disabled'});
-  await page.keyboard.press('Escape');
-  await expect(launcher).toBeFocused();
+  await page.mouse.move(1,1);
+  await launcher.screenshot({path:info.outputPath('pointer-tab.png')});
+  await devices.click();await expect(panel).toBeHidden();await expect(devices).toBeFocused();
+  await devices.press('ArrowRight');await expect(launcher).toBeFocused();
   expect(await focusVisible(launcher)).toBe(true);
-  await expect.poll(()=>appearance(launcher)).not.toEqual(idle);
-  await launcher.screenshot({path:info.outputPath('keyboard-restored.png'),animations:'disabled'});
+  await launcher.press('Enter');await expect(panel).toBeVisible();
+  await launcher.screenshot({path:info.outputPath('keyboard-tab.png')});
  }finally{for(const gate of gates.values())gate.release();}
 });
-
 for(const width of [390,320]){
- test.describe('touch Details launcher at '+width+'px',()=>{
+ test.describe('touch Advisory views at '+width+'px',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width,height:844}});
-  test('restores focus without retaining the pressed appearance',async({page,baseURL},testInfo)=>{
+  test('select tabs without retaining the pressed appearance',async({page,baseURL},testInfo)=>{
    const gates=await fixture(page,baseURL);
    try{
     await page.goto('/#/advisories');
     await page.getByRole('link',{name:'Open '+withVersions,exact:true}).tap();
-    const details=page.getByRole('button',{name:'Details',exact:true});
-    const dialog=page.getByRole('dialog',{name:'Vendor advisory details',exact:true});
-    const background=()=>details.evaluate(node=>getComputedStyle(node).backgroundColor);
-    const focusVisible=()=>details.evaluate(node=>node.matches(':focus-visible'));
-    await expect(details).toBeVisible();
-    expect(await page.evaluate(()=>matchMedia('(any-hover: none)').matches)).toBe(true);
-    const idle=await background();
-
+    const details=page.getByRole('tab',{name:'Vendor advisory',exact:true});
+    const devices=page.getByRole('tab',{name:'Devices',exact:true});
+    const panel=page.getByRole('tabpanel',{name:'Vendor advisory'});
     for(let i=0;i<2;i++){
-     await details.tap();
-     await expect(dialog.getByRole('heading',{name:'Vendor summary',exact:true})).toBeVisible();
-     await dialog.getByRole('button',{name:'Close',exact:true}).tap();
-     await expect(dialog).toHaveCount(0);
-     await expect(details).toBeFocused();
-     expect(await focusVisible()).toBe(false);
-     await expect.poll(background).toBe(idle);
+     await details.tap();await expect(panel.getByRole('heading',{name:'Vendor summary',exact:true})).toBeVisible();
+     await devices.tap();await expect(panel).toBeHidden();
+     expect(await devices.evaluate(node=>node.matches(':focus-visible'))).toBe(false);
     }
-    await details.screenshot({path:testInfo.outputPath('details-touch-closed.png')});
-    await page.keyboard.press('Enter');
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(details).toBeFocused();
-    expect(await focusVisible()).toBe(true);
-    await expect.poll(background).not.toBe(idle);
-    await details.screenshot({path:testInfo.outputPath('details-keyboard-focus.png')});
-   }finally{
-    for(const gate of gates.values())gate.release();
-   }
+    await devices.screenshot({path:testInfo.outputPath('devices-touch.png')});
+    await devices.press('ArrowRight');await expect(details).toBeFocused();
+    await details.press('Enter');await expect(panel).toBeVisible();
+    expect(await details.evaluate(node=>node.matches(':focus-visible'))).toBe(true);
+    await details.screenshot({path:testInfo.outputPath('vendor-keyboard.png')});
+   }finally{for(const gate of gates.values())gate.release();}
   });
  });
 }
-
 for(const width of [1512,1065,390,320])test('device multi-selection is opt in and releases table space at '+width+'px',async({page,baseURL},info)=>{
  await page.setViewportSize({width,height:width>=1065?982:844});
  const gates=await fixture(page,baseURL);
@@ -948,7 +900,7 @@ for(const width of [1512,1065,390,320])test('device multi-selection is opt in an
  await expect(first).toBeChecked();
  const change=page.getByRole('button',{name:'Change status',exact:true});
  await expect(change).toBeVisible();
- const heading=page.getByRole('heading',{name:'Devices',exact:true});
+ const heading=page.getByRole('tab',{name:'Devices',exact:true});
  expect(await heading.evaluate(node=>node.getBoundingClientRect().width>=node.scrollWidth-1)).toBe(true);
  await change.click();
  const dialog=page.getByRole('dialog',{name:'Change status for '+host,exact:true});
@@ -992,26 +944,25 @@ for(const width of [1440,390])test('advisory identifiers deduplicate only a matc
  for(const entry of rows){
   const area=entry.vendor==='microsoft'?'?area=servers':'';
   await page.goto('/'+area+'#/advisories/'+encodeURIComponent(entry.vendor+':'+entry.advisory_id));
-  const launcher=page.getByRole('button',{name:'Details',exact:true});
+  const launcher=page.getByRole('tab',{name:'Vendor advisory',exact:true});
   if(width===1440)await launcher.press('Enter');else await launcher.click();
-  const dialog=page.getByRole('dialog',{name:'Vendor advisory details'});
+  const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
+  const sourceLink=page.getByRole('region',{name:'Advisory overview'}).getByRole('link',{name:entry.advisory_id,exact:true});
   if(entry.advisory_id===duplicate){
-   await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toHaveCount(0);
-   await expect(dialog.getByText('CVE ID',{exact:true})).toBeVisible();
-   const link=dialog.getByRole('link',{name:'Vendor advisory for '+duplicate});
-   await expect(link).toHaveAttribute('href',source);
-   await expect(link).toHaveAttribute('target','_blank');
+   await expect(sourceLink).toHaveAttribute('href',source);
+   await expect(sourceLink).toHaveAttribute('target','_blank');
    await expect(dialog.getByText('MSRC 2099-12 · Synthetic component',{exact:true})).toBeVisible();
+   await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toHaveCount(0);
    await dialog.screenshot({path:testInfo.outputPath('identifiers-microsoft.png')});
   }else{
-   await expect(dialog.getByText('Vendor advisory ID',{exact:true})).toBeVisible();
-   if(entry.vendor==='fortinet')await expect(dialog.getByRole('link',{name:entry.advisory_id,exact:true})).toHaveAttribute('href','https://fortiguard.fortinet.com/psirt/'+entry.advisory_id);
-   else await expect(dialog.getByText(entry.advisory_id,{exact:true})).toBeVisible();
+   await dialog.getByRole('button',{name:'CVSS and identifiers'}).press('Enter');
+   if(entry.vendor==='fortinet')await expect(sourceLink).toHaveAttribute('href','https://fortiguard.fortinet.com/psirt/'+entry.advisory_id);
+   else await expect(page.getByRole('region',{name:'Advisory overview'}).getByText(entry.advisory_id,{exact:true})).toBeVisible();
    await expect(dialog.getByText(entry.cves.length===1?'CVE ID':'CVE IDs',{exact:true})).toBeVisible();
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-  await page.keyboard.press('Escape');
-  await expect(launcher).toBeFocused();
+  await page.getByRole('tab',{name:'Devices',exact:true}).press('Enter');
+  await expect(page.getByRole('tab',{name:'Devices',exact:true})).toBeFocused();
  }
 });
 
@@ -1044,6 +995,7 @@ for(const width of [1512,390,320])test('one-time report and notification email p
  const open=async(name)=>{if(width===1512)await launch().press('Enter');else await launch().click();await page.getByRole('menuitem',{name,exact:true}).click();return page.getByRole('dialog');};
  const internal=await open('Create internal report');
  await internal.getByRole('button',{name:'Send by email'}).click();
+ await expect(internal.getByText('Preview internal work information before sending; verify the recipient. No subscription is created.',{exact:true})).toBeVisible();
  await internal.getByLabel('Email address').fill('manual@example.test');
  await internal.getByRole('button',{name:'Preview email'}).click();
  await expect(internal.getByText('manual@example.test',{exact:false})).toBeVisible();
@@ -1058,6 +1010,7 @@ for(const width of [1512,390,320])test('one-time report and notification email p
  await customerDialog.getByLabel('Report language').selectOption('sv');
  await customerDialog.getByRole('button',{name:'Show information'}).click();
  await customerDialog.getByRole('button',{name:'Send by email'}).click();
+ await expect(customerDialog.getByText('Preview only the selected customer’s totals before sending (no device names or internal notes). No subscription is created.',{exact:true})).toBeVisible();
  await customerDialog.getByLabel('Recipient',{exact:true}).selectOption('contact:contact-1');
  await customerDialog.getByRole('button',{name:'Preview email'}).click();
  await expect(customerDialog.getByRole('region',{name:'Formatted email preview'})).toContainText('2 av 6 registrerade enheter');
@@ -1103,9 +1056,8 @@ for(const width of [1512,390,320])test('compact finding design preview at '+widt
  if(width===1512)await first.press('Enter');else await first.click();
  const active=table.locator('.advisory-row-details').first();
  await expect(active.getByRole('heading',{name:'Next step'})).toBeVisible();
- await expect(active.getByRole('region',{name:'Next step'})).toContainText('7.4.13');
+ if(width<1056)await expect(active.getByRole('region',{name:'Next step'})).toContainText('7.4.13');
  await expect(active.getByText('Fortinet CSAF',{exact:true})).toBeVisible();
- await expect(active.getByText('v7.4.9-build2800',{exact:true})).toBeVisible();
  const hostRow=first.locator('xpath=ancestor::tr');
  if(width===1512){
   await expect(hostRow.locator('[data-table-column="firmware"]')).toHaveText('7.4.9');
@@ -1126,7 +1078,13 @@ for(const width of [1512,390,320])test('compact finding design preview at '+widt
   const a=active.getByRole('region',{name:'Assessment evidence'}),b=active.getByRole('region',{name:'Next step'});
   expect(Math.abs((await a.boundingBox()).y-(await b.boundingBox()).y)).toBeLessThan(2);
   await table.getByRole('button',{name:'Details for synthetic-device-001.example.test',exact:true}).click();
-  await expect(table.getByText('Previous assessment',{exact:true})).toHaveCount(1);
+  await expect(table.getByText('Previous assessment',{exact:true})).toBeHidden();
+  const current=table.locator('.advisory-row-details').filter({hasText:'Reassessment pending'}).getByRole('region',{name:'Current inventory'});
+  await expect(current.getByRole('heading',{name:'Current inventory (recorded values)',exact:true})).toBeVisible();
+  const regionLabels=await table.locator('.advisory-row-details section[aria-label]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+  expect(new Set(regionLabels).size).toBe(regionLabels.length);
+  expect(regionLabels.some(label=>label.startsWith('Assessment evidence for '+host))).toBe(true);
+  expect(regionLabels.some(label=>label.startsWith('Next step for synthetic-device-001.example.test'))).toBe(true);
   await first.evaluate(node=>{node.closest('tr').scrollIntoView();window.scrollBy(0,-80);});
   await page.screenshot({path:info.outputPath('fortinet-two-expanded.png'),animations:'disabled'});
   await table.getByRole('button',{name:'Details for synthetic-device-002.example.test',exact:true}).click();
@@ -1136,7 +1094,12 @@ for(const width of [1512,390,320])test('compact finding design preview at '+widt
  }else await active.screenshot({path:info.outputPath('fortinet-mobile-expanded.png'),animations:'disabled'});
  if(width===1512)await technical.press('Enter');else await technical.click();
  await expect(technical).toHaveAttribute('aria-expanded','true');
- await expect(active.getByText('1'.repeat(64),{exact:true})).toBeVisible();
+ await expect(active.getByText('1'.repeat(64),{exact:true})).toHaveCount(0);
+ const basis=active.getByRole('region',{name:'Assessment basis (recorded inputs)'});
+ await expect(basis.getByRole('heading',{name:'Assessment basis (recorded inputs)',exact:true})).toBeVisible();
+ await expect(basis.locator('dt')).toContainText(['Vendor','Product','Model','Installed firmware']);
+ await expect(basis.getByText('FG-60F',{exact:true})).toBeVisible();
+ await expect(basis.getByText('v7.4.9-build2800',{exact:true})).toBeVisible();
  expect(await active.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
  await active.screenshot({path:info.outputPath('fortinet-technical-open.png'),animations:'disabled'});
 });
@@ -1171,4 +1134,35 @@ test('matched comparison render',async({page,baseURL},info)=>{
  expect(fits?.lineCount,JSON.stringify(fits)).toBe(1);
  await page.mouse.move(1,1);
  await table.screenshot({path:info.outputPath('comparison.png'),animations:'disabled'});
+});
+
+for(const width of [390,320])test('compact light advisory guidance retains actual evidence at '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});const gates=await fixture(page,baseURL,{designSample:true});
+ try{
+  for(const id of [withVersions,withoutVersions]){
+   gates.get(id).release();await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+id));
+   if(!(await page.locator('html').getAttribute('class')).includes('cds--white'))await page.getByRole('button',{name:'Light mode',exact:true}).click();
+   await expect(page.locator('html')).toHaveClass('cds--white');
+   const details=page.getByRole('tab',{name:'Vendor advisory',exact:true});await details.press('Enter');
+   const dialog=page.getByRole('tabpanel',{name:'Vendor advisory',exact:true});
+   await expect(dialog.getByText('Firmware matching does not verify the device configuration.',{exact:true})).toBeVisible();
+   await expect(dialog.getByText('Compare affected and fixed versions by product in Vendor advisory details.',{exact:true})).toHaveCount(0);
+   if(id===withVersions){await expect(dialog.getByRole('table',{name:'Affected and fixed versions'}).getByText('7.4.13 or later',{exact:true})).toBeVisible();}
+   else{await expect(dialog.getByText('Check the source advisory for version information.',{exact:true})).toBeVisible();await expect(dialog.getByText('No affected or fixed versions could be displayed. Check the source advisory.',{exact:true})).toBeVisible();}
+   await page.screenshot({path:info.outputPath('vendor-modal-'+id+'-light.png')});
+   await page.getByRole('tab',{name:'Devices',exact:true}).press('Enter');await expect(page.getByRole('tab',{name:'Devices',exact:true})).toBeFocused();
+   if(id===withVersions){
+    const table=page.getByRole('table',{name:'Devices and customers'});await table.getByRole('button',{name:'Details for '+host,exact:true}).click();
+    await table.locator('.advisory-row-details').first().getByRole('button',{name:'Technical details'}).press('Enter');
+    const basis=table.getByRole('region',{name:'Assessment basis (recorded inputs)'});
+    await expect(basis.getByText('v7.4.9-build2800',{exact:true})).toBeVisible();
+    await expect(basis.locator('dt').filter({hasText:'(recorded input)'})).toHaveCount(0);
+    await basis.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('recorded-assessment-light.png')});
+    await table.getByRole('button',{name:'Details for synthetic-device-001.example.test',exact:true}).press('Enter');
+    const current=table.getByRole('region',{name:'Current inventory (recorded values)'});
+    await expect(current).toBeVisible();await current.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('current-inventory-light.png')});
+   }
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  }
+ }finally{for(const gate of gates.values())gate.release();}
 });

@@ -9,7 +9,7 @@ const device={id:'a',tenant_id:'workspace',site_id:'site',hostname,vendor:'forti
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const link=(page,name)=>page.getByRole('link',{name,exact:true});
 const teamLabel=name=>name;
-const followChoice=name=>'Follow customer team: '+name;
+const followChoice=name=>'Use customer team ('+name+')';
 async function fixture(page,{customerTeam=defaultTeam,storedTeam=null,legacy=false,mixedFindings=false}={}){
  let raw=storedTeam;
  const writes=[],scopes=[];
@@ -91,6 +91,13 @@ for(const width of [1512,390,320])test('effective assignment and optimistic over
  await link(row,'Open '+hostname).click();
  const info=page.getByRole('region',{name:'Assignment',exact:true});
  await expect(info.getByText(teamLabel(owner),{exact:true})).toBeVisible();
+ await expect(page.locator('.page-head').getByRole('link',{name:'Edit device'})).toBeVisible();
+ const details=page.getByRole('region',{name:'Device information',exact:true});
+ if(width===1512){
+  const facts=await details.locator('dl>div').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.x),Math.round(r.y)];}));
+  expect(new Set(facts.slice(0,3).map(f=>f[1])).size).toBe(1);
+  expect(new Set(facts.slice(0,3).map(f=>f[0])).size).toBe(3);
+ }
  await capture(page,testInfo,'inherited-record-dark',width);
  if(width===1512)await link(page,'Edit device').press('Enter');else await link(page,'Edit device').click();
  const field=page.getByRole('combobox',{name:'Responsible team',exact:true});
@@ -98,9 +105,7 @@ for(const width of [1512,390,320])test('effective assignment and optimistic over
  await expect(field).toHaveValue('unassigned');
  await expect(field.locator('option:checked')).toHaveText(followChoice(owner));
  await expect(save).toBeDisabled();
- const inherited=page.getByText('Inherited from the customer.',{exact:true});
- await expect(inherited).toBeVisible();
- await inherited.scrollIntoViewIfNeeded();
+ await field.scrollIntoViewIfNeeded();
  await capture(page,testInfo,'inherited-edit-dark',width);
  await field.selectOption({label:overrideTeam});
  if(width===1512)await save.press('Enter');else await save.click();
@@ -135,8 +140,8 @@ for(const legacy of [false,true])test('empty assignment does not invent an owner
  await fixture(page,{customerTeam:legacy?defaultTeam:null,legacy});
  await page.goto('/#/assets/edit/a');
  const field=page.getByRole('combobox',{name:'Responsible team',exact:true});
- await expect(field.locator('option:checked')).toHaveText(legacy?'Unassigned':'Follow customer team (unassigned)');
- await expect(page.getByText('No customer team is assigned.',{exact:true})).toHaveCount(legacy?0:1);
+ await expect(field.locator('option:checked')).toHaveText(legacy?'Unassigned':'Use customer team (unassigned)');
+ await expect(page.getByText('No customer team is assigned.',{exact:true})).toHaveCount(0); // Selected option communicates the same fact.
  await expect(button(page,'Save changes')).toBeDisabled();
  await capture(page,testInfo,'empty-team-edit-dark',1280);
 });
@@ -160,10 +165,11 @@ test('progress combines explicit and inherited devices under the effective team'
  await fixture(page,{mixedFindings:true});
  await page.goto('/#/advisories/'+encodeURIComponent('fortinet:'+advisory));
  await expect(page.locator('html')).toHaveClass('cds--g100');
+ await page.getByRole('button',{name:'Progress by team',exact:true}).press('Enter');
  const table=page.getByRole('table',{name:'Progress by team',exact:true});
  await expect(table.locator('tbody > tr')).toHaveCount(2);
- await expect(table.getByRole('row').filter({hasText:defaultTeam}).locator('th,td')).toHaveText([defaultTeam,'1','0','1','2']);
- await expect(table.getByRole('row').filter({hasText:'Unassigned'}).locator('th,td')).toHaveText(['Unassigned','0','1','0','1']);
+ await expect(table.getByRole('row').filter({hasText:defaultTeam}).locator('th,td')).toHaveText([defaultTeam,'1','0','1','0','2']);
+ await expect(table.getByRole('row').filter({hasText:'Unassigned'}).locator('th,td')).toHaveText(['Unassigned','0','1','0','0','1']);
  await expect(table.getByText(defaultTeam+' (inherited)',{exact:true})).toHaveCount(0);
  await table.scrollIntoViewIfNeeded();
  await capture(page,info,'effective-team-progress-dark',1512);

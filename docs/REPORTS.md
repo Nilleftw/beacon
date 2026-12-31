@@ -3,7 +3,9 @@
 In the Network & Security or Servers work area, open an advisory, then choose
 **Reports & export**. Operators, Technicians and explicitly authorized report
 roles can prepare reports in their customer scope; the table's search, filters,
-pagination and team selection do not limit this snapshot.
+pagination and team selection do not limit this snapshot. Reports and one-time
+mail previews cover all nine currently supported vendors, including the shared
+CVE List and direct HPE Aruba and Netgate sources.
 
 - **Create internal report** previews a cross-customer status email. It includes
   the linked CVE/advisory ID, vendor title, published date, advisory-level severity
@@ -29,14 +31,22 @@ must confirm the recipient and review the result before pasting. Images may be
 stripped by the recipient's mail client. The embedded wordmark derives from the
 versioned Beacon logo, not a remote or tracking URL. Tables use structural row
 and column headers per the [W3C WAI Tables tutorial](https://www.w3.org/WAI/tutorials/tables/).
-The templates were reviewed in Chromium; final rendering and image preservation
-in Outlook and Gmail have not been independently verified.
+The templates were reviewed in Chromium. On January 1, 2027, both the English
+internal report and Swedish customer report were delivered through the configured
+SMTP relay and rendered in Outlook for Mac (dark mode), preserving the inline
+wordmark and visible HTML layout. The maintainer accepted this scope; separate
+Gmail and mobile report-client tests were deferred.
 
 The rendered report is a timestamped, repeatable-read inventory/advisory snapshot,
 not a new device scan, automated remediation or guarantee of complete coverage.
 Windows evidence is limited to the supported conventional LTSC OS update path;
 stale catalog or inventory assessments never yield a current verified fix. Unknown
 vendor remediation remains unconfirmed and directs the reader to vendor guidance.
+CVE List CNA and direct-source first-fixed versions are shown only from the
+current, exact device assessment with a source label. Model compatibility and
+upgrade paths are not verified; known incompatible PAN-OS fixes are not offered.
+Plain not-affected assessments are not automatically verified fixes. Scenario-
+specific or CVSS Base + Threat scores are not represented as general base scores.
 Internal targets group unresolved devices by product, actual installed version and known fix;
 customer targets group all current affected versions. Missing fixes are clearly marked.
 Each email lists at most 12 groups, with the exact number of remaining groups and devices disclosed. The complete internal worksheet is limited to 5,000 devices and 500

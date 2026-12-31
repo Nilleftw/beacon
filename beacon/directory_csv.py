@@ -40,7 +40,7 @@ from beacon.inventory import (
 )
 from beacon.jobs import INITIAL_CSV_JOBS, enqueue_asset_evaluations
 from beacon.software_identity import inventory_product, inventory_vendor
-from beacon.vendor_modules import ARCHIVE
+from beacon.vendor_modules import PUBLIC
 
 FIELDS = (
     "customer_code", "customer_cmdb_id", "customer_name", "site_name", "hostname",
@@ -633,7 +633,7 @@ def _resolve(
                 item["issue_field"] = rejected_fields[number]
             elif item["issue"] == "UNSUPPORTED_SOFTWARE_FAMILY":
                 vendor = inventory_vendor(csv_vendor(source.get("vendor", "")))
-                item["issue_field"] = "product" if vendor in {"cisco", "fortinet", *ARCHIVE} else "vendor"
+                item["issue_field"] = "product" if vendor in {"cisco", "fortinet", *PUBLIC} else "vendor"
         overview["template_fields"] = [field for field in FIELDS if field != "customer_cmdb_id"]
     return Plan(
         {**overview, "sha256": checksum}, ready, customer_proposals, site_proposals, full_directory,

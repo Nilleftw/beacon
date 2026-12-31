@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {assertBlankToggleArea} from './toggle-hitarea.mjs';
 
 const tenant='12345678-1000-1000-1000-123456789abc';
 const client='abc12345-2000-2000-2000-123456789abc';
@@ -52,12 +53,13 @@ for(const width of [1512,390,320])test('Entra draft, explicit test and activatio
  await expect(main.getByRole('navigation',{name:'Settings navigation'}).getByRole('link',{name:'Single sign-on'})).toHaveAttribute('aria-current','page');
  await expect(main.getByLabel('Redirect URI')).toHaveValue(redirect);
  await expect(main.getByLabel('Redirect URI')).toHaveAttribute('readonly','');
+ await expect(main.getByLabel('Redirect URI')).toHaveAccessibleDescription('Register this exact URL as a Web redirect URI in the Entra app for this directory.');
  const panel=main.getByRole('region',{name:'Microsoft Entra ID'});
  await expect(panel).toBeVisible();
  const toggle=panel.getByRole('switch',{name:'Microsoft sign-in',exact:true});
  await expect(toggle).not.toBeChecked();
  await expect(toggle).toBeDisabled();
- await expect(panel).toContainText('Save and test a configuration draft before turning on Microsoft sign-in.');
+ await expect(panel).toContainText('Save and test a draft before enabling Microsoft sign-in.');
  const inactiveTest=panel.getByRole('button',{name:'Test Microsoft sign-in',exact:true});
  const saveDraft=panel.getByRole('button',{name:'Save draft',exact:true});
  await expect(inactiveTest).toBeVisible();
@@ -122,12 +124,14 @@ for(const width of [1512,390,320])test('Entra draft, explicit test and activatio
  expect(mutations).toEqual(['draft','test']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await main.screenshot({path:testInfo.outputPath('entra-settings.png'),animations:'disabled'});
+ await assertBlankToggleArea(page,toggle,{lightReviewPath:width===1512?testInfo.outputPath('entra-ready-switch-light.png'):undefined});
  if(width===1512)await toggle.press('Space');else await panel.locator('label[for="entra-sign-in-enabled"]').click();
  await expect(panel).toContainText('Microsoft sign-in is enabled.');
  await expect(panel.getByLabel('Active directory (tenant) ID')).toHaveValue(tenant);
  await expect(toggle).toBeChecked();
  await expect(panel.getByRole('button',{name:'Disable Microsoft sign-in'})).toHaveCount(0);
  await main.screenshot({path:testInfo.outputPath('entra-active-dark.png'),animations:'disabled'});
+ await assertBlankToggleArea(page,toggle,{lightReviewPath:width===1512?testInfo.outputPath('entra-active-switch-light.png'):undefined});
  if(width===1512)await toggle.press('Space');else await panel.locator('label[for="entra-sign-in-enabled"]').click();
  const dialog=page.getByRole('dialog',{name:'Disable Microsoft sign-in?'});
  await expect(dialog).toBeVisible();
@@ -150,7 +154,7 @@ test('Installation-managed setup is read-only and unauthorized users see no sett
  await fixture(page,{managed:true});
  await page.goto('/#/settings/sso');
  const main=page.getByRole('main');
- await expect(main).toContainText('Microsoft sign-in is configured on the Beacon server and cannot be changed here.');
+ await expect(main).toContainText('Microsoft sign-in is managed on the Beacon server.');
  await expect(main.getByRole('button',{name:'Save draft'})).toHaveCount(0);
  await expect(main.getByRole('switch',{name:'Microsoft sign-in',exact:true})).toBeChecked();
  await expect(main.getByRole('switch',{name:'Microsoft sign-in',exact:true})).toBeDisabled();

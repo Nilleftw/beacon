@@ -8,6 +8,8 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from typing import Any
 
+from beacon import network_lifecycle
+
 URL = "https://apps.juniper.net/feature-explorer/product-software-release-info.html"
 MODEL = re.compile(r"(?:ACX|EX|MX|QFX|SRX|PTX|NFX|M|T|LN|OCX)\d[A-Za-z0-9-]*|vMX|vSRX")
 VERSION = re.compile(
@@ -108,9 +110,20 @@ def parse(raw: bytes) -> dict[str, Any]:
     return {"products": output, "unresolved": groups}
 
 
-def build_catalog(raw: bytes) -> dict[str, Any]:
+def build_catalog(raw: bytes, *, software_lifecycle: dict[str, bytes] | None = None,
+                  hardware_lifecycle: dict[str, bytes] | None = None) -> dict[str, Any]:
     parsed = parse(raw)
     models = []
+    exact = {name for entries in parsed["products"].values() for name in entries}
+    dates: dict[str, dict[str, str]] = {}
+    conflicting: set[str] = set()
+    for url, document in (hardware_lifecycle or {}).items():
+        for name, facts in network_lifecycle.parse_juniper_hardware(document, url, exact).items():
+            if name in dates and dates[name] != facts:
+                conflicting.add(name)
+            dates[name] = facts
+    for name in conflicting:
+        dates.pop(name, None)
     releases: dict[tuple[str, str], dict[str, Any]] = {}
     for product, entries in parsed["products"].items():
         for name, info in sorted(entries.items()):
@@ -123,6 +136,7 @@ def build_catalog(raw: bytes) -> dict[str, Any]:
                     "compatibility_source": URL,
                     "vendor_eol": info["eol"] == "Y",
                     "support_source": URL,
+                    **dates.get(name, {}),
                 }
             )
             for version, state in info["versions"].items():
@@ -140,7 +154,7 @@ def build_catalog(raw: bytes) -> dict[str, Any]:
                 )
                 row["models"].append(name)
                 row["model_release_eol"][name] = state == "Y"
-    return {
+    result: dict[str, Any] = {
         "vendor": "juniper",
         "scope": "Junos OS and Junos OS Evolved Feature Explorer",
         "models": models,
@@ -153,3 +167,18 @@ def build_catalog(raw: bytes) -> dict[str, Any]:
             "Junos OS and Junos OS Evolved are distinct products.",
         ],
     }
+    if software_lifecycle:
+        result["software_lifecycle"] = [
+            row for product, document in software_lifecycle.items()
+            for row in network_lifecycle.parse_juniper_software(document, product)
+        ]
+        result["sources"].extend(network_lifecycle.source(network_lifecycle.JUNOS_URLS[product], document)
+                                 for product, document in software_lifecycle.items())
+        result["limitations"].append("General software milestone dates have model-specific exceptions.")
+    if hardware_lifecycle:
+        result["sources"].extend(network_lifecycle.source(url, document)
+                                 for url, document in hardware_lifecycle.items())
+        result["limitations"].append(
+            "Hardware model dates require exact SKU identity; no family or bundle aliases."
+        )
+    return result

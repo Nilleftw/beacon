@@ -19,6 +19,8 @@ from beacon.fortinet import PRODUCTS, Version
 from beacon.fortios_releases import OBSERVED
 from beacon.fortios_releases import verified as verified_fortios
 from beacon.fortios_reviewed_72_notes import REVIEWED_FORTIOS_722_POSITIVES
+from beacon.product_releases import APPLIANCE_OBSERVED, APPLIANCE_PRODUCTS, verified_appliance_build
+from beacon.product_releases import PRODUCTS as APPLIANCE_CATALOGS
 from beacon.remediation import vendor_remediations
 from beacon.remediation_actions import vendor_minimum
 from beacon.software_identity import inventory_product
@@ -360,6 +362,8 @@ def parse_installed_version(product: str, raw: str, model: str | None = None) ->
     verified = VERIFIED_INSTALLED_RELEASES.get((product, raw))
     if verified is not None:
         return verified
+    if product in APPLIANCE_PRODUCTS and (appliance := verified_appliance_build(product, raw, model)):
+        return Version.parse(appliance[0])
     if product != "fortios":
         raise ValueError("unsupported installed version or build")
     if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", raw):
@@ -596,6 +600,9 @@ def fortinet_first_fixed(
         return None
     if asset.product == "fortios" and build_qualified_fix(entries, version):
         return None
+    if (asset.product in APPLIANCE_PRODUCTS and APPLIANCE_OBSERVED.fullmatch(asset.version)
+            and build_qualified_fix(entries, version, APPLIANCE_CATALOGS[asset.product].name)):
+        return None
     # Compare the same verified installed release used by the matcher; a GA
     # build observation is not the same string as the vendor's branch minimum.
     normalized: dict[str, object] = {"entries": entries}
@@ -615,15 +622,15 @@ def fortinet_first_fixed(
     return minimum
 
 
-def build_qualified_fix(entries: list[dict[str, object]], version: Version) -> bool:
+def build_qualified_fix(entries: list[dict[str, object]], version: Version, label: str = "FortiOS") -> bool:
     branch = f"{version.major}.{version.minor}"
     for entry in entries:
         for fix in cast(list[dict[str, object]], entry.get("remediations") or []):
             products = cast(list[str], fix.get("product_ids") or [])
-            if fix.get("category") != "vendor_fix" or (products and "FortiOS" not in products):
+            if fix.get("category") != "vendor_fix" or (products and label not in products):
                 continue
             for line in str(fix.get("details", "")).splitlines():
-                scope = re.match(r"\s*FortiOS (\d+\.\d+):", line)
+                scope = re.match(r"\s*" + re.escape(label) + r" (\d+\.\d+):", line)
                 if scope and scope[1] != branch:
                     continue
                 if re.search(r"\bbuild\b|\bbuild[0-9]+|\d+\.\d+\.\d+\.\d+", line, re.I):
@@ -736,6 +743,9 @@ def evaluate_csaf(raw: bytes, source_url: str, asset: AssetSoftware) -> Applicab
     # Build-qualified guidance must never collapse to a version-only exclusion.
     # Special branch builds are not numerically ordered against GA builds.
     if not affected and asset.product == "fortios" and build_qualified_fix(entries, version):
+        return unknown("build-specific fix requires verified branch evidence")
+    if (not affected and asset.product in APPLIANCE_PRODUCTS and APPLIANCE_OBSERVED.fullmatch(asset.version)
+            and build_qualified_fix(entries, version, APPLIANCE_CATALOGS[asset.product].name)):
         return unknown("build-specific fix requires verified branch evidence")
     if (asset.product == "fortios" and fortios_entries == 1 and not has_empty_entry
         and not affected and not unparsed_product_status):

@@ -32,3 +32,16 @@ test('rejects stale inputs, unrelated revisions and unverified or incompatible r
  assert.equal(firstFixed(advisory,{...finding,match_state:'NOT_AFFECTED',fixed_firmware_from:'7.4.13',evaluation_stale:true})?.version,undefined);
  assert.equal(firstFixed({...advisory,revision:'b'.repeat(64)},finding)?.version,undefined);
 });
+
+test('direct fix requires exact source, revision and complete inventory evidence',()=>{
+ const advisory={vendorKey:'hpe',key:'synthetic',revision:'a'.repeat(64)};
+ const binding={version:'10.13.2000',source:'HPE CSAF',advisory:advisory.key,revision:advisory.revision,
+  product:'aos-cx',installed:'10.13.1000',model:'synthetic',platform:null,edition:null};
+ const f={vendor:'hpe',source_format:'HPE_CSAF',vendor_advisory_id:advisory.key,latest_revision_sha256:advisory.revision,
+  product:binding.product,version:binding.installed,model:binding.model,match_state:'AFFECTED',evaluation_stale:false,
+  direct_first_fixed:binding};
+ assert.deepEqual(firstFixed(advisory,f),{version:binding.version,source:'HPE CSAF (model compatibility not verified)'});
+ for(const change of [{source_format:'cvelist'},{evaluation_stale:true},{model:'other'},{version:'other'},{match_state:'UNKNOWN'}]){
+  assert.equal(firstFixed(advisory,{...f,...change})?.version,undefined);
+ }
+});

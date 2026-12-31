@@ -11,7 +11,9 @@ publishes. Missing or ambiguous evidence remains unconfirmed.
 | [Cisco CSAF](https://www.cisco.com/.well-known/csaf/provider-metadata.json) | Public advisory documents without credentials. Reviewed coverage includes Cisco IOS, IOS XE, ASA, FTD, reviewed ISE and AireOS and supported Meraki products. | Not every advisory includes a usable model or fixed-release boundary. Coverage is not a promise of complete history. |
 | [Cisco Software Checker](CISCO_CHECKER.md) | Optional release-specific evidence through the authenticated openVuln API. | Requires a Cisco Client ID and Client Secret configured by an authorized Operator. Public Cisco advisories work without it. |
 | [Microsoft MSRC](WINDOWS_SERVER.md) | Optional Windows Server CVRF revisions and LTSC release history. | Conventional x64 Server 2019, 2022 and 2025 builds. OS coverage does not establish WinRE coverage. |
-| [CVE List V5](https://github.com/CVEProject/cvelistV5) | CNA advisory records for the selected Palo Alto Networks, Ubiquiti and Juniper modules, with public vendor model and release catalogs. | Reviewed product/version ranges only; unsupported conditions stay Unknown. Does not replace Fortinet PSIRT, Cisco PSIRT or MSRC. |
+| [CVE List V5](https://github.com/CVEProject/cvelistV5) | CNA advisory records for the selected Palo Alto Networks, Ubiquiti, Juniper and MikroTik modules, with public vendor model and release catalogs. | Reviewed product/version ranges only; unsupported conditions stay Unknown. Does not replace Fortinet PSIRT, Cisco PSIRT or MSRC. |
+| [HPE Networking CSAF](https://csaf.arubanetworking.hpe.com/) | AOS-CX and AOS-Switch published vendor bulletin revisions and exact product statuses. | Gaps and qualified scope Unknown; see the independent AOS-CX release/model catalog. |
+| [Netgate signed advisories](https://docs.netgate.com/advisories/) | Edition-specific pfSense CE/Plus security advisories, [release history](https://docs.netgate.com/pfsense/en/latest/releases/versions.html) and reviewed Plus [hardware retirement dates](https://www.netgate.com/support/product-lifecycle). | Verified vendor signatures; only explicit named release fixes; hardware retirement and current version support flags are not software end-of-support dates. |
 | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Lists CVEs known to have been exploited. | A listing is about the CVE, not proof that a particular device is exposed. Not listed means absent from a verified catalog; Unavailable means evidence is missing. Neither implies safety. |
 
 The Fortinet importer accepts the observed CSAF 2.0 and 2.1 advisory profiles. It preserves the original document, uses recognised product-status rules, and reads CVSS 3.1 from CSAF 2.1 metrics. It does not interpret all CSAF 2.1 extensions, infer missing scores, or treat unsupported product rules as proof of non-impact.
@@ -22,6 +24,8 @@ make an unaffected device vulnerable, and it does not prove that no compatible
 fix exists. A matching source record must support either conclusion.
 
 ## Product coverage
+
+See the [product coverage audit and outstanding source gaps](PRODUCT_COVERAGE.md) for the independent capability register.
 
 Initial Microsoft MSRC Windows Server support uses the public CVRF API and the official LTSC
 monthly release catalog. See [Windows Server](WINDOWS_SERVER.md) for opt-in sync, revision
@@ -82,6 +86,32 @@ remain Unknown. A declared fix is not proof of hardware compatibility or a
 safe upgrade path. See [public vendor catalog](PUBLIC_VENDOR_CATALOG.md) and
 [PAN-OS validation](PANOS_VALIDATION.md) for precise limits.
 
+### HPE Aruba, MikroTik and Netgate
+
+AOS-CX uses the official HPE Networking CSAF bulletin rather than duplicating
+CVE List authority. The exact vendor-declared `ArubaOS-CX` family alias is
+also recognized, with the same strict AOS-CX version rules. For example,
+[HPESBNW05062](https://csaf.arubanetworking.hpe.com/2026/hpe_aruba_networking_-_hpesbnw05062.json)
+explicitly marks 10.16.1000 affected and 10.16.1010 fixed; unlisted later
+builds remain Unknown. Four-component range minimums in
+[HPESBNW05059](https://csaf.arubanetworking.hpe.com/2026/hpe_aruba_networking_-_hpesbnw05059.json)
+remain unresolved rather than normalized by guesswork. ArubaOS (AOS-8/10)
+stays unsupported. AOS-Switch (AOS-S) has its own inventory identity and exact version grammar, based on the separate publisher family in
+[HPESBNW05156](https://csaf.arubanetworking.hpe.com/2026/hpe_networking_-_hpesbnw05156.json).
+All nine CVEs in that bulletin explicitly affect 16.11.0000–16.11.0031, with
+16.11.0032 explicitly fixed. The official
+[16.11 release history](https://arubanetworking.hpe.com/techdocs/AOS-Switch-RN/Content/16.11RN/16.11_Release_Overview.htm)
+identifies KB, WC, YA, YB and YC firmware prefixes; these are accepted for
+observed 16.11 versions only. No platform-specific upgrade compatibility or
+later unlisted fixed build is inferred. Qualified/conflicting model ranges
+and other version dialects remain Unknown. Independent firmware and lifecycle
+catalog coverage remains unverified for both families. RouterOS uses selected
+shared CVE records, but a confirmed assessment requires the reviewed scope and vendor corroboration described in
+[RouterOS evidence](MIKROTIK_EVIDENCE.md). Netgate imports original signed pfSense
+CE/Plus notices using the published signing identity and verifies explicit edition
+bounds. Future or ambiguous software scopes and missing model compatibility
+remain Unknown. See [module operation and precise limits](VENDOR_MODULES.md#hpe-aruba-mikrotik-and-netgate).
+
 ## Sync and coverage
 
 Public Fortinet and Cisco advisory ingestion is separate from authenticated
@@ -96,8 +126,8 @@ it can be enabled in that stack.
 
 In the app, **Settings → System status** shows source attempts, successes and
 history progress where available. **Settings → Sources** manages supported
-enrichment and product selection for advisory imports and available firmware or software release catalogs. Enable or pause the six source modules under
-**Settings → Sources → Vendor modules**. See [module operation](VENDOR_MODULES.md). A missing
+enrichment and product selection for advisory imports and available firmware or software release catalogs. Enable or pause the nine source modules under
+**Settings → Sources → Vendors**. See [module operation](VENDOR_MODULES.md). A missing
 worker or deployment setting can leave a source unavailable. A healthy service
 does not establish complete feed coverage.
 

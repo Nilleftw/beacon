@@ -4,8 +4,8 @@ This guide is for the person configuring an installation. For installation,
 updates and backups, use the [Docker Compose guide](COMPOSE.md). For daily
 technician work, open **Help** in Beacon. The active workspace guide opens
 first. General, Network & Security, Servers and About are available in English and Swedish.
-Open **Account → About Beacon** or **Help → About** to identify the installed application version, exact build
-revision (when recorded), project repository and the notices bundled with the installation.
+Open **Help → About** to identify the installed application version, project repository
+and bundled notices. **Copy version information** includes the exact recorded build revision.
 This page does not contact GitHub to check for updates.
 
 These instructions describe the current source revision. Check the
@@ -20,10 +20,10 @@ interface are not proof that the corresponding service is installed.
    Open the trusted HTTPS address and sign in as `operator`. Replace a
    generated password before continuing. Keep this account available for emergencies, including
    when Microsoft sign-in is enabled.
-2. Open **Settings → System status**. Check the running version, build revision, source attempts
-   and assessment jobs. Fortinet and Cisco public advisory sync starts in
+2. Open **Settings → System status**. Check the running version, source attempts
+   and assessment jobs. Use the Sync history source filter to see recorded attempts for an individual feed. Fortinet and Cisco public advisory sync starts in
    online Compose installations; the initial history may take time. The advisory source table groups feed and history coverage per vendor. Expand a vendor for the recorded coverage window and queue details. A progressing queue shows Syncing, not Degraded. Cisco shares one queue for new and historical documents; Fortinet tracks history separately.
-3. Open **Settings → Sources**. In **Vendor modules**, enable or pause each of the six supported vendors. The new Palo Alto Networks, Juniper and Ubiquiti modules default to off. Enabling one downloads a shared verified CVE archive and its updates; pausing retains imported evidence and work. See [module operation and storage](VENDOR_MODULES.md). This page also manages CISA KEV enrichment, the optional
+3. Open **Settings → Sources**. In **Vendors**, enable or pause each of the nine supported vendors. Microsoft is off by default. Palo Alto Networks, Juniper, Ubiquiti, MikroTik, HPE Aruba and Netgate default to off. The first four share a verified CVE Git cache and incremental updates; HPE Aruba and Netgate use direct authoritative advisories; pausing retains imported evidence and work. See [module operation and storage](VENDOR_MODULES.md). This page also manages CISA KEV enrichment, the optional
    Cisco Software Checker. Expand each vendor and choose monitored products; available verified catalogs synchronize automatically for selected products of enabled vendors. Products without verified catalogs still have advisory coverage. System status shows source progress and catalog status. See [supported sources](SOURCES.md) and
    [catalog coverage](fortios-release-catalog.md).
 4. Create teams under **Settings → Teams**. In **Settings → Users & roles**, open a user's row menu and choose **Assign team**. Microsoft identities appear after their first verified sign-in; their application roles remain managed in Entra ID. Choose **Unassigned** to remove membership. In **Teams**, select the user count to see members.
@@ -50,6 +50,9 @@ For spreadsheet or CMDB imports (configuration management database):
    identifiers, site IDs, vendor, software family, model and installed
    firmware distinct. Use a valid customer ID or customer CMDB ID; a name
    is needed for new customers. Do not invent missing firmware or models.
+   In **Inventory → Models**, choose **Installed devices → In use** to show
+   models with active devices. Device counts and replacement checks still include
+   decommissioned devices.
 3. Save as UTF-8 CSV using the downloaded headers (directory import also
    accepts supported tab-separated CMDB exports). Up to 500 nonblank rows
    and 1,000,000 bytes. Empty lines are ignored. Choose the file and select **Preview CSV**. Nothing is
@@ -195,3 +198,31 @@ Review the [network requirements](NETWORK.md) and verify the exact release
 before using customer data. Follow [safe updates](COMPOSE.md#upgrades-and-backups).
 
 If a vendor, product or workflow is missing, see [Contributing](../CONTRIBUTING.md#request-or-add-a-feature).
+
+
+## Beacon updates
+
+Operators can turn on **Check for new releases** in **Settings → Maintenance → Updates**.
+Checks are off by default. When enabled, Beacon checks the official public GitHub
+release API at most once per 24 hours using no account credentials, inventory,
+installed version or installation identifiers. A newer stable release produces a
+dismissible Overview notification with **How to update**. Dismissal is saved for
+that account and release; a newer release may notify again. Updates retains
+the last verified result and version-specific notes after dismissal. A failed
+check does not affect normal use and an expired cached result does not trigger a
+new notification. Beacon never downloads or installs an update automatically.
+
+After a recorded upgrade, Operator accounts see a one-time confirmation; releases
+explicitly marked as feature or major may show a What's new dialog instead of a
+patch banner. The first observed version establishes a baseline; rollbacks are
+not described as upgrades. These local confirmations still work offline.
+
+The setting and dismissal state are stored in the private `release_notices`
+volume, shared read-only only with the online backup worker. A full application
+backup includes its state when present; during recovery it is held for host-admin
+review, not automatically activated. Database-only backups do not transfer these
+preferences. The current Compose files are required for persistent notices.
+The offline overlay or `BEACON_RELEASE_CHECK_ENABLED=0` in the Compose environment
+forces the check off without changing the saved preference; a host firewall can
+also deny GitHub egress. See [Network requirements](NETWORK.md) and
+[Existing installations](RELEASING.md#existing-installations).

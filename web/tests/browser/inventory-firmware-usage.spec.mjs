@@ -48,7 +48,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
   await page.screenshot({path:testInfo.outputPath(name+'.png'),animations:'disabled'});
  };
  await page.goto('/#/assets/firmware');
- await expect(tab('Devices')).toHaveAttribute('aria-description','5 active devices');
+ await expect(tab('Devices')).toHaveAccessibleDescription('5 active devices');
  await expect(tab('Models')).toHaveCount(0);
  await firmwareSearch.fill('7.4');
  const releases=table('Firmware releases');
@@ -69,8 +69,8 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  if(width===1512)await exact.press('Enter');else await exact.click();
  await expect(tab('Devices')).toHaveAttribute('aria-selected','true');
  await expect(page).toHaveURL(/#\/assets\/by-firmware\//);
- await expect(page.getByText('Firmware: 7.4.9 build 2800 · FortiOS',{exact:true})).toBeVisible();
- await expect(tab('Devices')).toHaveAttribute('aria-description','5 active devices');
+ await expect(page.getByText('Firmware: 7.4.9 build 2800, FortiOS',{exact:true})).toBeVisible();
+ await expect(tab('Devices')).toHaveAccessibleDescription('5 active devices');
  await expect(rows('Devices')).toHaveCount(1);
  await expect(table('Devices')).toContainText('east-gateway.example.test');
  await capture('devices-release');
@@ -79,7 +79,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await deviceSearch.fill('');
  await expect(rows('Devices')).toHaveCount(1);
  await page.goBack();
- await expect(tab('Firmware catalog')).toHaveAttribute('aria-selected','true');
+ await expect(tab('Firmware')).toHaveAttribute('aria-selected','true');
  await expect(firmwareSearch).toHaveValue('7.4');
  await expect(rows('Firmware releases')).toHaveCount(5);
  await button('Reset filters').click();
@@ -91,7 +91,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await button('Remove firmware filter').click();
  await expect(page).toHaveURL(/#\/assets$/);
  await expect(rows('Devices')).toHaveCount(5);
- await tab('Firmware catalog').click();
+ await tab('Firmware').click();
  await firmwareSearch.fill('7.4');
  await exact.press('Enter');
  await expect(page).toHaveURL(/#\/assets\/by-firmware\//);
@@ -101,7 +101,7 @@ for(const width of [1512,390,320])test('firmware usage deep-links to the exact a
  await page.getByRole('option',{name:'West',exact:true}).click();
  await expect(rows('Devices')).toHaveCount(1);
  await expect(table('Devices')).toContainText('west-gateway.example.test');
- await expect(tab('Devices')).toHaveAttribute('aria-description','1 active device');
+ await expect(tab('Devices')).toHaveAccessibleDescription('1 active device');
  await page.goto('/#/assets/by-firmware/unknown');
  await expect(page.getByText('This firmware release is not in the catalogue.',{exact:true})).toBeVisible();
  await expect(table('Devices')).not.toBeVisible();

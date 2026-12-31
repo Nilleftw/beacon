@@ -119,33 +119,52 @@ inform the design. This control alone does not establish compliance.
 
 ### Session limits for local accounts
 
-New local sessions expire after **30 minutes without accepted activity** or
-**8 hours from login**, whichever comes first. The server checks the effective
-deadline on every authenticated request. The session and CSRF cookies last at
-most the absolute lifetime. Having cookies alone does not grant access.
-`BEACON_LOCAL_SESSION_MINUTES` remains an optional absolute limit for new
-logins (15–480 whole minutes, default 480). An explicit shorter value still
-wins. Managed Entra sessions with a renewal credential use this same bound;
-legacy host-managed Entra, old sessions, and OAuth state keep their existing lifetimes.
+In **Settings → Security → Session duration**, an Operator can configure the
+installation-wide idle timeout (5–60 whole minutes) and maximum duration
+(15–1,440 whole minutes). Idle must not exceed the maximum. Defaults remain
+**30 minutes idle / 8 hours maximum**. Reset to defaults stages those values;
+save applies them without restarting the web service. Neither limit can be disabled.
+
+The server enforces both deadlines using PostgreSQL time. A fresh authentication
+captures both effective limits. Tightening takes effect for existing sessions
+at commit, using their last accepted activity and original authentication time;
+it may immediately sign out older sessions, including the Operator. Relaxing either
+limit never extends an existing session: sign in again to receive the new limits.
+A legacy fixed session stays fixed. Policy values and audit history are stored
+in the database and retained by supported backups. Recovered browser sessions
+are invalidated under the established recovery procedure.
+
+An explicit deployment setting `BEACON_LOCAL_SESSION_MINUTES` remains a
+hard maximum of 15–480 minutes, even if the configured GUI maximum is higher.
+The GUI shows the saved policy in the editable fields and identifies the
+deployment ceiling when it constrains the saved or proposed values.
+Leave it unset (or empty in Compose) to use the saved GUI policy. A lower
+deployment limit is enforced before serving requests after web restart; removing
+or increasing the cap cannot extend existing sessions.
 
 The Carbon web app reports trusted pointer presses, non-repeating key presses
 and wheel input while visible, at most once every five seconds per tab.
-Reading, background refreshes, focus changes and failed API calls do not renew
-sessions. A visible tab checks session status every 30 seconds and on return.
-The server accepts only a same-session, origin-checked, CSRF-protected
-`POST /auth/local/activity` with an empty JSON object. It uses database time
-after locking the row. The browser supplies no principal, deadline or clock.
-Clients without activity reporting, including the legacy UI, expire after the
-initial idle period. An authenticated client can simulate activity, so the
-server always enforces the absolute limit.
+Multiple tabs share one server-side deadline; the server coalesces repeated
+activity within five seconds. Reading, background refreshes, focus changes and
+failed API requests do not renew sessions. A visible tab checks session status
+every 30 seconds and on return. The activity endpoint requires the same authenticated
+session, exact Origin, valid CSRF and an empty JSON object. The client supplies
+no principal, duration or clock. An authenticated client can simulate activity,
+so this is not proof of human presence; maximum expiry is always enforced.
+The session cookies have the existing secure attributes and never authorize
+access past the server deadline. API bearer token expiry and revocation are independent.
 
-Migration `0049_local_session_deadline` leaves existing rows unchanged.
-A missing absolute deadline means that the original fixed expiry cannot move.
-Sign in again for the new policy. Deploy the migration, server and built web
-app together. The application role needs SELECT, INSERT, UPDATE and DELETE on
-`auth_sessions`. Downgrading retains the last effective expiry without renewal.
+Managed Entra sessions with a verified renewal credential use the same local
+idle/absolute policy. Existing 30-minute role freshness, revocation checks,
+provider token expiry and Conditional Access remain independent limits; an explicit
+activity may renew authorization, never the maximum duration. Without verified
+renewal credentials, static/legacy Entra sessions retain their existing fixed
+30-minute ceiling and shorter provider or Beacon limits. Beacon cannot extend
+the identity provider's own session or override reauthentication requirements.
 
-See [ADR 0031](adr/0031-local-production-auth.md). Do not enable development auth in production.
+These bounds are informed by [NIST SP 800-63B-4 session management](https://pages.nist.gov/800-63-4/sp800-63b/session/)
+and [AAL2 reauthentication recommendations](https://pages.nist.gov/800-63-4/sp800-63b/aal/);
+this control alone does not establish NIST compliance.
 
 ## Additional local operators
 
@@ -233,8 +252,8 @@ sign-in or the ordinary fixed session. The legacy host-managed integration is
 unchanged. Existing managed sessions are not extended automatically: sign in
 again to acquire a renewal credential.
 
-Renewable sessions use 30 minutes of accepted user inactivity and the configured
-local maximum lifetime (8 hours by default). At about 20 minutes since the last
+Renewable sessions use the configured idle and maximum duration (30 minutes and
+8 hours by default). At about 20 minutes since the last
 verified ID token, a trusted, visible pointer/key/wheel event requests fresh
 Microsoft authentication evidence. Read-only/background polls never renew. The
 server will not authorize any API request using role evidence older than 30
@@ -726,13 +745,25 @@ the local account's Actions menu. This is audited and ordinary accounts default
 to off; the configured administrator and existing managed Operators retain
 access on migration. It neither grants feature Read/Write nor changes ordinary
 browser session requests, which remain authenticated and CSRF-protected.
-**No programmatic API credential issuance or token authentication is available
-in this release.** The stored capability is reserved for that future workflow;
-there are no credentials to issue or revoke yet. A future token implementation
-must require this capability as well as each resource/action grant, check
-revocation on every request, and independently test credential lifecycle and
-Entra mapping before activation. Never interpret this flag as permission to
-bypass the browser authentication boundary.
+Mature managed local accounts with this capability may create finite,
+individually scoped tokens in **Account → API tokens**. The protected configured
+bootstrap/emergency identities and Microsoft Entra identities cannot issue
+persistent tokens. Use a dedicated managed local account for an automation,
+assign only the required feature grants, enable API access, sign in once through
+the ordinary browser flow and copy its token. An Operator can inspect metadata
+and revoke any managed account's tokens, but cannot create or reveal a token on
+its behalf.
+
+Tokens are independent of browser sessions. Every bearer request must match an
+explicit route and method, the token's scope and the account's live grants.
+See [Programmatic API](API.md) for the endpoint and scope contract. Disabling
+API access, blocking/removing an account, password changes or resetting its
+password revoke outstanding tokens permanently; reenabling access does not
+reactivate old tokens. Role changes limit effective token scopes immediately.
+Token material is displayed once, only a SHA-256 digest is stored, and supported
+online backup/restore discards token records. Cold host restore quarantines and
+revokes restored bearer credentials before serving traffic, so revoked tokens
+cannot be resurrected. Issue fresh tokens after recovery.
 
 ## Local password screening
 

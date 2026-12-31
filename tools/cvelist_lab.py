@@ -8,6 +8,7 @@ import json
 import re
 import time
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -69,6 +70,9 @@ def import_one(
     cutoff: int,
     *,
     require_enabled: bool = False,
+    live_initial: str | None = None,
+    live_epoch: datetime | None = None,
+    live_generation: int | None = None,
 ) -> int:
     scope = products(record)
     saved = 0
@@ -121,9 +125,10 @@ def import_one(
                 old["content_sha256"] == record.digest or parse(old["raw_evidence"]).updated >= record.updated
             ):
                 continue
-            conn.execute(
-                insert(Advisory).values(vendor=vendor, vendor_advisory_id=record.cve).on_conflict_do_nothing()
-            )
+            created = conn.execute(
+                insert(Advisory).values(vendor=vendor, vendor_advisory_id=record.cve)
+                .on_conflict_do_nothing().returning(Advisory.vendor_advisory_id)
+            ).scalar_one_or_none()
             conn.execute(
                 insert(AdvisoryRevision)
                 .values(
@@ -154,6 +159,20 @@ def import_one(
                 )
                 .on_conflict_do_nothing()
             )
+            # Source acquisition provenance belongs to the first vendor advisory,
+            # never another revision, lab/manual baseline or policy backfill.
+            if (created is not None and old is None and record.state == "PUBLISHED"
+                    and require_enabled and live_initial is not None and live_epoch is not None
+                    and live_generation is not None and conn.scalar(text("""
+                        SELECT s.enabled AND s.enabled_changed_at=:epoch AND p.generation=:generation
+                        FROM cve_selection s JOIN vendor_product_settings p USING(vendor)
+                        WHERE s.vendor=:vendor
+                    """), {"vendor": vendor, "epoch": live_epoch, "generation": live_generation})):
+                from beacon.live_publications import record_live_publication
+                from beacon.source_settings import history_cutoff_year
+
+                if history_cutoff_year(conn) == cutoff:
+                    record_live_publication(conn, vendor, record.cve, live_initial, "CVE_GIT_DELTA")
             saved += 1
     return saved
 

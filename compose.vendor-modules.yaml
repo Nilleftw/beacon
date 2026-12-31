@@ -1,5 +1,5 @@
 # Optional pinned archive override for reproducible isolated hybrid tests.
-# Native feeds remain authoritative; import CVE List records ONLY for the three new vendors.
+# Native feeds remain authoritative; import CVE List records ONLY for the selected archive-backed vendors.
 services:
   web:
     environment:

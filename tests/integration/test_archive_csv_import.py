@@ -39,10 +39,15 @@ PROFILE = [
     ('ubiquiti', 'unifi switches', '7.6.11', 'USW-Pro-24', '', ''),
     ('fortinet', 'fortios', '7.4.13', 'FG-60F', '', ''),
     ('cisco', 'asa', '9.16(4)84', 'ASA 5506-X', '', ''),
+    ('HPE Aruba', 'AOS-CX', 'ML.10.17.1021', 'CX-6300', '', ''),
+    ('MikroTik', 'RouterOS', '7.24.2', 'RB750Gr3', '', ''),
+    ('netgate', 'pfSense Community Edition', '2.9.0-RELEASE', '', '', ''),
+    ('netgate', 'pfSense Plus', '26.07', '', '', ''),
     ('microsoft', '11923', '20348.200', '', 'x64 LTSC', 'Standard'),
 ]
 CANONICAL = {'Juniper Networks': 'juniper', 'Juniper Networks, Inc.': 'juniper',
-             'Palo Alto Networks': 'palo_alto', 'Ubiquiti Inc': 'ubiquiti'}
+             'Palo Alto Networks': 'palo_alto', 'Ubiquiti Inc': 'ubiquiti',
+             'HPE Aruba': 'hpe', 'MikroTik': 'mikrotik'}
 PORTABLE = ['customer_code', 'customer_cmdb_id', 'source_customer_id', 'customer_name', 'site_name',
             'hostname', 'vendor', 'product', 'version', 'platform', 'edition', 'model', 'external_id',
             'site_code', 'observed_at']
@@ -170,11 +175,15 @@ def test_ordinary_archive_csv_aliases_scope_and_queued_evaluation(tenant_context
 def test_archive_cmdb_reconcile_valid_versions_and_stale_preview(tenant_context):  # noqa: F811
     _owner, app, own, _, operator, (_, viewer) = tenant_context
     site = create_site(app, operator, own, 'Synthetic reconcile')
-    original = [PROFILE[0], PROFILE[4], PROFILE[8]]
+    original = [PROFILE[0], PROFILE[4], PROFILE[8], *PROFILE[16:20]]
     updated = [
         ('Juniper Networks', 'junos os', '25.2R2', 'EX3400', '', ''),
         ('Palo Alto Networks', 'pan-os', '10.2.7-h42', 'PA-220', '', ''),
         ('Ubiquiti Inc', 'unifi os', '5.1.35', 'UDM-Pro', '', ''),
+        ('HPE Aruba', 'AOS-CX', 'ML.10.17.1030', 'CX-6300', '', ''),
+        ('MikroTik', 'RouterOS', '7.24.3', 'RB750Gr3', '', ''),
+        ('netgate', 'pfSense Community Edition', '2.9.2-RELEASE', '', '', ''),
+        ('netgate', 'pfSense Plus', '26.07.2', '', '', ''),
         PROFILE[10],
     ]
     with client(own, operator) as api:
@@ -187,16 +196,16 @@ def test_archive_cmdb_reconcile_valid_versions_and_stale_preview(tenant_context)
         raw = inventory_rows(site, updated)
         preview = api.post('/api/assets/import/reconcile/preview', content=raw).json()
         assert not preview['problems'] and not preview['warnings']
-        assert (preview['create_count'], preview['update_count']) == (1, 3)
+        assert (preview['create_count'], preview['update_count']) == (1, 7)
         headers = {'X-Preview-SHA256': preview['sha256'], 'X-Preview-State-SHA256': preview['state_sha256']}
         response = api.post('/api/assets/import/reconcile/commit', content=raw, headers=headers)
         assert response.status_code == 200 and response.json() == {
-            'imported_count': 1, 'updated_count': 3, 'unchanged_count': 0}
+            'imported_count': 1, 'updated_count': 7, 'unchanged_count': 0}
         retry = api.post('/api/assets/import/reconcile/commit', content=raw, headers=headers)
         assert retry.status_code == 409
         repeated = api.post('/api/assets/import/reconcile/preview', content=raw).json()
-        assert repeated['unchanged_count'] == 4
-        for i, profile in enumerate(updated[:3]):
+        assert repeated['unchanged_count'] == 8
+        for i, profile in enumerate(updated[:7]):
             row = get_asset(app, operator, own, initial[f'device-{i}.example.test'])
             assert row['version'] == profile[2]
     with client(own, viewer) as api:

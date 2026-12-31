@@ -272,6 +272,52 @@ t.replace(p)
         except BackupError:
             print("Host operation completed, but Maintenance status could not be updated.", file=sys.stderr)
 
+    def require_restore_image_support(self, image: str) -> None:
+        # Exact older, pre-token images remain supported. An experimental image
+        # with bearer auth but no quarantine must not be used for cold recovery.
+        script = """import importlib.util
+if (importlib.util.find_spec('beacon') is not None
+        and importlib.util.find_spec('beacon.api_tokens') is not None):
+    from beacon.token_restore import MARKER, PENDING, READY
+    assert (MARKER, PENDING, READY) == ('.api-token-restore', b'pending\\n', b'ready\\n')
+"""
+        self.docker(
+            "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true", "--log-driver", "none",
+            "--entrypoint", "python", image, "-c", script,
+        )
+
+    def token_restore_marker(self, image: str, state: str) -> None:
+        # The TLS volume is writable by setup and read-only by web. Atomic
+        # marker replacement and directory fsync precede any database copying.
+        if state not in {"pending", "ready"} or self.attached(self.volumes["tls"]):
+            raise BackupError("Cold recovery credential marker cannot be updated.")
+        script = """import os, sys, tempfile
+from pathlib import Path
+parent = Path('/volume')
+target = parent / '.api-token-restore'
+state = sys.argv[1]
+if state == 'ready' and target.read_bytes() != b'pending\\n':
+    raise ValueError('Cold recovery marker changed')
+fd, path = tempfile.mkstemp(prefix='.api-token-restore-', dir=parent)
+with os.fdopen(fd, 'wb') as stream:
+    stream.write((state + '\\n').encode('ascii'))
+    stream.flush()
+    os.fsync(stream.fileno())
+os.replace(path, target)
+fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)
+"""
+        self.docker(
+            "run", "--rm", "--network", "none", "--read-only", "--user", "10001:10001",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+            "--log-driver", "none", "--volume", f"{self.volumes['tls']}:/volume:rw",
+            "--entrypoint", "python", image, "-c", script, state,
+        )
+
     def volume_tar(self, volume: str, image: str, path: Path, *, restore: bool = False) -> None:
         if self.attached(volume):
             raise BackupError("Volume is still mounted by a running container.")
@@ -279,6 +325,8 @@ t.replace(p)
             "run",
             "--rm",
             "--interactive",
+            "--log-driver",
+            "none",
             "--network",
             "none",
             "--read-only",
@@ -307,6 +355,10 @@ t.replace(p)
                 )
         else:
             common += ["--volume", f"{volume}:/volume:ro"]
+            # External NetBox credentials are installation-scoped secrets. Preserve
+            # volume root ownership/mode but never include any contents in recovery
+            # archives, even encrypted ciphertext or an abandoned temporary file.
+            omit_contents = ("--no-recursion",) if volume == self.volumes.get("netbox_secrets") else ()
             with path.open("xb") as handle:
                 self.docker(
                     *common,
@@ -315,6 +367,7 @@ t.replace(p)
                     "--file=-",
                     "--directory=/volume",
                     "--numeric-owner",
+                    *omit_contents,
                     ".",
                     stdout=handle,
                 )
@@ -540,9 +593,13 @@ def restore(compose: Compose, stage: Path, manifest: dict, confirm: str) -> None
         compose.exists(v) for v in compose.volumes.values()
     ):
         raise BackupError("Target contains existing containers or volumes. In-place restore is forbidden.")
+    if "tls" not in manifest["volumes"]:
+        raise BackupError("Required TLS recovery volume missing.")
+    image = manifest["images"]["web"]
+    compose.require_restore_image_support(image)
     # Never delete anything on failure. A partially populated target cannot be
     # retried silently; choose another new project or manually review its volumes.
-    for key in manifest["volumes"]:
+    for key in ["tls", *(key for key in manifest["volumes"] if key != "tls")]:
         volume = compose.volumes[key]
         if compose.exists(volume):
             raise BackupError("A target volume appeared during restore.")
@@ -557,10 +614,13 @@ def restore(compose: Compose, stage: Path, manifest: dict, confirm: str) -> None
             capture=True,
         )
         compose.volume_tar(
-            volume, manifest["images"]["web"], stage / metadata_path("volumes", key), restore=True
+            volume, image, stage / metadata_path("volumes", key), restore=True
         )
+        if key == "tls":
+            compose.token_restore_marker(image, "pending")
     compose.maintenance_request(manifest["images"]["web"], "reset")
     compose.record_status(manifest["images"]["web"], "restored")
+    compose.token_restore_marker(image, "ready")
     print("Snapshot restored into new, stopped project. No containers were started.")
     print("Block all integration egress and use a distinct HTTPS address before validation.")
     print("Verify readiness, Operator sign-in, credentials, data/schema and TLS before cutover.")

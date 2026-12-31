@@ -129,16 +129,17 @@ Review these current paths:
   last successful sync, audit dates and event filters within the current
   workspace, and synthetic sign-out with the
   [system browser checks](../web/tests/browser/system-views.spec.mjs).
-- Inventory → Firmware catalog → Vendor → Product → Branch → Firmware. Verify
+- Inventory → Firmware → Vendor → Product → Branch → Firmware. Verify
   branch/device totals, Inventory only, special-branch filter and release notes.
 - Inventory → Import CSV → customer-aware preview → individual or batch
   customer/site approval → import → Customers → browse those devices. Also
   check the editable row, conflicting references, and partial approval.
-- Advisories → Advisory details → Vulnerability summary → Details or Devices. Check the source
-  and affected versions, search and status counts, column filters, visible
+- Advisories → Advisory details → Devices or Vendor advisory. Check source
+  and affected versions, distinct assessed/work/completed/not affected counts,
+  search and column filters, visible
   columns and their order, and filtered CSV across pages.
 - Advisory details → expand a device → Next step, Assessment evidence,
-  Firmware and support. Hidden fields remain available; current inventory and
+  Firmware and support (when relevant), Technical details. Hidden fields remain available; current inventory and
   stale evidence are clearly distinguished. Use the row status control or
   **Select devices → Change status / Change assignee** to verify single and batch dialogs
   (customer, devices and preview, cancel, validation and save). Check that
@@ -155,8 +156,8 @@ Review these current paths:
   and [grouped server updates](../web/tests/browser/server-updates.spec.mjs).
   Check the active workspace default and all three Help guides in both languages using
   the [Help tests](../web/tests/browser/quick-start.spec.mjs). Verify the running
-  version in System status and the direct Account → About Beacon route, including
-  keyboard focus, both languages, actual build metadata, and bundled legal links
+  version in System status and the Help → About route and the System status version link, including
+  keyboard focus, both languages, copied build metadata, and bundled legal links
   using the [About tests](../web/tests/browser/about.spec.mjs).
   Enable integrations only in a disposable synthetic test configuration.
 - Historical [Pilot UX browser review](../web/workspace-ux-review.cjs)

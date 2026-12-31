@@ -37,7 +37,8 @@ def test_products_toggles_cannot_override_selection(tenant_context, tmp_path: Pa
     with owner.begin() as conn:
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
-        conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
+        conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL,"
+                                  "excluded_products=NULL"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username=member_name,
             password_hash=config.password_hash, roles=["technician"],
@@ -83,6 +84,32 @@ def test_products_toggles_cannot_override_selection(tenant_context, tmp_path: Pa
         assert admin.get(SECOND).json()["phase"] == "queued"
         # Scope the catalog by the same vendor product setting, never its old toggle.
         try:
+            from beacon.vendor_products import PRODUCTS, policy
+
+            url = "/api/vendor-modules/cisco/products"
+            exceptions = {"products": None, "excluded_products": ["ftd"]}
+            assert technician.put(url, headers=tech_csrf, json=exceptions).status_code == 403
+            for invalid in ({"products": []}, {"products": ["asa"], "excluded_products": ["ftd"]},
+                            {"products": None, "excluded_products": list(PRODUCTS["cisco"])},
+                            {"products": None, "excluded_products": ["unknown"]}):
+                assert admin.put(url, headers=admin_csrf, json=invalid).status_code == 422
+            for _ in range(2):
+                assert admin.put(url, headers=admin_csrf, json=exceptions).status_code == 200
+            module = next(item for item in admin.get("/api/vendor-modules").json()["items"]
+                          if item["vendor"] == "cisco")
+            assert module["excluded_products"] == ["ftd"] and module["product_generation"] == 1
+            assert module["selected_products"] == sorted(PRODUCTS["cisco"].keys() - {"ftd"})
+            assert admin.get(SECOND).json()["phase"] == "excluded"
+            with owner.begin() as conn, monkeypatch.context() as patch:
+                patch.setitem(PRODUCTS["cisco"], "future", "Future")
+                current = policy(conn, "cisco")
+                assert current.catalog_includes("cisco", "future")
+                assert not current.includes("cisco", ["ftd"])
+                assert current.includes("cisco", ["ftd", "asa"])
+                assert current.includes("cisco", ["ftd"], complete=False)
+                assert current.includes("cisco", ["unmapped"])
+            assert admin.put(url, headers=admin_csrf, json={"products": None}).status_code == 200
+            assert admin.get(SECOND).json()["enabled"]
             assert admin.put("/api/vendor-modules/cisco/products", headers=admin_csrf,
                              json={"products": ["asa"]}).status_code == 200
             excluded = admin.get(SECOND).json()
@@ -98,7 +125,8 @@ def test_products_toggles_cannot_override_selection(tenant_context, tmp_path: Pa
         finally:
             with owner.begin() as conn:
                 conn.execute(text("UPDATE native_vendor_modules SET enabled=true"))
-                conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL"))
+                conn.execute(text("UPDATE vendor_product_settings SET generation=0,products=NULL,"
+                                  "excluded_products=NULL"))
             monkeypatch.delenv("BEACON_VENDOR_MODULES_NATIVE_AVAILABLE", raising=False)
         result = technician.get("/api/product-releases")
         assert result.status_code == 200

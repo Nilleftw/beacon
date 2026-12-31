@@ -15,6 +15,15 @@
 html, body {background:var(--cds-background);}
 html.cds--g100 {color-scheme:dark;}
 html.cds--white {color-scheme:light;}
+.product-selection-controls {flex-wrap:wrap;}
+.product-selection-controls--without-search {
+ justify-self:start;max-inline-size:100%;
+ > * {min-inline-size:0;}
+}
+.product-selection-list {display:flex;flex-direction:column;gap:var(--cds-spacing-03);}
+.product-impact-notification.cds--actionable-notification {min-inline-size:0;}
+tr:has([aria-expanded="true"]) .vendor-product-impact-summary {display:none;}
+[id^="products-"] + .cds--checkbox-label {overflow-wrap:anywhere;}
 // Browsers paint autofill backgrounds above the author background. Match Carbon's
 // field surface without altering autofill, focus outlines, or forced colors.
 @media (forced-colors: none) {
@@ -26,7 +35,7 @@ html.cds--white {color-scheme:light;}
 }
 // Preserve Carbon's DOM focus and all keyboard/forced-color indicators. For
 // pointer focus only, retain the component's ordinary idle/hover appearance.
-// Do not suppress focus on form inputs, listboxes, or selected/active controls.
+// Do not suppress focus on form inputs, listboxes, or active presses. Preserve selection styling.
 @media (forced-colors: none) {
  .cds--btn:not(.cds--header__action):focus:not(:focus-visible):not(:active):not(:disabled):not(.cds--btn--disabled) {
   border-color:transparent;
@@ -51,6 +60,13 @@ html.cds--white {color-scheme:light;}
     }
    }
   }
+ }
+ .cds--tabs__nav-link:focus:not(:focus-visible):not(:active) {
+  outline:none;
+ }
+ // Low-contrast switchers draw selection and focus on the same pseudo-element.
+ .cds--content-switcher--low-contrast .cds--content-switcher--selected:focus:not(:focus-visible):not(:active)::after {
+  box-shadow:inset 0 0 0 0.0625rem var(--cds-border-inverse);
  }
  .cds--modal-close:focus:not(:focus-visible):not(:active),
  .cds--header__action:not(.cds--header__action--active):focus:not(:focus-visible):not(:active),
@@ -142,8 +158,7 @@ html.cds--white {color-scheme:light;}
 }
 
 .directory-page .page-head h1,.directory-page .crumb {overflow-wrap:anywhere;}
-.directory-page .page-head .actions {flex-wrap:wrap;gap:s.$spacing-03;}
-.directory-page .site-decommission-trigger.cds--btn--ghost:not(:disabled) {color:var(--cds-text-secondary);}
+.directory-page .page-head .actions,.page-heading-wrap .page-head .actions {flex-wrap:wrap;gap:s.$spacing-03;}
 .directory-summary {
  display:flex;
  align-items:start;
@@ -167,6 +182,21 @@ html.cds--white {color-scheme:light;}
  flex-wrap:wrap;
 }
 .directory-workspace-heading h2 {margin:0;}
+.directory-page .directory-inline-heading {flex:1 1 auto;padding-block:0;min-inline-size:0;}
+.directory-page .directory-inline-heading h2 {margin-block:0;}
+.directory-selection-heading {display:flex;align-items:center;justify-content:space-between;gap:s.$spacing-03;flex:1 1 auto;min-inline-size:0;}
+.directory-toolbar-actions {margin-inline-start:auto;}
+.directory-page .cds--data-table[data-beacon-table="customer-site-devices"] tbody tr:not([data-child-row]) > :is(td,th) {
+ white-space:normal;overflow-wrap:anywhere;
+}
+@include b.breakpoint-down(md) {
+ .directory-page .cds--toolbar-content:has(.directory-inline-heading),
+ .directory-page .cds--toolbar-content:has(.directory-toolbar-actions) {
+  flex-wrap:wrap;block-size:auto;min-block-size:s.$spacing-09;
+ }
+ .directory-inline-heading,.directory-selection-heading {min-block-size:s.$spacing-09;}
+}
+
 .directory-record {display:grid;gap:s.$spacing-03;padding-block:s.$spacing-03;}
 // Shared overflow column: fit its full label plus both Carbon gutters.
 .cds--data-table:is([data-beacon-table="customer-sites"],[data-beacon-table="megatable-devices"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="model-catalogue"]) {
@@ -209,8 +239,8 @@ html.cds--white {color-scheme:light;}
  }
 }
 @media (width < 42rem) {
- .directory-page .page-head {flex-direction:column;align-items:stretch;gap:s.$spacing-03;}
- .directory-page .page-head .actions {justify-content:flex-start;}
+ .directory-page .page-head,.page-heading-wrap .page-head {flex-direction:column;align-items:stretch;gap:s.$spacing-03;}
+ .directory-page .page-head .actions,.page-heading-wrap .page-head .actions {justify-content:flex-start;}
  .directory-summary .record-facts {display:grid;}
 }
 
@@ -231,13 +261,22 @@ html.cds--white {color-scheme:light;}
 }
 .app .table-empty-state {
  align-items:flex-start;
- padding-block-start:s.$spacing-05;
+ padding:s.$spacing-05;
  color:var(--cds-text-secondary);
 }
-.app .table-empty-state p {margin:0;padding-inline:s.$spacing-05;}
+.app .table-empty-state--standalone {padding:0;}
+.app .table-empty-state p {margin:0;}
 // Text links need separation from their icon; Carbon centers icon-only action links itself.
 .app a:not(.cds--side-nav__link,.cds--btn--icon-only) svg {vertical-align:middle;margin-inline-start:s.$spacing-02;}
 .crumb {margin-block-end:s.$spacing-04;}
+// Standalone navigation/resource links retain their intrinsic width and sufficient hit height.
+.crumb > .cds--link,.help-resource-links > li > .cds--link,.standalone-action-link {
+ display:inline-flex;align-items:center;min-block-size:s.$spacing-06;
+}
+.standalone-action-link {justify-self:start;max-inline-size:100%;}
+@media (width < 42rem), (pointer:coarse) {
+ .crumb > .cds--link,.help-resource-links > li > .cds--link,.standalone-action-link {min-block-size:s.$spacing-09;}
+}
 .back-label {display:inline-flex;align-items:center;gap:s.$spacing-02;}
 .app :is(a,button) .back-label svg {margin-inline-start:0;flex:none;position:static;}
 .record-heading {margin-block-end:s.$spacing-06;}
@@ -279,7 +318,7 @@ html.cds--white {color-scheme:light;}
 .narrow {max-inline-size:24rem;}
 @media (max-width: 1055px) {.context,.page-head,.section-head {flex-wrap:wrap;}}
 
-.cds--data-table td strong {color:var(--cds-text-primary);font-weight:600;}
+.cds--data-table :is(td,th[scope="row"]) strong {color:var(--cds-text-primary);font-weight:600;}
 .cds--data-table a small {display:block;}
 
 .case-summary {border-block:1px solid var(--cds-border-subtle-00);padding-block:s.$spacing-06;margin-block:s.$spacing-05 s.$spacing-06;}
@@ -337,8 +376,24 @@ html.cds--white {color-scheme:light;}
 
 .beacon-table-loading .cds--data-table.cds--skeleton {table-layout:fixed;inline-size:100%;}
 .beacon-table-loading .cds--data-table.cds--skeleton :is(th,td) span {max-inline-size:100%;}
-.scenario-table-scroll th { white-space:nowrap; }
-.scenario-table-scroll td { overflow-wrap:normal; }
+.scenario-table-scroll thead th { white-space:nowrap; }
+.scenario-table-scroll tbody :is(td,th[scope="row"]) { overflow-wrap:normal; }
+// Native row headers carry the same Carbon body-cell presentation as their previous td.
+.cds--data-table[data-beacon-table] tbody th[scope="row"] {background-color:inherit;font-weight:inherit;}
+// Carbon reduces inset after the first th; retain the existing default body column inset.
+.cds--data-table[data-beacon-table] tbody th[scope="row"] + td:first-of-type {padding-inline-start:s.$spacing-05;}
+// Carbon applies its selected-cell rules to td only. Extend those exact
+// theme roles to semantic row headers so selection remains a unified row.
+.cds--data-table[data-beacon-table] tbody tr.cds--data-table--selected > th[scope="row"] {
+ color:var(--cds-text-primary);
+ border-block-start-color:var(--cds-layer-selected);
+ border-block-end-color:var(--cds-layer-active);
+}
+.cds--data-table[data-beacon-table] tbody tr.cds--data-table--selected:first-of-type > th[scope="row"] {border-block-start-color:var(--cds-border-subtle-selected);}
+.cds--data-table[data-beacon-table] tbody tr.cds--data-table--selected:last-of-type > th[scope="row"] {border-block-color:var(--cds-layer-selected);}
+@media (any-hover:hover) {
+ .cds--data-table[data-beacon-table] tbody tr.cds--data-table--selected:hover > th[scope="row"] {border-block-color:var(--cds-layer-selected-hover);}
+}
 .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > :is(td, th) { white-space:nowrap; }
 // Vendor names must not overlap adjacent product cells at fixed table widths.
 .cds--data-table[data-beacon-table]:not(.cds--data-table--xl) tbody tr:not([data-child-row]) > td[data-table-column="vendor"] {white-space:normal;overflow-wrap:anywhere;}
@@ -358,9 +413,6 @@ html.cds--white {color-scheme:light;}
 }
 .advisory-overview {
  overflow-wrap:anywhere;
- margin-block-end:s.$spacing-04;
- padding-block-end:s.$spacing-04;
- border-block-end:1px solid var(--cds-border-subtle-00);
 }
 .advisory-overview > [hidden] {display:none;}
 .advisory-overview-intro {
@@ -383,19 +435,23 @@ html.cds--white {color-scheme:light;}
 .advisory-reporting-control {justify-self:start;}
 .advisory-detail-summary {max-inline-size:80ch;}
 .vendor-details-content h3 {@include type.type-style('heading-compact-02');}
+.advisory-tab-panel.cds--tab-content {min-inline-size:0;padding: s.$spacing-05 0 0;}
+.advisory-tab-panel > .cds--stack-vertical > * {min-inline-size:0;}
+.advisory-exposure-note {color:var(--cds-text-secondary);}
+.advisory-vendor-grid {padding-inline:0;}
+// Both vulnerability fact groups share the same column tracks. Do not let
+// the number or length of source facts change their horizontal alignment.
+.advisory-vulnerability-facts, .advisory-source-facts {
+ grid-template-columns:minmax(0,1fr);
+ @include b.breakpoint(md) {grid-template-columns:repeat(2,minmax(0,1fr));}
+ @include b.breakpoint(lg) {grid-template-columns:repeat(3,minmax(0,1fr));}
+ > div {min-inline-size:0;}
+}
+.vendor-version-facts:has(> div:only-child) {grid-template-columns:minmax(0,1fr);}
+.vendor-details-content code {overflow-wrap:anywhere;}
+.vendor-details-content .advisory-guidance {padding:0;background:transparent;}
 .vendor-details-content .advisory-original-title {grid-column:1 / -1;}
 .my-work-finding-label {display:inline;white-space:normal;overflow-wrap:anywhere;}
-.advisory-work-summary {
- display:grid;
- // Two up when both cards have room; stack rather than clipping at larger text sizes.
- grid-template-columns:repeat(auto-fit,minmax(min(100%,max(8rem,calc((100% - #{s.$spacing-05}) / 2))),1fr));
- gap:s.$spacing-03 s.$spacing-05;
-}
-.advisory-work-summary .overview-metric[data-tone="critical"] {--overview-accent:var(--cds-support-error);}
-.advisory-work-summary .overview-metric[data-tone="high"] {--overview-accent:var(--severity-high);}
-.advisory-work-summary .overview-metric[data-tone="medium"] {--overview-accent:var(--severity-medium);}
-.advisory-work-summary .overview-metric[data-tone="low"] {--overview-accent:var(--severity-low);}
-.advisory-work-summary .overview-metric[data-tone="success"] {--overview-accent:var(--cds-support-success);}
 // Customer information has a single scrolling surface: Carbon's modal body.
 .customer-information-choices .cds--radio-button__label-text {overflow-wrap:anywhere;}
 .customer-information-heading {@include type.type-style('heading-compact-02');overflow-wrap:anywhere;}
@@ -403,31 +459,14 @@ html.cds--white {color-scheme:light;}
 .customer-information-preview-heading .customer-information-heading {min-width:0;}
 .customer-information-text {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
 .advisory-exploitation-note {max-inline-size:80ch;}
-.advisory-work-summary .cds--tag {max-inline-size:100%;}
-.advisory-work-summary .cds--tag__label {white-space:normal;overflow-wrap:anywhere;}
-.advisory-work-summary .overview-metric-value {
- min-block-size:calc(#{map.get(type.$heading-04, 'font-size')} * #{map.get(type.$heading-04, 'line-height')});
-}
-.advisory-completed-progress {display:flex;align-items:baseline;flex-wrap:wrap;}
-.advisory-work-summary .overview-metric dt {@include type.type-style('heading-compact-02');color:var(--cds-text-primary);}
-.advisory-work-value {
- @include type.type-style('heading-06');
- @include b.breakpoint(lg) {@include type.type-style('heading-07');}
-}
-.advisory-completed-total {@include type.type-style('heading-03');color:var(--cds-text-secondary);}
-
 [data-beacon-table="megatable-devices"] {
- [data-status-tone="completed"]:is(span,p),
- [data-status-tone="completed"] .cds--list-box__field,
- [data-status-tone="completed"] .cds--list-box__label {
-  color:var(--cds-support-success);
- }
  .advisory-device-status-text,
  .advisory-device-status-select .cds--list-box__field,
  .advisory-device-status-select .cds--list-box__label {
   @include type.type-style('body-compact-01');
  }
- .advisory-device-status-text:not([data-status-tone]) {color:var(--cds-text-primary);}
+ .advisory-device-status-text {color:var(--cds-text-primary);}
+ [data-status-tone="completed"] .cds--list-box__label {color:var(--cds-text-primary);}
 }
 .advisory-guidance {padding:s.$spacing-05;background:var(--cds-layer);}
 .advisory-device-status-select {
@@ -459,6 +498,8 @@ html.cds--white {color-scheme:light;}
 }
 .row-detail-panel .column-aligned-details-footer {margin-block-start:s.$spacing-05;}
 .row-detail-panel .record-facts {grid-template-columns:minmax(0,1fr);}
+// Structured catalog records use the same two-column facts layout as compact rows.
+.row-detail-panel .catalog-record-facts {grid-template-columns:repeat(2,minmax(0,1fr));}
 // Carbon form and notice minimums must fit the shared compact table disclosure.
 .row-detail-panel .cds--inline-notification {min-inline-size:0;}
 .row-detail-panel .cds--checkbox-group {min-inline-size:0;}
@@ -467,7 +508,7 @@ html.cds--white {color-scheme:light;}
  // Keep recorded metadata together rather than stretching identifiers across the entire table.
  max-inline-size:calc(4 * #{s.$spacing-13});
  @include b.breakpoint(md) {
-  section[aria-label="Technical details"] .record-facts, &.source-history-details .record-facts {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .audit-technical-details .record-facts, &.source-history-details .record-facts {grid-template-columns:repeat(2,minmax(0,1fr));}
  }
 }
 .app .row-detail-panel {
@@ -483,32 +524,40 @@ html.cds--white {color-scheme:light;}
 .finding-firmware-facts {grid-template-columns:minmax(0,1fr);}
 .finding-installed-firmware {display:flex;align-items:center;gap:s.$spacing-02;flex-wrap:wrap;}
 .finding-installed-firmware .cds--btn {flex:none;}
-// Keep the default columns in view on wide screens even when a value has no
-// natural break. Extra columns and intermediate widths can use the table scroller.
+// Keep the default columns in view on wide screens; use the same
+// wrapping sort-header structure as the Overview priority table.
 @include b.breakpoint(lg) {
  [data-beacon-table="megatable-devices"]:not(:has(thead th:nth-child(13))) {
   table-layout:fixed;
-  @include b.breakpoint-down(xlg) {
-   thead th:is(.beacon-column-customer,.beacon-column-firmware) > .cds--table-sort,
-   tbody tr > :is([data-table-column="customer"],[data-table-column="firmware"]) {padding-inline-start:s.$spacing-03;}
-  }
-  .beacon-column-host {inline-size:18%;}
-  @include b.breakpoint(xlg) {
-   thead th.beacon-column-customer {inline-size:16%;}
-  }
+  .beacon-column-host {inline-size:13%;}
+  .beacon-column-customer {inline-size:15%;}
+  .beacon-column-model {inline-size:9%;}
+  .beacon-column-firmware {inline-size:11%;}
+  .beacon-column-firstFixed {inline-size:11%;}
+  .beacon-column-assignee {inline-size:8%;}
   &:has(.advisory-device-status-select) .beacon-column-decision {
    inline-size:calc(#{s.$spacing-13} + #{s.$spacing-10});
   }
+  th:has(> .cds--table-sort) {
+   padding-inline:0;
+   > .cds--table-sort {inline-size:100%;padding-inline:s.$spacing-05 s.$spacing-02;}
+   .cds--table-sort__flex {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:s.$spacing-02;
+    min-inline-size:0;
+   }
+   .cds--table-header-label {min-inline-size:0;padding-inline:0;white-space:normal;overflow-wrap:normal;}
+   :is(.cds--table-sort__icon,.cds--table-sort__icon-unsorted) {margin-inline:0;inline-size:auto;min-inline-size:0;}
+  }
+  :is(th,td) {white-space:normal;overflow-wrap:anywhere;}
   tbody tr > [data-table-column="decision"] {padding-inline:s.$spacing-03;}
  }
-}
-.cds--data-table[data-beacon-table="megatable-devices"]:not(.cds--data-table--xl) {
- :is(thead, tbody) tr:not([data-child-row]) > :is(td, th):not(.beacon-column-action) {white-space:normal;overflow-wrap:anywhere;}
 }
 #advisory-devices-heading { scroll-margin-block-start:s.$spacing-09; }
 .advisory-devices-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:s.$spacing-03;}
 .advisory-devices-heading h2 {margin-block-end:0;flex:none;}
-#team-progress-title { margin-block-start:s.$spacing-06; }
+.device-status-summary {margin-block-start:s.$spacing-05;}
 .advisory-identifiers {align-items:baseline;}
 @include b.breakpoint(lg) {
  .advisory-identifiers {grid-template-columns:max-content minmax(0,1fr);}
@@ -531,7 +580,7 @@ html.cds--white {color-scheme:light;}
 .advisory-title-with-tag > .cds--tag { flex:none; margin:0; white-space:nowrap; }
 .megatable-original-title { @include type.type-style('body-02'); color:var(--cds-text-primary); }
 // Preserve Carbon's XL row height and 16px top alignment when cells contain two lines or a button.
-.cds--data-table--xl[data-beacon-table] tbody > tr:not([data-child-row]) > td:not(.cds--table-expand):not(.cds--table-column-checkbox) {
+.cds--data-table--xl[data-beacon-table] tbody > tr:not([data-child-row]) > :is(td,th[scope="row"]):not(.cds--table-expand):not(.cds--table-column-checkbox) {
  padding-block-end: 0;
 }
 // Preserve Carbon's 16px chevron when the expand cell is narrower than the button padding plus the icon.
@@ -618,6 +667,11 @@ html.cds--white {color-scheme:light;}
   min-inline-size:0;
  }
  .advisory-device-compact-actions .advisory-device-status-select {flex-shrink:1;}
+ // The nested success label has its own inline-flex line box. Centre it
+ // only in the compact slot, preserving the existing desktop baseline.
+ .advisory-device-compact-actions [data-status-tone="completed"] .cds--list-box__label {
+  display:flex;align-items:center;
+ }
  .advisory-device-compact-actions > .advisory-device-status-text {
   display:inline-flex;
   align-items:center;
@@ -886,7 +940,11 @@ html.cds--white {color-scheme:light;}
 .advisory-list-total {@include type.type-style('label-01');color:var(--cds-text-secondary);}
 .advisory-count-secondary,.advisory-completed-count {color:var(--cds-text-secondary);font-weight:inherit;}
 .advisory-remaining-positive {color:var(--cds-text-primary);font-weight:600;}
-.advisory-completed-count[data-count-positive] {color:var(--cds-support-success);font-weight:600;}
+.advisory-completed-count[data-count-positive] {color:var(--cds-text-primary);font-weight:600;}
+.advisory-completed-label {display:inline-flex;align-items:center;gap:s.$spacing-02;min-inline-size:0;max-inline-size:100%;}
+.advisory-completed-label > span {min-inline-size:0;}
+.advisory-completion-icon {flex:none;vertical-align:middle;}
+.advisory-progress-visual > .advisory-completion-icon {margin-inline-end:s.$spacing-02;}
 
 
 .source-status-summary {
@@ -1060,6 +1118,11 @@ html.cds--white {color-scheme:light;}
  align-items:center;
  .cds--tag {margin:0;}
 }
+.advisory-scope-facets > legend {
+ @include type.type-style('body-01');
+ color:var(--cds-text-secondary);
+ margin-block-end:s.$spacing-01;
+}
 .advisory-filter-check-options {display:grid;gap:s.$spacing-02;overflow-wrap:anywhere;}
 .advisory-filter-link.cds--btn {padding-inline:0;justify-self:start;}
 .advisory-publication-dates {display:grid;gap:s.$spacing-04;}
@@ -1165,7 +1228,9 @@ html.cds--white {color-scheme:light;}
 .workspace-header-panel-title span {
  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-inline-size:0;
 }
-.cds--header .header-team .cds--list-box__menu-item {block-size:s.$spacing-08;}
+// Owner-approved Team menu exception: keep ordinary rows at 40px, but allow
+// long exact names to wrap rather than making similarly named teams identical.
+.cds--header .header-team .cds--list-box__menu-item {min-block-size:s.$spacing-08;block-size:auto;}
 @media (forced-colors: none) {
  .header-team:has(.cds--list-box__field:focus:not(:focus-visible)) .cds--list-box__menu-item--highlighted {
   outline:none;
@@ -1175,7 +1240,11 @@ html.cds--white {color-scheme:light;}
  @include workspace-header-row;
  margin:0;
  border:0;
- block-size:s.$spacing-08;
+ min-block-size:s.$spacing-08;
+ block-size:auto;
+ white-space:normal;
+ overflow-wrap:anywhere;
+ text-overflow:clip;
  padding-block:calc((#{s.$spacing-08} - 1.25rem)/2);
  padding-inline-end:s.$spacing-09;
 }
@@ -1219,16 +1288,9 @@ html.cds--white {color-scheme:light;}
 .workspace-area-panel .cds--switcher__item-link:active {background:var(--cds-layer-active-01);}
 .workspace-account-logout {border-block-start:1px solid var(--cds-border-subtle-01);}
 .system-page .page-description {overflow-wrap:anywhere;}
-.system-issues {display:grid;gap:s.$spacing-03;margin-block-end:s.$spacing-05;}
-.system-issues h2 {@include type.type-style('heading-compact-02');}
-.system-issues p {@include type.type-style('body-01');color:var(--cds-text-secondary);}
-.system-issue-list {display:grid;gap:s.$spacing-03;}
-.system-issue-list li {display:flex;flex-direction:column;align-items:flex-start;gap:s.$spacing-02;}
-.system-issue-list .cds--btn {margin-inline-start:-#{s.$spacing-05};}
-@include b.breakpoint(md) {
- .system-issue-list li {flex-direction:row;align-items:center;justify-content:space-between;gap:s.$spacing-05;}
- .system-issue-list .cds--btn {margin-inline-start:0;}
-}
+.sync-diagnostic-grid > * {min-inline-size:0;}
+.sync-diagnostic-note {color:var(--cds-text-secondary);}
+.system-source-link {margin-block-start:s.$spacing-05;overflow-wrap:anywhere;min-inline-size:0;}
 .source-overview.record-facts {
  @include b.breakpoint(md) {display:flex;flex-wrap:wrap;}
  @include b.breakpoint-down(md) {
@@ -1305,14 +1367,20 @@ html.cds--white {color-scheme:light;}
 }
 
 .import-review {grid-template-columns:minmax(0,1fr);}
-.import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;}
-/* A vertical Carbon Stack is a grid. Text links should not stretch across its row. */
-.cds--stack-vertical > .beacon-external-link {justify-self:start;max-inline-size:100%;}
+.import-template-links .cds--link {inline-size:fit-content;max-inline-size:100%;min-block-size:s.$spacing-06;display:inline-flex;align-items:center;}
+/* A vertical Carbon Stack is a grid. Keep intrinsic link and toggle hit areas within their content. */
+.cds--stack-vertical > :is(.beacon-external-link,.cds--toggle) {justify-self:start;max-inline-size:100%;}
 .import-destinations {min-inline-size:0;overflow-wrap:anywhere;}
 .account-create-actions {display:flex;flex-wrap:wrap;gap:s.$spacing-03;}
 .cds--data-table:is([data-beacon-table="directory-csv-rows"],[data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"],[data-beacon-table="managed-roles"],[data-beacon-table="notification-contacts"],[data-beacon-table="advisory-recipients"]):not(.cds--data-table--xl) {
  tbody tr:not([data-child-row]) > td[data-table-column="state"] {overflow-wrap:normal;}
  tbody tr:not([data-child-row]) > :is(td,th) {white-space:normal;overflow-wrap:anywhere;}
+}
+[data-beacon-table="managed-roles"] .builtin-role-name {white-space:nowrap;}
+[data-beacon-table="managed-roles"] td[data-table-column="access"] {padding-block:s.$spacing-03;}
+[data-beacon-table="managed-roles"] .role-access-list {
+ display:grid;grid-template-columns:minmax(0,1fr);gap:s.$spacing-02 s.$spacing-05;
+ @media (width >= 66rem) {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
 :is([data-beacon-table="managed-accounts"],[data-beacon-table="microsoft-accounts"]) {
  // Both account tables have the same six-column desktop structure.
@@ -1363,6 +1431,14 @@ html.cds--white {color-scheme:light;}
  z-index:layers.z('footer');
  .cds--btn {border-radius:radius.$border-radius-max;}
 }
+// On compact screens the persistent overlay can cover row actions; keep the
+// same control in normal document flow after the page instead.
+@media (width < 42rem) {
+ .back-to-top {
+  position:static;display:flex;justify-content:flex-end;
+  margin-inline:s.$spacing-05;padding-block-end:s.$spacing-05;
+ }
+}
 // Keep the page navigation out of modal focus and pointer interaction.
 body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 
@@ -1375,7 +1451,8 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
  p {color:var(--cds-text-secondary);padding-inline-end:s.$spacing-07;}
 }
 .settings-team-list {
- button.cds--link {background:transparent;border:0;padding:0;text-align:start;}
+ button.cds--link {background:transparent;border:0;padding:0;text-align:start;min-block-size:s.$spacing-06;}
+ @media (width < 42rem), (pointer:coarse) {button.cds--link {min-block-size:s.$spacing-09;}}
  h2 {@include type.type-style('heading-compact-02');}
  li {
   display:flex;
@@ -1391,79 +1468,12 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 
 .settings-team-name {overflow-wrap:anywhere;}
 
-// Advisory detail: shared two-column layout built from Carbon spacing, layer and status tokens.
-.advisory-workspace-grid {
- display:grid;
- grid-template-columns:minmax(0,1fr);
- min-inline-size:0;
- grid-template-areas:'summary' 'work' 'progress';
- gap:s.$spacing-03 s.$spacing-05;
- align-items:stretch;
-}
-.advisory-workspace-grid:not(:has(.advisory-workspace-main)) {grid-template-areas:'summary';grid-template-columns:minmax(0,1fr);}
-.advisory-workspace-main {grid-area:work;min-inline-size:0;grid-template-columns:minmax(0,1fr);}
-.advisory-summary-panel {
- grid-area:summary;
- background:var(--cds-layer);
- padding:s.$spacing-05;
- min-inline-size:0;
- h2 {@include type.type-style('heading-compact-02');}
- dl {margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:s.$spacing-03 s.$spacing-05;}
- dl > div {border-block-start:1px solid var(--cds-border-subtle);padding-block-start:s.$spacing-03;overflow-wrap:break-word;}
- dl > div:last-child {grid-column:1 / -1;}
- @include b.breakpoint(md) {
-  dl {grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);}
-  dl > div:last-child {grid-column:auto;}
- }
- dt {@include type.type-style('label-01');color:var(--cds-text-secondary);}
- dd {@include type.type-style('body-compact-01');margin:s.$spacing-02 0 0;}
-
-}
-.advisory-summary-actions {
- display:flex;
- flex-flow:row wrap;
- align-items:center;
- gap:s.$spacing-03;
-}
 .advisory-severity-inline,.advisory-kev-inline {display:inline-flex;align-items:center;gap:s.$spacing-02;}
-.advisory-workspace-main {
- grid-template-columns:repeat(2,minmax(0,1fr));
- .overview-metric {min-block-size:0;padding:s.$spacing-05;background:var(--cds-layer);gap:s.$spacing-05;justify-content:space-between;}
-}
-.advisory-progress-line {
- grid-area:progress;
- display:grid;
- grid-template-columns:minmax(0,1fr) auto;
- align-items:center;
- gap:s.$spacing-03;
-}
-.advisory-progress-percent {
- @include type.type-style('label-01');
- color:var(--cds-text-secondary);
- font-variant-numeric:tabular-nums;
-}
-.advisory-device-progress {
- display:block;
- inline-size:100%;
- block-size:s.$spacing-02;
- appearance:none;
- border:0;
- margin:0;
- background:var(--cds-border-subtle);
- &::-webkit-progress-bar {background:var(--cds-border-subtle);}
- &::-webkit-progress-value {background:var(--cds-support-success);}
- &::-moz-progress-bar {background:var(--cds-support-success);}
-}
-.advisory-status-filter .cds--tabs__nav {padding-inline-end:s.$spacing-03;}
 @include b.breakpoint(lg) {
- .advisory-workspace-grid {
-  grid-template-areas:'summary work' '. progress';
-  grid-template-columns:minmax(0,3fr) minmax(0,2fr);
- }
- .advisory-workspace-devices [data-beacon-table="megatable-devices"] {
+ .advisory-tab-panel [data-beacon-table="megatable-devices"] {
   min-inline-size:75rem;
   thead tr > th:not(.beacon-column-action) {
-   &, .cds--table-header-label, .cds--table-sort__flex {overflow-wrap:normal;word-break:normal;}
+   &, .cds--table-header-label, .cds--table-sort__flex {overflow-wrap:normal;word-break:normal;white-space:normal;}
   }
   .beacon-column-assessment {inline-size:s.$spacing-13;}
   .beacon-column-assessment .cds--table-header-label {white-space:nowrap;}
@@ -1478,8 +1488,12 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 }
 .advisory-toolbar-switcher .advisory-view-switcher {padding:0;}
 .advisory-toolbar-switcher .advisory-view-switcher .cds--content-switcher {inline-size:calc(3 * #{s.$spacing-13 + s.$spacing-08});max-inline-size:100%;}
-.advisory-workspace-devices {min-inline-size:0;}
-.advisory-status-filter .cds--content-switcher {inline-size:calc(3 * #{s.$spacing-13 + s.$spacing-08});max-inline-size:100%;}
+.advisory-status-filter .cds--content-switcher {inline-size:calc(4 * #{s.$spacing-13 + s.$spacing-05 + s.$spacing-02});max-inline-size:100%;}
+@media (width >= 66rem) and (width < 82rem) {
+ .advisory-tab-panel .cds--table-toolbar {block-size:auto;min-block-size:s.$spacing-09;}
+ .advisory-tab-panel .catalog-table-tools {block-size:auto;flex-wrap:wrap;}
+ .advisory-tab-panel .advisory-toolbar-switcher {flex:1 0 100%;min-inline-size:0;padding-block:s.$spacing-03;}
+}
 // Expanded findings are a reading surface, independent of optional table columns.
 .advisory-finding-grid {
  display:grid;
@@ -1506,7 +1520,7 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
  .finding-reading-layout {
  gap:s.$spacing-04 s.$spacing-07;
  .finding-plan {display:grid;min-inline-size:0;gap:s.$spacing-05;align-content:start;}
- .finding-plan > :not(.finding-next-step) {border-block-start:1px solid var(--cds-border-subtle);padding-block-start:s.$spacing-03;}
+ .finding-plan > :not(.finding-next-step) {padding-block-start:s.$spacing-03;}
  .record-facts {
   grid-template-columns:minmax(0,1fr);
   > div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:s.$spacing-03;}
@@ -1521,8 +1535,8 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 @media (width >= 66rem) {
  .finding-reading-layout {
   grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  > .finding-plan {grid-column:2;grid-row:1;}
-  > section {grid-column:1;grid-row:1;}
+  > .finding-plan {grid-column:1;grid-row:1;}
+  > section {grid-column:2;grid-row:1;}
  }
 }
 
@@ -1603,4 +1617,11 @@ body:has(.cds--modal.is-visible) .back-to-top {visibility:hidden;}
 [data-beacon-table="notification-history"] :is(td,th) {
  white-space:normal;
  overflow-wrap:anywhere;
+}
+
+// Approved compact Sources layout uses the existing Carbon grid and spacing.
+.advisory-history-fields {align-items:center;}
+.row-detail-panel .msrc-release-facts {max-inline-size:none;}
+@include b.breakpoint(lg) {
+ .row-detail-panel .msrc-release-facts.source-history-details .record-facts {grid-template-columns:repeat(4,minmax(0,1fr));}
 }

@@ -92,7 +92,9 @@ def _fields(data: bytes) -> list[bytes]:
     return data[:-1].split(b"\0")
 
 
-def _entries(repo: Path, commit: str, prior: str | None) -> Iterator[tuple[str, str | None]]:
+def _entries(
+    repo: Path, commit: str, prior: str | None, additions: set[str] | None = None,
+) -> Iterator[tuple[str, str | None]]:
     _revision(commit)
     seen: set[str] = set()
     if prior is None:
@@ -142,6 +144,8 @@ def _entries(repo: Path, commit: str, prior: str | None) -> Iterator[tuple[str, 
             if cve in seen or len(seen) >= MAX_MEMBERS:
                 raise ValueError("Duplicate CVE or Git record limit exceeded")
             seen.add(cve)
+            if additions is not None and status == b"A":
+                additions.add(cve)
             yield cve, blob
 
 
@@ -196,12 +200,14 @@ class _Batch:
         return raw
 
 
-def iter_git_records(repo: Path, commit: str, prior: str | None = None) -> Iterator[tuple[bytes | None, str]]:
+def iter_git_records(
+    repo: Path, commit: str, prior: str | None = None, *, additions: set[str] | None = None,
+) -> Iterator[tuple[bytes | None, str]]:
     """Yield only changed canonical CVE objects, or a full local tree if prior is None.
 
     A removal is represented as (None, id), never invented REJECTED evidence.
     """
-    entries = _entries(repo, commit, prior)
+    entries = _entries(repo, commit, prior, additions)
     process = subprocess.Popen(git_args(repo, ["cat-file", "--batch"]), env=git_environment(),
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                bufsize=0, start_new_session=True)

@@ -16,7 +16,7 @@ const fields=data=>({enabled:data.enabled===true,host:data.host??'',port:String(
  tls:data.tls??'starttls',sender:data.sender??'',username:data.username??''});
 
 export function SmtpSettings({Page}){
- const [state,setState]=useState(null),[form,setForm]=useState(()=>fields({}));
+ const [state,setState]=useState(null),[loadAttempt,retryLoad]=useState(0),[form,setForm]=useState(()=>fields({}));
  const [password,setPassword]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(null);
  const [recipient,setRecipient]=useState(''),[test,setTest]=useState(null),[sending,setSending]=useState(false);
  const saved=state&&fields(state);
@@ -64,7 +64,7 @@ export function SmtpSettings({Page}){
    if(!controller.signal.aborted)setState({unavailable:true});
   });
   return ()=>controller.abort();
- },[]);
+ },[loadAttempt]);
  useEffect(()=>{
   if(!state?.can_manage||state.worker_ready==null)return;
   const controller=new AbortController();
@@ -96,14 +96,15 @@ export function SmtpSettings({Page}){
    setPassword('');
   }finally{setBusy(false);}
  }
- return <Page title="SMTP" description="Configure email delivery and send a test email."
+ return <Page title="SMTP"
   returnLink={['#/settings','Settings']}>
   <Tile aria-label="SMTP"><Grid fullWidth><Column sm={4} md={6} lg={8}><Stack gap={4}>
-  {!state?<InlineLoading description="Loading SMTP settings…"/>:state.unavailable?<p role="status">SMTP settings are unavailable.</p>:
+  {!state?<InlineLoading description="Loading SMTP settings…"/>:state.unavailable?<Stack gap={3}><InlineNotification kind="error" lowContrast hideCloseButton title="SMTP settings are unavailable."/>
+   <div><Button kind="secondary" size="sm" onClick={()=>{setState(null);retryLoad(value=>value+1);}}>Retry</Button></div></Stack>:
    <p role="status">{state.source==='settings'?(state.enabled?'Saved status: SMTP delivery is on.':'Saved status: SMTP delivery is off.'):
     'No settings saved here. Beacon uses the SMTP configuration on the server, if one is set.'}</p>}
   {state&&!state.unavailable&&!state.can_manage&&<p>{state.managed?'Your account cannot edit SMTP settings or send a test email.':'This installation does not allow SMTP settings to be edited here.'}</p>}
-  {state?.can_manage&&<Form onSubmit={save}><Stack gap={4}>
+  {state?.can_manage&&<Form aria-label="SMTP settings" onSubmit={save}><Stack gap={4}>
    <Toggle id="smtp-enabled" labelText="SMTP delivery" labelA="Off" labelB="On" toggled={form.enabled}
     disabled={busy} onToggle={value=>update('enabled',value)}/>
    <TextInput id="smtp-host" labelText="SMTP server" helperText="Use the relay hostname or IP address, without a URL or port." required maxLength={253} value={form.host}
@@ -119,23 +120,22 @@ export function SmtpSettings({Page}){
     disabled={busy} onChange={event=>update('port',event.target.value)}/>
    <TextInput id="smtp-sender" labelText="From address" helperText="Use a sender address accepted by your relay." type="email" required maxLength={254} value={form.sender}
     disabled={busy} onChange={event=>update('sender',event.target.value)}/>
-   <TextInput id="smtp-username" labelText="Username (optional)" helperText="Leave blank if the relay does not require sign-in." maxLength={256} value={form.username}
+   <TextInput id="smtp-username" labelText="Username (optional)" maxLength={256} value={form.username}
     autoComplete="off" disabled={busy} onChange={event=>{
      update('username',event.target.value);if(!event.target.value)setPassword('');
     }}/>
    {form.username.trim()&&<PasswordInput id="smtp-password" labelText="Password or SMTP token" maxLength={1024}
     helperText={state.secret_set?'Leave blank to keep the saved credential if the server, port, encryption and username are unchanged.':
-     'Enter the credential provided by your relay.'} value={password}
+     undefined} value={password}
     autoComplete="new-password" disabled={busy} onChange={event=>setPassword(event.target.value)}/>}
    {dirty&&<p role="status">Save your changes before sending a test email.</p>}
    <div><Button type="submit" disabled={busy}>{busy?'Saving…':'Save SMTP settings'}</Button></div>
   {notice?.kind==='success'&&!dirty&&<p role="status">{notice.title} {notice.subtitle}</p>}
   {notice?.kind==='error'&&<InlineNotification hideCloseButton {...notice}/>}
   </Stack></Form>}
-  {state?.can_manage&&state.enabled&&<Form onSubmit={sendTest}><Stack gap={3}>
+  {state?.can_manage&&state.enabled&&<Form aria-label="Send a test email" onSubmit={sendTest}><Stack gap={3}>
    <h3>Send a test email</h3>
    {state.worker_ready===false&&<p role="status">{testLabels.WORKER_MISSING}</p>}
-   <p className="settings-section-description">Send a Beacon test message to the address below using the saved SMTP settings.</p>
    <TextInput id="smtp-test-recipient" labelText="Recipient email address" type="email" required maxLength={254}
     value={recipient} disabled={sending||testPending} onChange={event=>setRecipient(event.target.value)}/>
    <div><Button kind="secondary" type="submit" disabled={busy||dirty||sending||testPending||state.worker_ready===false}>Send test email</Button></div>

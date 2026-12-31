@@ -29,7 +29,7 @@ def test_git_worker_requests_state_and_source_role(tenant_context):  # noqa: F81
             conn.execute(
                 text(
                     "UPDATE cve_selection SET enabled=false "
-                    "WHERE vendor IN ('palo_alto','juniper','ubiquiti')"
+                    "WHERE vendor IN ('palo_alto','juniper','ubiquiti','mikrotik')"
                 )
             )
             conn.execute(
@@ -122,15 +122,23 @@ def test_upgrade_from_0117_preserves_legacy_cache_cursors_and_vendor_policy(monk
             conn.execute(text("UPDATE source_history_settings SET years=1 WHERE singleton"))
             conn.execute(text("UPDATE vendor_product_settings SET generation=3 WHERE vendor='juniper'"))
             before = conn.execute(text(f"SELECT {fields} FROM cve_selection ORDER BY vendor")).all()
-            policies = conn.execute(text("SELECT * FROM vendor_product_settings ORDER BY vendor")).all()
+            policies = conn.execute(text(
+                "SELECT vendor,products,generation FROM vendor_product_settings ORDER BY vendor"
+            )).all()
             native = conn.execute(text("SELECT * FROM native_vendor_modules ORDER BY vendor")).all()
         command.upgrade(config, "head")
         with engine.begin() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0118_archive_git"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
+                "0128_hpe_catalog_scope")
             assert conn.execute(text(f"SELECT {fields} FROM cve_selection ORDER BY vendor")).all() == before
             assert (
-                conn.execute(text("SELECT * FROM vendor_product_settings ORDER BY vendor")).all() == policies
+                conn.execute(text("SELECT vendor,products,generation FROM vendor_product_settings "
+                                      "WHERE vendor NOT IN "
+                                      "('hpe','mikrotik','netgate') ORDER BY vendor")).all() == policies
             )
+            assert conn.execute(text("""SELECT vendor,products,generation FROM vendor_product_settings
+                WHERE vendor IN ('hpe','mikrotik','netgate') ORDER BY vendor""")).all() == [
+                    ('hpe', None, 0), ('mikrotik', None, 0), ('netgate', None, 0)]
             assert conn.execute(text("SELECT * FROM native_vendor_modules ORDER BY vendor")).all() == native
             assert conn.scalar(text("SELECT years FROM source_history_settings WHERE singleton")) == 1
             assert not conn.scalar(

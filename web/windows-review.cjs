@@ -65,10 +65,19 @@ async function upload(update=false){
 await upload();
 await shot('inventory','/?area=servers#/assets');
 await routeTo('settings/sources');
-await button('Details for Microsoft Security Response Center').click();
-await page.locator('#msrc-month').fill('2025-03');
-await button('Sync month').click();
-await page.getByText('2025-Mar · COMPLETE',{exact:true}).waitFor({timeout:45000});
+const moduleDetails=button('Coverage for Microsoft'),legacyDetails=button('Details for Microsoft Security Response Center');
+await moduleDetails.or(legacyDetails).first().waitFor();
+if(await moduleDetails.count())await moduleDetails.click();else await legacyDetails.click();
+await expect(page.locator('input[type="month"]')).toHaveCount(0);
+await expect(button('Sync month')).toHaveCount(0);
+// Seed the fixed historical fixture through the operator API on this disposable listener.
+const csrf=(await page.context().cookies(origin.href)).find(c=>c.name==='__Host-beacon-csrf');
+assert.ok(csrf);
+const queued=await page.request.post(new URL('/api/sources/msrc?month=2025-03',origin).href,{
+ headers:{Origin:origin.origin,'X-CSRF-Token':decodeURIComponent(csrf.value)},maxRedirects:0,
+});
+assert.equal(queued.status(),200);
+await page.getByText('2025-03: Synced',{exact:true}).waitFor({timeout:45000});
 await shot('sources');
 await expect.poll(async()=>{
  const resp=await page.request.get(new URL('/api/findings?area=servers&vendor=microsoft&advisory_id='+cve,origin).href);
@@ -150,14 +159,14 @@ await button('Light mode').click();
 await shot('light');
 await button('Dark mode').click();
 await routeTo('settings/sources');
-const toggle=page.getByRole('button',{name:'Enable Microsoft'});
+const toggle=page.getByRole('switch',{name:'Automatic sync for Microsoft'});
 await toggle.press('Space');
 await expect.poll(async()=>{
  const result=await page.request.get(new URL('/api/sources/msrc',origin).href);
  return (await result.json()).automatic_enabled;
 }).toBe(true);
 await shot('automatic');
-await page.getByRole('button',{name:'Pause Microsoft'}).click();
+await page.getByRole('switch',{name:'Automatic sync for Microsoft'}).locator('..').locator('.cds--toggle__appearance').click();
 await expect.poll(async()=>{
  const result=await page.request.get(new URL('/api/sources/msrc',origin).href);
  return (await result.json()).automatic_enabled;

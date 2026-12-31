@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test';
+import {assertBlankToggleArea} from './toggle-hitarea.mjs';
 
 test.use({timezoneId:'Europe/Stockholm'});
 
@@ -35,9 +36,10 @@ for(const width of [1512,390,320])test('Settings exposes optional sources and KE
  await expect(kev).toContainText('No verified CISA KEV catalog is available.');
  await expect(page.getByText('FortiOS catalog sync',{exact:true})).toHaveCount(0);
  await expect(page.getByText('Cisco Software Checker',{exact:true})).toBeVisible();
+ await assertBlankToggleArea(page,toggle,{lightReviewPath:width===1512?testInfo.outputPath('kev-switch-light.png'):undefined});
  if(width===1512)await toggle.press('Space');else await kev.getByText('Off',{exact:true}).click();
  await expect(toggle).toBeChecked();
- await expect(kev).toContainText('Automatic sync is on.');
+ await expect(kev.getByRole('status')).toContainText('Ready');
  state={...state,phase:'cooldown',catalog_released_at:'2026-12-20T08:00:00Z',last_result:'failed',last_finished_at:'2026-12-20T12:00:00Z',last_success_at:'2026-12-20T10:00:00Z'};
  await page.clock.fastForward(11000);
  await expect(kev).toContainText('Last sync failed.');
@@ -46,7 +48,7 @@ for(const width of [1512,390,320])test('Settings exposes optional sources and KE
  await expect(kev).toContainText('Verified catalog: 2026-12-20 09:00:00.');
  await kev.getByText('On',{exact:true}).click();
  await expect(toggle).not.toBeChecked();
- await expect(kev).toContainText('Automatic sync is off.');
+ await expect(kev.getByRole('status')).toContainText('Paused');
  await expect(kev).toContainText('Verified catalog: 2026-12-20 09:00:00.');
  expect(writes).toEqual(['enabled','disabled']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -85,13 +87,16 @@ test('Fortinet has one product selection and no native catalog switches',async({
  await page.goto('/#/settings/sources');
  await page.getByRole('button',{name:'Coverage for Fortinet'}).click();
  const selection=page.getByRole('group',{name:'Product selection'});
- await expect(selection.getByRole('group',{name:'Advisories + firmware catalog'}).getByRole('checkbox',{name:'FortiManager'})).toBeChecked();
- await expect(selection.getByRole('group',{name:'Advisories + software release catalog'}).getByRole('checkbox',{name:'FortiClient EMS'})).toBeChecked();
- await expect(selection.getByRole('group',{name:'Advisories only'}).getByRole('checkbox',{name:'FortiClient',exact:true})).toBeChecked();
+ await expect(selection.getByRole('checkbox',{name:'FortiManager, Catalog supported',exact:true})).toBeChecked();
+ await expect(selection.getByRole('checkbox',{name:'FortiClient EMS, Catalog supported',exact:true})).toBeChecked();
+ await expect(page.getByRole('form',{name:'Product selection for Fortinet'}).getByText('* Advisories only',{exact:true})).toHaveCount(1);
+ await expect(page.getByRole('form',{name:'Product selection for Fortinet'})).not.toContainText('²');
+ await expect(selection.getByRole('checkbox',{name:'FortiClient, Advisories only',exact:true})).toBeChecked();
  await expect(page.getByRole('button',{name:'Save products'})).toBeDisabled();
  await expect(page.getByRole('switch',{name:/Automatic Forti/})).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Firmware catalogs'})).toHaveCount(0);
- await page.getByText('All products (including future products)',{exact:true}).click();
+ await page.getByText('Include future products',{exact:true}).click();
+   await page.getByText('Select all products',{exact:true}).click();
  await selection.getByRole('checkbox',{name:'FortiManager'}).press('Space');
  await page.getByRole('button',{name:'Save products'}).press('Enter');
  await expect(page.getByText('Product selection saved.')).toBeVisible();

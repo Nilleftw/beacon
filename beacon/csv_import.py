@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, insert, select, tuple_
 
-from beacon import junos_version, panos, ubiquiti
+from beacon import hpe_aruba, junos_version, mikrotik, netgate, panos, ubiquiti
 from beacon.cisco_aireos import aireos_release
 from beacon.cisco_firewall import FIREWALL_PRODUCTS, firewall_hardware, firewall_release
 from beacon.cisco_ios import ios_release
@@ -26,8 +26,9 @@ from beacon.inventory import AssetInput, TrustedPrincipal, _validate_asset, auth
 from beacon.jobs import INITIAL_CSV_JOBS, enqueue_asset_evaluations
 from beacon.matching import parse_installed_version
 from beacon.meraki_matching import MERAKI_PRODUCTS, meraki_model_supported, meraki_version_supported
+from beacon.product_releases import APPLIANCE_OBSERVED, APPLIANCE_PRODUCTS
 from beacon.software_identity import inventory_product, inventory_vendor
-from beacon.vendor_modules import ARCHIVE
+from beacon.vendor_modules import PUBLIC
 from beacon.vendor_products import PRODUCTS as VENDOR_PRODUCTS
 
 MAX_CSV_BYTES = 1_000_000
@@ -41,6 +42,8 @@ EXTERNAL_ID_COLUMN = "external_id"
 _CSV_VENDOR_ALIASES = {
     "palo alto networks": "palo_alto", "juniper networks": "juniper",
     "juniper networks, inc.": "juniper", "ubiquiti inc": "ubiquiti",
+    "hpe aruba": "hpe", "hpe aruba networking": "hpe", "hewlett packard enterprise": "hpe",
+    "mikrotik": "mikrotik", "netgate": "netgate",
 }
 
 
@@ -71,7 +74,7 @@ def assessment_warnings(
     families = {
         "cisco": {"ios", "ios_xe", "ise", "aireos", *FIREWALL_PRODUCTS, *MERAKI_PRODUCTS},
         "fortinet": {product for product, _ in PRODUCTS.values()},
-        **{vendor: set(VENDOR_PRODUCTS[vendor]) for vendor in ARCHIVE},
+        **{vendor: set(VENDOR_PRODUCTS[vendor]) for vendor in PUBLIC},
     }
     warnings = []
     for row_number, asset in rows:
@@ -82,11 +85,11 @@ def assessment_warnings(
         if product not in supported:
             misplaced = asset.platform is not None and inventory_product(vendor, asset.platform) in supported
             code = "SOFTWARE_FAMILY_IN_PLATFORM" if misplaced else "UNSUPPORTED_SOFTWARE_FAMILY"
-        elif product == "forticlient":
+        elif product == "forticlient" or vendor == "ubiquiti" and product in ubiquiti.REVIEW_REQUIRED:
             code = "UNSUPPORTED_SOFTWARE_FAMILY"
         elif asset.platform is not None or asset.edition is not None:
             code = "UNSUPPORTED_SOFTWARE_QUALIFIERS"
-        elif vendor in ARCHIVE:
+        elif vendor in PUBLIC:
             # Exact supported inventory families, not a proof of applicability.
             # These are the same bounded version dialects used by the CNA
             # matchers. Unknown or absent hardware remains inventory evidence.
@@ -99,6 +102,18 @@ def assessment_warnings(
             elif vendor == "juniper":
                 if (junos_version.key(asset.version) is not None
                         and not (product == "junos os" and asset.version.endswith("-EVO"))):
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
+            elif vendor == "hpe":
+                if hpe_aruba.version(asset.version, product) is not None:
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
+            elif vendor == "mikrotik":
+                if mikrotik.version(asset.version) is not None:
+                    continue
+                code = "UNSUPPORTED_VERSION_FORMAT"
+            elif vendor == "netgate":
+                if netgate.version(product, asset.version) is not None:
                     continue
                 code = "UNSUPPORTED_VERSION_FORMAT"
             elif vendor == "palo_alto":
@@ -139,7 +154,8 @@ def assessment_warnings(
             if unknown or ios_xe_release(asset.version, asset.model) is not None:
                 continue
             code = "UNSUPPORTED_VERSION_FORMAT"
-        elif product == "fortios" and OBSERVED.fullmatch(asset.version):
+        elif (product == "fortios" and OBSERVED.fullmatch(asset.version)
+              or product in APPLIANCE_PRODUCTS and APPLIANCE_OBSERVED.fullmatch(asset.version)):
             # A syntactically valid observation is inventory, even before verification.
             continue
         elif unknown:

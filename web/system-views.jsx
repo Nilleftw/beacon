@@ -1,9 +1,11 @@
-import React from 'react';
-import {Button,Stack,Tile,preview__IconIndicator as IconIndicator} from '@carbon/react';
-import {ColumnAlignedDetails,RowDetailHeading,RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
+import React,{useEffect,useRef,useState} from 'react';
+import {Accordion,AccordionItem,Button,Column,Dropdown,Grid,InlineNotification,Link,Modal,Pagination,Stack,preview__IconIndicator as IconIndicator} from '@carbon/react';
+import {RowDetailHeading,RowDetailPanel,TableView,useCompactLayout} from './data-table.jsx';
+import {api} from './live-api.mjs';
+import {SupportCopy} from './support-copy.jsx';
 import {recordedStatusLabels} from './recorded-status-labels.mjs';
 import {formatRegionalDateTime} from './display-datetime.mjs';
-import {CatalogOverview} from './vendor-status.jsx';
+import {CatalogOverview,CatalogDetails,STORED_ADVISORIES,CatalogCountDefinitions} from './vendor-status.jsx';
 
 const syncFreshnessMs=90*60*1000;
 const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:null;
@@ -29,6 +31,17 @@ function runState(run){
  return run?.status==='COMPLETE'?state.ok:state.unknown;
 }
 
+export function directSyncHealth(info,now=Date.now()){
+ if((info.module_enabled??info.enabled)===false)return state.paused;
+ if(info.deployment_available===false)return state.unavailable;
+ const run=info.latest_run, outcome=runState(run);
+ if(outcome===state.failed||outcome===state.partial)return outcome;
+ if(!info.ready||outcome===state.pending)return state.pending;
+ const last=timestamp(info.last_complete_sync);
+ return outcome!==state.ok||!last||Date.parse(last)>now?state.unknown:
+  now-Date.parse(last)>=2*3600000?state.overdue:state.ok;
+}
+
 export function advisorySources(context,definitions,now=Date.now()){
  return definitions.map(({key,name,source})=>{
   const base=context.source_health_by_vendor?.[key]??(key==='fortinet'?{
@@ -38,7 +51,8 @@ export function advisorySources(context,definitions,now=Date.now()){
   const info=extra?{...base,...extra}:base;
   const run=info?.shared_download?null:info?.latest_run;
   const lastRun=timestamp(info?.shared_download?info.download?.checked_at:run?.completed_at);
-  const lastSuccess=timestamp(info?.shared_download?info.download?.last_success_at:info?.last_complete_sync);
+  // A verified shared download is not a complete sync when some records could not be parsed.
+  const lastSuccess=timestamp(info?.shared_download?(info.download?.parse_failures>0?null:info.download?.last_success_at):info?.last_complete_sync);
   const recorded=info?.shared_download?({success:info.download?.parse_failures>0?state.partial:state.ok,stale:state.overdue,failed:state.failed,syncing:state.pending,pending:state.pending,paused:state.paused,disabled:state.unavailable})[info.download?.state]??state.unknown:
    info?.history?.mode==='archive'&&run?.shared_parse_failures>0&&!run?.missing_records&&run?.status==='PARTIAL'?state.indexed:runState(run);
   const incomplete=key==='fortinet'&&(run?.discovered===0||run?.attempted<run?.discovered||(run?.imported??0)+(run?.product_excluded??0)<run?.attempted);
@@ -49,6 +63,7 @@ export function advisorySources(context,definitions,now=Date.now()){
    extra&&info?.deployment_available===false?state.unavailable:
    info?.deployment_available===false?state.paused:
    info?.shared_download?recorded:
+   info?.history?.mode==='direct'?directSyncHealth(info,now):
    archive?!info.ready?recorded===state.failed?state.failed:state.pending:
     info.archive_missing_count>0||info.archive_parse_failures>0?state.partial:recorded===state.failed?state.failed:state.indexed:
    ms?info.index_failed?state.failed:recorded===state.failed?state.failed:!run||info.history.confirmed_months<info.history.known_months?state.pending:
@@ -64,7 +79,7 @@ export function advisorySources(context,definitions,now=Date.now()){
    mode:'separate',enabled:context.fortinet_history_enabled,years:context.fortinet_history_years,
    latest:context.fortinet_history?.latest,
   }:null);
-  const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='combined'?history?.latest?.status==='PENDING'?state.pending:health:
+  const historyHealth=health===state.paused||history?.enabled===false?null:history?.mode==='direct'?health:history?.mode==='combined'?history?.latest?.status==='PENDING'?state.pending:health:
    history?.latest?runState(history.latest):history?state.unknown:null;
   return {id:key,name,source,run,lastRun,lastSuccess,download:info?.download,details:extra,recorded:recorded===state.ok&&incomplete?state.limited:recorded,health,history,historyHealth};
 
@@ -91,11 +106,12 @@ export function sourceHistoryLabel(source){
  if(source.details?.shared_download)return source.download?.parse_failures>0?'Shared archive, '+source.download.parse_failures.toLocaleString('en')+' parse failures':'Shared archive';
  if(!history)return 'Not recorded';
  if(history.mode==='archive')return history.ready?history.missing_records>0?'Indexed with unresolved records':history.parse_failures>0?'Partial index':(history.available??0).toLocaleString('en')+' indexed':'Index pending';
+ if(history.mode==='direct')return source.health===state.ok?'Current history verified':source.health===state.pending?'History sync pending':source.health.label;
  if(history.mode==='msrc')return history.known_months?history.confirmed_months+' of '+history.known_months+' releases verified':'Waiting for release index';
  if(history.enabled===false)return 'Disabled';
  const pending=history.mode==='combined'?history.latest?.pending_count:history.latest?.pending;
  if(history.mode==='combined')return pending==null?history?.latest?.status==='PENDING'?'History pending':'Combined with source sync':pending===0?'Combined queue clear':pending.toLocaleString('en')+' pending (combined)';
- return [source.historyHealth?.label??'Not verified',...(pending!=null&&pending>0?[pending.toLocaleString('en')+' pending']:[])].join(' · ');
+ return [source.historyHealth?.label??'Not verified',...(pending!=null&&pending>0?[pending.toLocaleString('en')+' pending']:[])].join('; ');
 }
 export function sourceRunDescription(source){
  const time=source.lastRun?' at '+displayTime(source.lastRun):'';
@@ -112,38 +128,56 @@ export function sourceRunDescription(source){
  if(source.health===state.unknown)return 'No complete sync has been recorded.';
  return null;
 }
-export function SystemIssues({sources,sourceError,deliveries,onSyncHistory,onDeliveryHistory}){
- const sourceIssues=(sources??[]).flatMap(source=>[
-  ...(issueHealth.has(source.health)?[source]:sharedParseWarning(source)?[{...source,health:state.partial}]:[]),
-  ...(source.history?.mode==='separate'&&issueHealth.has(source.historyHealth)?[{...source,id:source.id+'-history',name:source.name+' history',health:source.historyHealth,lastRun:source.history.latest?.recorded_at}]:[]),
- ]);
- const failed=deliveries.value?.items?.[0];
- const syncUnknown=Boolean(sourceError)||sources?.some(source=>source.health===state.unknown||source.health===state.unavailable);
- const deliveryDenied=[401,403].includes(deliveries.error?.status);
- const checking=(!sources&&!sourceError)||(!deliveries.value&&!deliveries.error);
- const incomplete=syncUnknown||deliveries.error;
- const issues=sourceIssues.length+Number(Boolean(failed));
- return <Tile role="region" className="system-issues" aria-labelledby="system-issues-heading">
-  <h2 id="system-issues-heading">Issues</h2>
-  {!issues&&<p>{checking?'Checking for issues…':incomplete?'No issues found in the checks that could run.':'No issues found in advisory sync or notification delivery.'}</p>}
-  {issues>0&&<ul className="system-issue-list">
-   {sourceIssues.map(source=><li key={source.id}>
-    <div>{indicator({kind:source.health.kind,label:source.details?.shared_download&&source.health===state.partial&&source.download?.parse_failures>0?source.name+': '+source.download.parse_failures.toLocaleString('en')+' records could not be parsed':source.name+': sync '+source.health.label.toLowerCase()})}
-     <p>{source.health===state.overdue?'Last successful sync: '+displayTime(source.lastSuccess):
-      'Latest attempt: '+displayTime(source.lastRun)}</p>
-    </div>
-    <Button size="sm" kind="ghost" onClick={onSyncHistory}>View sync history<span className="cds--assistive-text"> for {source.name}</span></Button>
-   </li>)}
-   {failed&&<li>
-    <div>{indicator({kind:state.failed.kind,label:deliveries.value.has_more?'Multiple notification deliveries failed':'Notification delivery failed'})}
-     <p>Latest failed notification was queued: {displayTime(failed.created_at)}</p>
-    </div>
-    <Button size="sm" kind="ghost" onClick={onDeliveryHistory}>View delivery history</Button>
-   </li>}
-  </ul>}
-  {syncUnknown&&<p>Beacon could not verify the status of one or more advisory sources.</p>}
-  {deliveries.error&&<p>{deliveryDenied?'Notification delivery is not visible to your account.':'Notification delivery could not be checked.'}</p>}
- </Tile>;
+const diagnosticLabels={
+ CHECKSUM_MISMATCH:'Checksum mismatch',
+ SOURCE_LIMIT:'Source document exceeds size limit',
+ NETWORK_REQUEST:'Network request failed',
+ HTTP_RESPONSE:'Source returned an HTTP error',
+ INVALID_DOCUMENT:'Invalid source document',
+ UNKNOWN:'Cause not classified',
+};
+const archiveErrorLabels={
+ transport:'Could not reach the CVE List',
+ integrity:'Archive integrity verification failed',
+ continuity:'Verified archive continuity could not be established',
+ capacity:'Insufficient space or archive capacity',
+};
+const safeDiagnostics=run=>Array.isArray(run?.failure_details)?run.failure_details.filter(item=>item&&Object.hasOwn(diagnosticLabels,item.category)).slice(0,10):[];
+function diagnosticMessage(source,run=source.run){
+ const archive=source.details?.shared_download;
+ if(archive){
+  if(source.download?.state==='failed')return {title:archiveErrorLabels[source.download.error_code]??'Archive refresh failed',action:'Last verified evidence retained.'};
+  if(source.download?.parse_failures>0)return {title:source.download.parse_failures.toLocaleString('en')+' records could not be parsed',action:'Vendor coverage is unknown for these records.'};
+ }
+ const diagnostics=safeDiagnostics(run);
+ if(!diagnostics.length)return null;
+ const categories=[...new Set(diagnostics.map(item=>item.category))];
+ const title=categories.map(category=>diagnosticLabels[category]).join('; ');
+ const interval=run.retry_interval_seconds;
+ const retry=Number.isInteger(interval)&&interval>=30&&interval<=86400?
+  'Automatic retry interval: '+(interval%60===0?interval/60+' min':interval+' sec')+'.':run.automatic_retry===true?'Retries automatically.':null;
+ const integrity=categories.includes('CHECKSUM_MISMATCH');
+ return {title,action:[
+  ...(integrity?['Unverified advisory rejected.']:[]),
+  ...(retry?[retry]:[]),
+ ].join(' ')};
+}
+// Keep failures on their source row; a separate history failure does not imply
+// the current advisory feed failed as well.
+function sourceObservation(source){
+ const separate=source.history?.mode==='separate'&&issueHealth.has(source.historyHealth);
+ const historyIssue=separate&&![state.failed,state.partial,state.overdue,state.limited,state.paused,state.unavailable].includes(source.health);
+ const run=historyIssue?source.history.latest:source.run;
+ const diagnostic=diagnosticMessage(source,run);
+ const health=historyIssue?state.partial:source.health;
+ const relevant=![state.paused,state.unavailable].includes(health);
+ const reason=relevant?(diagnostic?.title??(source.download?.state==='failed'?'Archive refresh failed':source.download?.state==='stale'?'Archive is stale':null)??
+  (health===state.overdue?'Sync overdue':health===state.failed?'Failure reason not recorded':health===state.partial?'Incomplete sync':
+   health===state.limited?'Incomplete feed coverage':health===state.pending?(run?.pending_count>0?count(run.pending_count)+' pending':run?.pending>0?count(run.pending)+' pending':'Sync pending'):
+   health===state.unknown?'No complete sync recorded':null)):null;
+ const next=relevant&&reason?(run?.retry_interval_seconds||run?.automatic_retry===true?'Automatic retry':
+  health===state.pending?'Wait for sync':health===state.overdue?'Review details':'Review details'):null;
+ return {health,run,reason:reason&&historyIssue?'History: '+reason:reason,next,historyIssue};
 }
 
 export function AssessmentJobs({snapshot,history}){
@@ -175,16 +209,8 @@ export function AssessmentJobs({snapshot,history}){
    headers={[[ 'device','Device',false],['customer','Customer',false],['advisory','Advisory',false],['status','Status',false],
     ['queued','Queued at',false],...(!history?[['next','Next attempt',false]]:[]),['attempts','Attempts',false]]}
    compactColumns={['device']} rowHeader="device" showToolbar={false} compactControls={false} pager={false}
-   emptyMessage="No active assessment jobs."/>
+   emptyMessage={history?"No assessment jobs recorded.":"No active assessment jobs."}/>
  </>;
-}
-
-export function SyncOverview({sources}){
- const summary=advisorySyncSummary(sources);
- return <dl className="source-overview record-facts" aria-label="Advisory sync summary">
-  <div><dt>Advisory sync</dt><dd>{indicator(summary)}</dd></div>
-  <div><dt>Sources without a successful sync</dt><dd>{sources.filter(source=>source.health!==state.paused&&!source.lastSuccess).length}</dd></div>
- </dl>;
 }
 
 function RecordFields({fields}){
@@ -197,7 +223,7 @@ function CompactRecord({name,fields}){
 
 function HistoryDetails({source}){
  const history=source.history,latest=history?.latest;
- if(source.details?.shared_download)return <RowDetailPanel><Stack gap={3}><p>One verified Git archive serves all selected archive vendors. Per-vendor indexing and retained counts are listed separately.</p><RecordFields fields={[['Verified Git commit',source.download?.git_commit??'Not recorded'],['Shared parse failures',source.download?.parse_failures??0]]}/>{source.download?.recovery_pending&&<p>Full re-sync requested.</p>}</Stack></RowDetailPanel>;
+ if(source.details?.shared_download)return <RowDetailPanel><Stack gap={3}><p>One verified Git archive serves all selected archive vendors. Per-vendor indexing and retained counts are listed separately.</p><RecordFields fields={[['Last verified download',displayTime(source.download?.last_success_at)],['Shared parse failures',source.download?.parse_failures??0]]}/>{source.download?.recovery_pending&&<p>Full re-sync requested.</p>}</Stack></RowDetailPanel>;
  if(!history)return <p>No history coverage information has been recorded.</p>;
  const window=history.years===1?'Current calendar year':
   history.years===2?'Current year and previous year':history.years===3?'Current year and previous two years':null;
@@ -205,14 +231,14 @@ function HistoryDetails({source}){
  return <RowDetailPanel className="source-history-details"><Stack gap={3}>
   <h3>Advisory history: {source.name}</h3>
   {history.enabled===false?<p>Importing older advisories is off.</p>:<>
-   <p className="settings-section-description">{history.mode==='archive'?'Indexing uses the verified shared archive and selected products.':history.mode==='msrc'?'Microsoft release documents are verified for selected products.':history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
+   <p className="settings-section-description">{history.mode==='archive'?'Indexing uses the verified shared archive and selected products.':history.mode==='msrc'?'Microsoft release documents are verified for selected products.':history.mode==='direct'?'The official vendor source is checked for current and historical advisories.':history.mode==='combined'?'New and historical documents share one sync queue. The pending count covers both.':'History runs independently of the current advisory feed.'}</p>
    <RecordFields fields={[
     ['Coverage window',cutoff?'From '+displayTime(cutoff):window??'Not recorded'],
     ...(history.mode==='archive'?[['Indexed CVEs',history.available??'Pending'],...(history.parse_failures>0?[['Parse failures',history.parse_failures]]:[]),...(history.missing_records>0?[['Unresolved source records',history.missing_records]]:[])]:history.mode==='msrc'?[['Verified releases',history.confirmed_months],['Known releases',history.known_months]]:history.mode==='separate'?[['Discovered',latest?.discovered_ids??'Not recorded'],['Confirmed',latest?.confirmed??'Not recorded']]:[
      ['Scanned in latest run',latest?.attempted??'Not recorded'],['Imported in latest run',latest?.imported??'Not recorded'],
     ]),
-    ...(['archive','msrc'].includes(history.mode)?[]:[['Pending',history.mode==='combined'?latest?.pending_count??'Not recorded':latest?.pending??'Not recorded'],
-    ['Failures',history.mode==='combined'?latest?.failure_count??'Not recorded':latest?.failed??'Not recorded']]),
+    ...(['archive','msrc'].includes(history.mode)?[]:[['Pending',['combined','direct'].includes(history.mode)?latest?.pending_count??'Not recorded':latest?.pending??'Not recorded'],
+    ['Failures',['combined','direct'].includes(history.mode)?latest?.failure_count??'Not recorded':latest?.failed??'Not recorded']]),
     ...(latest?.product_excluded?[['Excluded by product selection',latest.product_excluded]]:[]),
     ['Last progress',displayTime(latest?.recorded_at??latest?.completed_at)],
     ...(latest?.outside_history_window?[['Outside window',latest.outside_history_window]]:[]),
@@ -221,54 +247,238 @@ function HistoryDetails({source}){
  </Stack></RowDetailPanel>;
 }
 
-export function SourceHealthTable({sources}){
- const compact=useCompactLayout();
- const detailed=sources.some(entry=>entry.details);
- const rows=sources.map(entry=>{
-  const {id,source,lastRun,lastSuccess,health}=entry;
-  const latest=lastRun?displayTime(lastRun):detailed?'Not yet attempted':displayTime(lastRun);
-  const success=lastSuccess?displayTime(lastSuccess):detailed?'No complete sync':'No successful sync';
-  const status=indicator(health);
-  const history=sourceHistoryLabel(entry);
-  return {...entry,id,entry,source:compact?<CompactRecord name={source} fields={[
-   ['Status',status],['Latest attempt',latest],[detailed?'Last complete sync':'Last successful sync',success],['History',history],
-   ...(detailed?[['Retained records',entry.details?.retained?.toLocaleString('en')??'—'],['Catalog',entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}} msrcStatus={health}/>]]:[]),
-  ]}/>:source,status,latest,success,history,retained:entry.details?.retained?.toLocaleString('en')??'—',
-  catalog:entry.details?.shared_download?'Shared download':<CatalogOverview row={{...entry.details,vendor:id}} msrcStatus={health}/>};
+const count=value=>Number.isSafeInteger(value)&&value>=0?value.toLocaleString('en'):'—';
+const countLabel=(value,singular,plural=singular+'s')=>count(value)+' '+(value===1?singular:plural);
+const displayRecorded=value=>value?displayTime(value):'—';
+const sourceNames={fortinet:'Fortinet',cisco:'Cisco',cvelist:'CVE List V5',hpe:'HPE / Aruba',juniper:'Juniper',
+ microsoft:'Microsoft',mikrotik:'MikroTik',netgate:'Netgate',palo_alto:'Palo Alto Networks',ubiquiti:'Ubiquiti'};
+export const syncSourceName=id=>sourceNames[id]??id;
+export const syncHistorySources=Object.keys(sourceNames).sort((a,b)=>syncSourceName(a).localeCompare(syncSourceName(b)));
+export function SyncHistoryFilter({scope,onScope}){
+ return <div className="scenario-filters">
+  <Dropdown id="sync-history-source" titleText="Source" label="All sources" size="md"
+   items={['all',...syncHistorySources]} selectedItem={scope??'all'}
+   itemToString={id=>id==='all'?'All sources':syncSourceName(id)}
+   onChange={({selectedItem})=>onScope(selectedItem==='all'||!selectedItem?null:selectedItem)}/>
+ </div>;
+}
+const historyWindow=source=>{
+ const year=source.history?.latest?.history_cutoff_year;
+ if(Number.isInteger(year)&&year>1900&&year<=new Date().getFullYear())return String(year);
+ const cutoff=source.history?.latest?.history_cutoff;
+ if(/^\d{4}-01-01$/.test(cutoff??''))return cutoff.slice(0,4);
+ // The configured calendar years are not proof that this history was imported.
+ return source.history?.years!=null?countLabel(source.history.years,'calendar year')+' selected':'—';
+};
+const diagnosticIds=(source,run)=>source.details?.shared_download?
+ (Array.isArray(source.download?.parse_failure_ids)?source.download.parse_failure_ids.filter(id=>typeof id==='string'&&/^CVE-[0-9]{4}-[0-9]{4,}$/.test(id)&&id.length<=32).slice(0,10):[]):
+ [...new Set(safeDiagnostics(run).map(item=>item.advisory_id).filter(Boolean))];
+function reasonFacts(source,run,reason){
+ const ids=diagnosticIds(source,run);
+ const checksum=safeDiagnostics(run).some(item=>item.category==='CHECKSUM_MISMATCH');
+ const interval=run?.retry_interval_seconds;
+ const retry=[state.paused,state.unavailable].includes(source.health)?null:Number.isInteger(interval)&&interval>=30&&interval<=86400?
+  'Automatic retry every '+(interval%60===0?countLabel(interval/60,'minute'):countLabel(interval,'second')):
+  run?.automatic_retry===true?'Automatic retry':null;
+ const shared=source.details?.shared_download;
+ const failureCount=shared?source.download?.parse_failures:run?.failure_count??run?.failed;
+ const missing=run?.missing_records;
+ return {
+  hasIdentity:ids.length>0,
+  rejected:ids.length?ids.join(', ')+(shared&&failureCount>ids.length?', '+countLabel(failureCount-ids.length,'more','more'):''):reason??'—',
+  cause:checksum&&source.id==='cisco'?'Published SHA-512 does not match the file.':shared&&failureCount>0?'Vendor coverage is unknown for these records.':ids.length?reason:null,
+  impact:failureCount>0?checksum&&source.id==='cisco'?countLabel(failureCount,'advisory')+' not imported':countLabel(failureCount,shared?'parse failure':'failed record'):missing>0?countLabel(missing,'unresolved source record'):null,
+  retention:checksum||shared&&source.download?.state==='failed'?'Previously verified evidence is retained.':null,
+  recovery:retry,
+  next:[state.paused,state.unavailable].includes(source.health)?null:checksum&&source.id==='cisco'?'Wait for Cisco to correct the file.':shared&&source.download?.state==='failed'?'Review the archive status and retry policy.':null,
+ };
+}
+function SyncCauseDetails({source,run,reason}){
+ const facts=reasonFacts(source,run,reason);
+ if(!facts.hasIdentity&&!facts.impact&&!facts.retention&&!facts.recovery&&!facts.next&&!facts.cause)return null;
+ return <Grid fullWidth withRowGap className="sync-diagnostic-grid">
+  {(facts.hasIdentity||facts.cause)&&<Column sm={4} md={8} lg={5}><RecordFields fields={[[source.id==='cisco'&&facts.hasIdentity?'Rejected advisory':'Affected records',
+   <Stack gap={2}>{facts.hasIdentity&&<span>{facts.rejected}</span>}{facts.cause&&<span className="sync-diagnostic-note">{facts.cause}</span>}</Stack>]]}/></Column>}
+  {(facts.impact||facts.retention)&&<Column sm={4} md={8} lg={5}><RecordFields fields={[['Impact',
+   <Stack gap={2}>{facts.impact&&<span>{facts.impact}</span>}{facts.retention&&<span className="sync-diagnostic-note">{facts.retention}</span>}</Stack>]]}/></Column>}
+  {(facts.recovery||facts.next)&&<Column sm={4} md={8} lg={6}><RecordFields fields={[['Recovery',
+   <Stack gap={2}>{facts.recovery&&<span>{facts.recovery}</span>}{facts.next&&<span className="sync-diagnostic-note">{facts.next}</span>}</Stack>]]}/></Column>}
+ </Grid>;
+}
+function SyncFactsGrid({fields}){
+ return <Grid fullWidth withRowGap className="sync-diagnostic-grid">
+  {fields.map(([label,value])=><Column key={label} sm={4} md={4} lg={5}><RecordFields fields={[[label,value]]}/></Column>)}
+ </Grid>;
+}
+// Recovery belongs with the archive diagnostics. Read the authoritative module
+// permissions/selection only when its details are open, not for the status list.
+function ArchiveRecovery({source,lab}){
+ const [data,setData]=useState(null),[loadError,setLoadError]=useState(false),[revision,refresh]=useState(0);
+ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[submitError,setSubmitError]=useState(false);
+ const launcher=useRef(null),status=useRef(null),inFlight=useRef(false);
+ useEffect(()=>{
+  if(busy)return;
+  const controller=new AbortController();let timer;
+  async function check(){
+   try{
+    const result=await api(lab?'/api/sources/cvelist':'/api/vendor-modules',{signal:controller.signal});
+    if(controller.signal.aborted)return;
+    if(!Array.isArray(result?.items)||!result.archive_status)throw Error('Archive status unavailable');
+    setData(result);setLoadError(false);
+   }catch{if(!controller.signal.aborted)setLoadError(true);}
+   if(!controller.signal.aborted)timer=setTimeout(check,30000);
+  }
+  check();return()=>{controller.abort();clearTimeout(timer);};
+ },[lab,busy,revision]);
+ const download=data?.archive_status??source.download;
+ const active=data?.items.some(row=>row.enabled&&row.source_kind==='cvelist'&&row.deployment_available!==false);
+ const disabled=loadError||!active||!download||download.state==='disabled'||download.recovery_pending||busy;
+ async function resync(){
+  if(inFlight.current||disabled||data?.can_manage!==true)return;
+  inFlight.current=true;setBusy(true);setSubmitError(false);
+  try{
+   await api('/api/sources/cve-archive/resync',{method:'POST'});
+   setData(previous=>previous?{...previous,archive_status:{...previous.archive_status,recovery_pending:true}}:previous);
+   setOpen(false);requestAnimationFrame(()=>status.current?.focus({preventScroll:true}));
+  }catch{setSubmitError(true);}
+  finally{inFlight.current=false;setBusy(false);}
+ }
+ return <Stack gap={3}>
+  {download?.recovery_pending&&<div ref={status} role="status" tabIndex={-1}>Full re-sync requested. Previously verified evidence is retained.</div>}
+  {loadError&&<Stack gap={2}><InlineNotification lowContrast kind="error" hideCloseButton title="Could not load archive recovery settings."/>
+   <div><Button kind="secondary" size="sm" onClick={()=>refresh(value=>value+1)}>Retry</Button></div></Stack>}
+  {data?.can_manage===true&&<div><Button ref={launcher} size="sm" kind="secondary" disabled={disabled} onClick={()=>{setSubmitError(false);setOpen(true);}}>Full re-sync</Button></div>}
+  {open&&<Modal open size="sm" modalHeading="Re-sync the full CVE archive" primaryButtonText="Request full re-sync" secondaryButtonText="Cancel" primaryButtonDisabled={disabled} launcherButtonRef={launcher}
+   onRequestClose={()=>{if(!busy){setOpen(false);requestAnimationFrame(()=>launcher.current?.focus({preventScroll:true}));}}} onRequestSubmit={resync}>
+   <Stack gap={3}><p>Beacon will fetch a fresh copy of the official shared Git cache and re-index enabled archive vendors. This can require a large network transfer and temporary disk space. Existing advisories, findings and workflow history are retained.</p>
+    {submitError&&<InlineNotification kind="error" hideCloseButton title="Could not request full re-sync."/>}
+   </Stack>
+  </Modal>}
+ </Stack>;
+}
+function SourceDetails({source,observation,onSyncHistory,lab}){
+ const status=sourceHistoryLabel(source);
+ const scope=historyWindow(source);
+ const facts=[
+  ...(source.details&&!source.details.shared_download?[[STORED_ADVISORIES,count(source.details.retained)]]:[]),
+  ...(source.history?[['History window',scope]]:[]),
+  ...(observation.historyIssue?[['History attempt',displayRecorded(source.history?.latest?.recorded_at)],['Current feed',source.health.label]]:[]),
+ ];
+ return <RowDetailPanel>
+  <Stack gap={4}>
+   <SyncCauseDetails source={source} run={observation.run} reason={observation.reason}/>
+   {facts.length>0&&<SyncFactsGrid fields={facts}/>}
+   {source.id==='cvelist'&&source.download&&<Stack gap={3}>
+    <SyncFactsGrid fields={[
+     ['Last successful check',displayTime(source.download.last_success_at)],
+     ['Shared parse failures',source.download.parse_failures??'—'],
+    ]}/>
+    <p>The shared Git cache contains the whole public CVE List; the selected history window controls local indexing.</p>
+    <ArchiveRecovery source={source} lab={lab}/>
+   </Stack>}
+   <div><Link href={'#/system/sync-history/'+source.id} onClick={event=>{
+    if(event.button!==0||event.altKey||event.metaKey||event.ctrlKey||event.shiftKey)return;
+    event.preventDefault();onSyncHistory(source.id);
+   }}>View sync history</Link></div>
+   {(source.id!=='cvelist'||!source.download)&&<Accordion align="start" size="sm">
+    <AccordionItem title="Coverage and catalog">
+     <SyncFactsGrid fields={[[ 'Source feed',source.source],['History',status],
+      ...(source.details&&!source.details.shared_download?[['Catalog',<CatalogOverview row={{...source.details,vendor:source.id}}/>]]:[])]}/>
+     <HistoryDetails source={source}/>
+     {source.details&&!source.details.shared_download&&<CatalogDetails row={{...source.details,vendor:source.id}} summaryCountsVisible/>}
+    </AccordionItem>
+   </Accordion>}
+  </Stack>
+ </RowDetailPanel>;
+}
+export function SourceHealthTable({sources,onSyncHistory,initialSource,lab=false}){
+ const [position,setPosition]=useState(()=>({expanded:initialSource==='cvelist'?['cvelist']:[]}));
+ const section=useRef(null);
+ useEffect(()=>{
+  if(initialSource==='cvelist'&&sources.some(source=>source.id==='cvelist')){
+   const row=section.current?.querySelector('#sync-sources-row-cvelist');
+   const expander=row?.previousElementSibling?.querySelector('button[aria-expanded]');
+   if(expander){expander.focus({preventScroll:true});expander.scrollIntoView({block:'nearest'});}
+   else row?.scrollIntoView({block:'nearest'});
+  }
+ },[initialSource]);
+ const compact=useCompactLayout('(width < 66rem)');
+ const rows=[...sources].sort((a,b)=>syncSourceName(a.id).localeCompare(syncSourceName(b.id))).map(entry=>{
+  const {id,lastRun,lastSuccess}=entry;
+  const name=syncSourceName(id);
+  const observation=sourceObservation(entry);
+  const latest=displayRecorded(lastRun);
+  const success=displayRecorded(lastSuccess);
+  const status=indicator(observation.health);
+  const reason=observation.reason??'—', next=observation.next??'—';
+  return {...entry,id,entry,observation,source:compact?<CompactRecord name={name} fields={[
+   ['Status',status],['Latest attempt',latest],['Last complete sync',success],['Reason',reason],['Next step',next],
+  ]}/>:name,status,latest,success,reason,next};
  });
- return <TableView id="sync-sources" title="Advisory sources" rows={rows}
-  toolbarHeader={<p className="advisories-table-heading page-description">Advisory sync and history coverage for each vendor.</p>}
-  headers={[[ 'source','Source',false],['status','Status',false],['latest','Latest attempt',false],['success',detailed?'Last complete sync':'Last successful sync',false],['history','History',false],...(detailed?[['retained','Retained records',false],['catalog','Catalog',false]]:[])]}
-  expandedLabel={row=>'History details for '+row.name} expand={row=><HistoryDetails source={row.entry}/>}
-  compactColumns={['source']} rowHeader="source" compactControls={false} showToolbar={false} pager={false}/>;
+ return <div ref={section}><Stack gap={3}><TableView id="sync-sources" listPosition={position} setListPosition={setPosition} title="Advisory sources" rows={rows}
+  headers={[[ 'source','Source',false],['status','Status',false],['latest','Latest attempt',false],['success','Last complete sync',false],['reason','Reason',false],['next','Next step',false]]}
+  expandedLabel={row=>'History details for '+row.name} expand={row=><SourceDetails source={row.entry} observation={row.observation} onSyncHistory={onSyncHistory} lab={lab}/>}
+  compactQuery="(width < 66rem)" compactColumns={['source']} rowHeader="source" compactControls={false} showToolbar={false} pager={false}
+  emptyMessage="No advisory sources are configured."/>
+  {sources.some(entry=>entry.details)&&<div><CatalogCountDefinitions/></div>}
+ </Stack></div>;
 }
 
-export function SyncHistory({sources}){
- const compact=useCompactLayout();
- const rows=sources.flatMap(({id,source,lastRun,lastSuccess,run,recorded,details,download})=>{
-  const entries=[];
-  const sameRun=(recorded===state.ok||recorded===state.indexed)&&lastRun===lastSuccess;
-  if(lastRun)entries.push({key:'latest',recorded:lastRun,runLabel:sameRun?'Latest successful attempt':'Latest attempt',outcome:recorded,run});
-  if(lastSuccess&&!sameRun)entries.push({key:'success',recorded:lastSuccess,runLabel:'Last successful sync',outcome:state.ok});
-  return entries.map(({key,recorded,runLabel,outcome,run})=>{
-   const time=displayTime(recorded);
-   const archive=['cvelist','palo_alto','ubiquiti','juniper'].includes(id);
-   const detail=details?.shared_download?(key==='latest'&&download?.parse_failures>0?download.parse_failures.toLocaleString('en')+' shared parse failures':outcome===state.failed?'Archive refresh failed':'Verified shared cache'):
-    [...['attempted','imported','failure_count','pending_count'].flatMap((key,i)=>Number.isInteger(run?.[key])&&!(key==='failure_count'&&archive&&run?.shared_parse_failures!=null)?
-    [run[key].toLocaleString('en')+' '+[archive?'scanned':'attempted','imported',archive?'parse failures':'failed','pending'][i]]:[]),
-    ...(run?.missing_records>0?[run.missing_records.toLocaleString('en')+' unresolved source records']:[])].join(', ')||'—';
-   const status=indicator(outcome);
-   return {id:id+'-'+key,
-    source:compact?<CompactRecord name={source} fields={[
-     ['Run',runLabel],['Outcome',status],['Recorded',time],['Results',detail],
-    ]}/>:source,
-    runLabel,outcome:status,time,detail,sortValues:{source,outcome:outcome.label,time:recorded}};
-  });
- }).sort((a,b)=>Date.parse(b.sortValues.time)-Date.parse(a.sortValues.time));
- return <TableView id="sync-history" title="Sync history" rows={rows}
-   toolbarHeader={<p className="advisories-table-heading page-description">Shows up to two entries per source: its latest attempt and last successful sync.</p>} showToolbar={false} pager={false} compactControls={false}
-   headers={[[ 'source','Source',false],['runLabel','Run',false],['outcome','Outcome',false],['time','Recorded',false],['detail','Results',false]]}
-   compactColumns={['source']} rowHeader="source" emptyMessage="No source runs have been recorded."/>;
+function recordedOutcome(run){
+ // A persisted COMPLETE Fortinet run may still be a limited feed sample.
+ if(run.status==='COMPLETE'&&run.vendor==='fortinet'&&run.kind==='current'&&
+   (run.discovered===0||run.attempted<run.discovered||run.imported+(run.product_excluded??0)<run.attempted))return state.limited;
+ return {COMPLETE:state.ok,FAILED:state.failed,PARTIAL:state.partial,PENDING:state.pending}[run.status]??state.unknown;
+}
+function recordedResult(run,outcome){
+ const diagnostic=diagnosticMessage({run},run);
+ if(diagnostic)return diagnostic.title;
+ if(run.kind==='archive'&&run.shared_parse_failures>0)return countLabel(run.shared_parse_failures,'shared parse failure');
+ if(run.missing_records>0)return countLabel(run.missing_records,'unresolved record');
+ if(outcome===state.failed||outcome===state.partial)return 'Failure reason not recorded';
+ if(outcome===state.limited)return 'Incomplete feed coverage';
+ return '—';
+}
+export function SyncHistory({result}){
+ const compact=useCompactLayout('(width < 66rem)');
+ const rows=result.items.map(run=>{
+  const id=run.vendor;
+  const sourceName=syncSourceName(id)+(run.kind==='history'?' history':run.kind==='index'?' index':run.kind==='archive'&&id!=='cvelist'?' (CVE List)':'');
+  const outcome=recordedOutcome(run);
+  const time=displayTime(run.completed_at),status=indicator(outcome),reason=recordedResult(run,outcome);
+  const fields=[['Recorded',time],['Outcome',status],['Attempted',count(run.attempted)],['Imported',count(run.imported)],
+   ['Failed',count(run.failure_count)],['Pending',count(run.pending_count)],['Result',reason]];
+  return {id:run.id,run,sourceName,source:compact?<CompactRecord name={sourceName} fields={fields}/>:sourceName,
+   time,outcome:status,attempted:count(run.attempted),imported:count(run.imported),failed:count(run.failure_count),
+   pending:count(run.pending_count),reason};
+ });
+ return <Stack gap={4}>
+  <TableView id="sync-history" title="Sync history" rows={rows} showToolbar={false} pager={false} compactControls={false}
+   headers={[[ 'source','Source',false],['time','Recorded',false],['outcome','Outcome',false],['attempted','Attempted',false],['imported','Imported',false],['failed','Failed',false],['pending','Pending',false],['reason','Result',false]]}
+   compactQuery="(width < 66rem)" compactColumns={['source']} rowHeader="source" emptyMessage="No source runs have been recorded."
+   expandedLabel={row=>'Details for '+row.sourceName+' at '+row.time}
+   expand={row=><RowDetailPanel><Stack gap={4}>
+    <SyncCauseDetails source={{id:row.run.vendor}} run={row.run} reason={row.reason==='—'?null:row.reason}/>
+    <SyncFactsGrid fields={[
+     ['Run type',row.run.kind==='history'?'Historical coverage':row.run.kind==='archive'?'CVE List indexing':row.run.kind==='index'?'Release index':'Current feed'],
+     ...(row.run.kind==='history'&&row.run.vendor==='fortinet'?[['Counts','Cumulative coverage'],
+      ['Confirmed',count(row.run.confirmed)]]:[]),
+     ['Discovered',count(row.run.discovered)],
+     ...(row.run.kind==='archive'?[['Archive counts','Attempted records can include other vendors; imported records belong to the selected vendor.']]:[]),
+     ...(row.run.product_excluded!=null?[['Excluded by product selection',count(row.run.product_excluded)]]:[]),
+     ...(row.run.shared_parse_failures!=null?[['Shared parse failures',count(row.run.shared_parse_failures)]]:[]),
+     ...(row.run.missing_records!=null?[['Unresolved source records',count(row.run.missing_records)]]:[]),
+    ]}/>
+   </Stack></RowDetailPanel>}/>
+ </Stack>;
+}
+
+// Keep native navigation mounted while a requested page is loading, so a
+// keyboard user's focus does not fall back to the document body.
+export function SyncHistoryPagination({total,position,onPosition}){
+ return total>25?<Pagination id="sync-history-pagination" aria-label="Sync history pagination" size="lg" page={position.page}
+  pageSize={position.size} pageSizes={[25,50,100]} totalItems={total}
+  onChange={({page,pageSize})=>onPosition({page:pageSize===position.size?page:1,size:pageSize})}/>:null;
 }
 
 const auditActions={
@@ -278,7 +488,7 @@ const auditActions={
  ENTRA_GRAPH_DRAFT_SAVED:'Microsoft notification authorization draft saved',ENTRA_GRAPH_TEST_REQUESTED:'Microsoft notification authorization test requested',
  ENTRA_GRAPH_ENABLED:'Microsoft notification authorization enabled',ENTRA_GRAPH_DISABLED:'Microsoft notification authorization disabled',
  ENTRA_MAIL_APPROVED:'Microsoft advisory mail approved',ENTRA_MAIL_REVOKED:'Microsoft advisory mail revoked',
- NOTIFICATION_SETTINGS_CHANGED:'Notification settings changed',BACKUP_REQUESTED:'Backup requested',ACCOUNT_API_ACCESS_CHANGED:'API access changed',
+ NOTIFICATION_SETTINGS_CHANGED:'Notification settings changed',BACKUP_REQUESTED:'Backup requested',ACCOUNT_API_ACCESS_CHANGED:'API access changed',API_TOKEN_CREATED:'API token created',API_TOKEN_REVOKED:'API token revoked',API_TOKEN_WRITE_REQUESTED:'API token write requested',
  ASSET_VERSION_CHANGED:'Firmware version updated',ASSET_SOFTWARE_CORRECTED:'Software record corrected',
  DEVICE_MODEL_ADDED:'Catalog model added',DEVICE_MODEL_RENAMED:'Catalog model renamed',
  DEVICE_MODEL_CORRECTED:'Catalog hardware model corrected',
@@ -297,6 +507,7 @@ const auditActions={
  LOGIN_SUCCEEDED:'Signed in',LOGOUT_SUCCEEDED:'Signed out',LOGIN_FAILED:'Sign-in failed',
  LOGIN_FAILURES_SUPPRESSED:'Additional sign-in failures',SMTP_SETTINGS_CHANGE_REQUESTED:'SMTP settings change requested',
  LOGIN_POLICY_CHANGED:'Local sign-in settings changed',
+ SESSION_POLICY_CHANGED:'Session duration settings changed',
  VENDOR_MODULE_ENABLED:'Vendor module enabled',VENDOR_MODULE_DISABLED:'Vendor module paused',ADVISORY_HISTORY_CHANGED:'Advisory history changed',VENDOR_PRODUCTS_CHANGED:'Vendor product selection changed',CVE_ARCHIVE_RESYNC_REQUESTED:'Full CVE archive re-sync requested',
  SMTP_SETTINGS_CHANGED:'SMTP settings changed',SMTP_SETTINGS_CHANGE_FAILED:'SMTP settings change failed',
  WORKFLOW_CHANGED:'Device finding status updated',
@@ -316,14 +527,11 @@ function AuditEventDetails({row}){
   ...(row.id?[['Audit event ID',row.id]]:[]),
  ];
  return <RowDetailPanel className="audit-event-details"><Stack gap={4}>
-  {(row.state||detailFields.length>0)?<section aria-label="Event details"><Stack gap={3}>
+  {(row.state||detailFields.length>0)?<div className="audit-event-content"><Stack gap={3}>
    {row.state?<RowDetailHeading label="New status" value={recordedStatusLabels[row.state]??human(row.state)}/>:<h3>Event details</h3>}
    {detailFields.length>0&&<RecordFields fields={detailFields}/>}
-  </Stack></section>:<p className="hint">No additional event details recorded.</p>}
-  {technicalFields.length>0&&<section aria-label="Technical details"><Stack gap={3}>
-   <h3>Technical details</h3>
-   <RecordFields fields={technicalFields}/>
-  </Stack></section>}
+  </Stack></div>:<p className="hint">No additional event details recorded.</p>}
+  {technicalFields.length>0&&<SupportCopy label="Copy event reference" text={technicalFields.map(([label,value])=>label+': '+value).join('\n')}/>}
  </Stack></RowDetailPanel>;
 }
 
@@ -335,7 +543,7 @@ export function AuditHistory({records,hasDates,query,setQuery,filters,setFilters
   const time=displayTime(record.created_at);
   const actor=record.actor_label||'Unknown actor';
   const authentication=record.action==='LOGIN_SUCCEEDED'||record.action==='LOGOUT_SUCCEEDED';
-  const affected=[record.record_label||(authentication?'Account':record.record_type),record.advisory_id].filter(Boolean).join(' · ')||'—';
+  const affected=[record.record_label||(authentication?'Account':record.record_type),record.advisory_id].filter(Boolean).join('; ')||'—';
   return {...record,event,actor,affected,time,sortValues:{time:record.created_at},
    ...(compact?{entry:<CompactRecord name={event} fields={[[ 'Time',time],['Actor',actor],['Affected record',affected]]}/>}:{})};
  });
@@ -367,15 +575,15 @@ export function DeliveryHistory({records}){
  });
  return <TableView id="delivery-history" title="Notification delivery" catalog
   toolbarHeader={<div className="advisories-table-heading"><h2>Notification delivery</h2>
-   <p className="page-description">Show notification status for all teams in the current workspace. The timestamp is when Beacon queued the notification.</p>
-  </div>} rows={rows} countLabels={['delivery','deliveries']}
+   <p className="page-description">All teams in this workspace. Times show when Beacon queued each notification.</p>
+  </div>} rows={rows} countLabels={records.length?['delivery','deliveries']:undefined}
   headers={[[ 'device','Device'],['event','Event'],['advisory','Advisory'],['delivery','Delivery'],['time','Queued at']]}
   compactColumns={['device']} rowHeader="device" filterDefinitions={[{key:'delivery',label:'Delivery',immediate:true,searchable:false}]}
   expandedLabel={row=>'Diagnostics for '+row.deviceName}
   emptyMessage={!records.length?'No notification deliveries recorded.':undefined}
-  expand={row=><RowDetailPanel><ColumnAlignedDetails firstColumn="delivery" secondColumn="device" fallbackColumn="device"
-   first={<><RowDetailHeading label="Delivery status" value={row.delivery}/>
-    <RecordFields fields={[[ 'Attempts',row.attempts??0],['Last error',row.last_error_type||'None recorded']]}/></>}
-   second={<RecordFields fields={[[ 'Delivery ID',row.id]]}/>}/>
-  </RowDetailPanel>}/>;
+  expand={row=><RowDetailPanel><Stack gap={3}>
+   <RowDetailHeading label="Delivery status" value={row.delivery}/>
+   <RecordFields fields={[[ 'Attempts',row.attempts??0],['Last error',row.last_error_type||'None recorded']]}/>
+   {row.id&&<SupportCopy label="Copy delivery reference" text={'Delivery ID: '+row.id}/>}
+  </Stack></RowDetailPanel>}/>;
 }

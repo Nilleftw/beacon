@@ -1,4 +1,10 @@
 import {expect,test} from '@playwright/test';
+import fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const ace=process.env.ACE_MODULE?createRequire(import.meta.url)(process.env.ACE_MODULE):null;
+if(ace){test.beforeAll(()=>ace.initialize());test.afterAll(()=>ace.close());}
+async function scan(page,info,label){if(!ace)return;const report=await ace.scan(page,label);await fs.writeFile(info.outputPath(label+'.native.json'),JSON.stringify(report));console.log('ACE',label,JSON.stringify(report.summary.counts));}
+
 
 test.use({locale:'en-US',timezoneId:'America/New_York'});
 
@@ -28,11 +34,28 @@ const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const tab=(page,name)=>page.getByRole('tab',{name,exact:true});
 const table=(page,name)=>page.getByRole('table',{name,exact:true});
 const rows=(page,name)=>table(page,name).locator('tbody>tr:not([data-child-row])');
+const historyFilter=page=>page.getByRole('combobox',{name:'Source',exact:true});
+async function selectHistorySource(page,name,keyboard=false){
+ const filter=historyFilter(page);
+ if(keyboard)await filter.press('ArrowDown');else await filter.click();
+ await expect(filter).toHaveAttribute('aria-expanded','true');
+ const option=page.getByRole('option',{name,exact:true});
+ if(keyboard){
+  const options=page.getByRole('option');
+  const index=(await options.allTextContents()).findIndex(label=>label.trim()===name);
+  expect(index).toBeGreaterThanOrEqual(0);
+  await filter.press('Home');
+  for(let i=0;i<index;i++)await filter.press('ArrowDown');
+  await filter.press('Enter');
+ }
+ else await option.click();
+ await expect(filter).toContainText(name);
+}
 
-async function fixture(page,baseURL,{source=sources,audit='full',identity=true,build=revision,version='9.8.7',aboutError=false,history={}}={}){
+async function fixture(page,baseURL,{source=sources,audit='full',identity=true,build=revision,version='9.8.7',aboutError=false,history={},historyRuns=null}={}){
  const origin=new URL(baseURL).origin;
  let authenticated=true,logout=0;
- const auditRequests=[];
+ const auditRequests=[],historyRequests=[];
  await page.clock.setFixedTime(new Date(now));
  await page.route('**/*',route=>{
   const request=route.request(),url=new URL(request.url());
@@ -47,6 +70,26 @@ async function fixture(page,baseURL,{source=sources,audit='full',identity=true,b
   switch(url.pathname){
    case '/auth/session':return route.fulfill({json:{auth_mode:'local',authenticated,...(authenticated&&identity?{username}:{})}});
    case '/api/about':return aboutError?route.fulfill({status:403,json:{}}):route.fulfill({json:{running_version:version,running_build_revision:build,interactive_demo:false}});
+   case '/api/sources/sync-history':{
+    historyRequests.push(Object.fromEntries(url.searchParams));
+    if(source==='denied')return route.fulfill({status:403,json:{}});
+    // Independent synthetic ingestion observations, not the live implementation's
+    // old latest-attempt/last-success projection.
+    const all=historyRuns??Object.entries(source).flatMap(([vendor,entry])=>{
+     const list=[];
+     if(entry.latest_run)list.push({...entry.latest_run,id:vendor+'-latest',vendor,kind:'current'});
+     if(entry.last_complete_sync&&entry.last_complete_sync!==entry.latest_run?.completed_at)list.push({
+      id:vendor+'-older',vendor,kind:'current',status:'COMPLETE',completed_at:entry.last_complete_sync,
+     });
+     if(entry.history?.mode==='separate'&&entry.history.latest?.recorded_at)list.push({
+      ...entry.history.latest,id:vendor+'-history',vendor,kind:'history',completed_at:entry.history.latest.recorded_at,
+     });
+     return list;
+    }).sort((a,b)=>Date.parse(b.completed_at)-Date.parse(a.completed_at));
+    const vendor=url.searchParams.get('vendor'),limit=Number(url.searchParams.get('limit')??25),offset=Number(url.searchParams.get('offset')??0);
+    const filtered=vendor?all.filter(row=>row.vendor===vendor):all;
+    return route.fulfill({json:{items:filtered.slice(offset,offset+limit),total:filtered.length}});
+   }
    case '/api/context':return source==='denied'?route.fulfill({status:403,json:{}}):route.fulfill({json:{source_health_by_vendor:source,running_build_revision:build,...history}});
    case '/api/msp/workspaces':return items([{id:'fixture-workspace',name:'Synthetic customer'}]);
    case '/api/teams':return items(['Synthetic long-standing network operations team']);
@@ -66,7 +109,7 @@ async function fixture(page,baseURL,{source=sources,audit='full',identity=true,b
    default:return /^\/(?:api|auth)\//.test(url.pathname)?items([]):route.continue();
   }
  });
- return {auditRequests,logouts:()=>logout};
+ return {auditRequests,historyRequests,logouts:()=>logout};
 }
 async function fit(page,width){
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
@@ -114,14 +157,14 @@ for(const width of [1512,390,320]){
   await link(page,'System status').press('Enter');
   await expect(page.getByRole('heading',{name:'System status',exact:true})).toBeVisible();
   await expect(exact(page,'Beacon v9.8.7')).toBeVisible();
-  await expect(exact(page,'Build revision: '+revision.slice(0,12))).toBeVisible();
-  await expect(exact(page,revision.slice(0,12))).toHaveAttribute('title',revision);
+  await expect(exact(page,'Build revision: '+revision.slice(0,12))).toHaveCount(0);
+  await expect(page.locator('[title="'+revision+'"]')).toHaveCount(0);
   await expect(page.locator('#main-content')).toBeFocused();
   const health=table(page,'Advisory sources');
-  await expect(health.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('OK');
-  const cisco=health.getByRole('row').filter({hasText:'Cisco PSIRT change index'});
+  await expect(health.getByRole('row').filter({hasText:'Fortinet'})).toContainText('OK');
+  const cisco=health.getByRole('row').filter({hasText:'Cisco'});
   await expect(cisco).toContainText('Partial');
-  await expect(cisco).toContainText('No successful sync');
+  await expect(cisco).toContainText('—');
   await fit(page,width);
   await page.getByRole('heading',{name:'System status',exact:true}).click();
   await capture(page,testInfo,'system-status');
@@ -133,11 +176,18 @@ for(const width of [1512,390,320]){
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   const history=table(page,'Sync history');
-  await expect(history).toContainText('Latest successful attempt');
-  await expect(history).toContainText('39 imported');
+  await expect(history).toContainText('OK');
+  await expect(history).toContainText('39');
  await expect(history).toContainText('2026-12-12 07:50:37');
   await expect(rows(page,'Sync history')).toHaveCount(2);
-  await expect(history.getByRole('button',{name:'Expand all',exact:true})).toHaveCount(0);
+  await expect(historyFilter(page)).toContainText('All sources');
+  await selectHistorySource(page,'Cisco');
+  await expect(rows(page,'Sync history')).toHaveCount(1);
+  await expect(history).not.toContainText('Fortinet');
+  expect(api.historyRequests.at(-1)).toMatchObject({vendor:'cisco',offset:'0',limit:'25'});
+  await selectHistorySource(page,'All sources');
+  await expect(rows(page,'Sync history')).toHaveCount(2);
+  await expect(history.getByRole('button',{name:'Expand all',exact:true})).toBeVisible();
   await fit(page,width);
   await capture(page,testInfo,'sync-history');
   await tab(page,'Notification delivery').click();
@@ -181,6 +231,8 @@ for(const width of [1512,390,320]){
   const expanded=audit.locator('[id^="audit-history-row-"]');
   await expandAll.press('Enter');
   await expect(expanded).toHaveCount(25);
+  await expect(audit.getByRole('region',{name:'Technical details',exact:true})).toHaveCount(0);
+  await expect(audit.getByRole('button',{name:'Copy event reference',exact:true})).toHaveCount(25);
   await expect(collapseAll).toBeFocused();
   await expect(collapseAll).toHaveAttribute('aria-expanded','true');
   await fit(page,width);
@@ -206,8 +258,8 @@ for(const width of [1512,390,320]){
   const iconSize=()=>icon.evaluate(el=>[el.clientWidth,el.clientHeight]);
   expect(await iconSize()).toEqual([16,16]);
   await details.press('Enter');
-  await expect(audit).toContainText(auditEvents[0].actor_id);
-  await expect(audit).toContainText('fixture-record-0');
+  await expect(audit).not.toContainText(auditEvents[0].actor_id);
+  await expect(audit).not.toContainText('fixture-record-0');
   await expect(audit).toContainText('Verified against the approved change window.');
   await expect(audit).toContainText('SYN-9001');
   expect(await iconSize()).toEqual([16,16]);
@@ -261,8 +313,7 @@ for(const width of [1512,390,320]){
   await page.keyboard.press('Tab');
   await expect(button(account,'Notification settings')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(button(account,'About Beacon')).toBeFocused();
-  await page.keyboard.press('Tab');
+  await expect(button(account,'About Beacon')).toHaveCount(0);
   await expect(button(account,'Log out')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
@@ -279,7 +330,7 @@ test('old, failed and unavailable evidence stays distinct',async({page,baseURL})
  await expect(health).not.toContainText('OK');
  await tab(page,'Sync history').click();
  await expect(rows(page,'Sync history')).toHaveCount(3);
- await expect(table(page,'Sync history')).toContainText('Last successful sync');
+ await expect(table(page,'Sync history')).toContainText('2026-12-12 07:30:00');
  await page.goto('/#/system/audit');
  await expect(exact(page,'Your account cannot view the audit log.')).toBeVisible();
  await expect(table(page,'Audit events')).toHaveCount(0);
@@ -291,7 +342,7 @@ test('no recorded data is an empty state, not healthy',async({page,baseURL})=>{
  await fixture(page,baseURL,{source:{},audit:'empty'});
  await page.goto('/#/system');
  await expect(table(page,'Advisory sources')).toContainText('Not verified');
- await expect(table(page,'Advisory sources').getByText('No successful sync',{exact:true})).toHaveCount(2);
+ await expect(table(page,'Advisory sources').getByText('—',{exact:true}).first()).toBeVisible();
  await tab(page,'Sync history').click();
  await expect(exact(page,'No source runs have been recorded.')).toBeVisible();
  await page.goto('/#/system/audit');
@@ -313,66 +364,75 @@ test('pending status and unavailable source status do not appear healthy',async(
  await expect(table(page,'Advisory sources')).toHaveCount(0);
 });
 
-for(const width of [1512,390])test('Issues shows actionable failures without a time cutoff at '+width+'px',async({page,baseURL},testInfo)=>{
+for(const width of [1512,390])test('source rows show actionable failures and notification delivery retains failure discovery at '+width+'px',async({page,baseURL},testInfo)=>{
  await page.setViewportSize({width,height:width===1512?982:844});
- await fixture(page,baseURL,{source:{fortinet:value(run('COMPLETE',old),old),cisco:value(run('FAILED'),recent)}});
+ const api=await fixture(page,baseURL,{source:{fortinet:value(run('COMPLETE',old),old),cisco:value(run('FAILED'),recent)}});
  const requests=[];
  const olderFailure={id:'old-failure',asset_hostname:'synthetic-device.example.test',status:'FAILED',
   event_type:'NEW_AFFECTED',created_at:'2026-10-10T12:15:00Z',attempts:5};
  await page.route(/\/api\/notifications\?/,route=>{
-  const query=new URL(route.request().url()).searchParams;
-  requests.push(query);
+  const params=new URL(route.request().url()).searchParams;
+  requests.push(params);
   return route.fulfill({json:{items:[olderFailure],has_more:false}});
  });
  await page.goto('/#/system');
- const issues=page.getByRole('region',{name:'Issues',exact:true});
- await expect(issues.getByText('Fortinet: sync overdue',{exact:true})).toBeVisible();
- await expect(issues.getByText('Cisco: sync failed',{exact:true})).toBeVisible();
- await expect(issues.getByText('Notification delivery failed',{exact:true})).toBeVisible();
- await expect(issues).toContainText('2026-10-10');
- expect(requests[0].get('status')).toBe('FAILED');
- expect(requests[0].get('limit')).toBe('1');
- expect(requests[0].has('time_from')).toBe(false);
+ const grid=table(page,'Advisory sources');
+ await expect(grid.getByRole('row').filter({hasText:'Fortinet'})).toContainText('Sync overdue');
+ await expect(grid.getByRole('row').filter({hasText:'Cisco'})).toContainText('Failure reason not recorded');
+ await expect(page.getByRole('region',{name:'Issues',exact:true})).toHaveCount(0);
+ await expect(page.getByLabel('Advisory sync summary')).toHaveCount(0);
+ await grid.getByRole('button',{name:'History details for Cisco'}).press('Enter');
  await fit(page,width);
- await expect(page.getByRole('tabpanel')).toContainText('Advisory sync and history coverage for each vendor');
- const valueStarts=await page.getByLabel('Advisory sync summary').locator('dd').evaluateAll(cells=>cells.map(cell=>cell.getBoundingClientRect().top));
- expect(valueStarts).toHaveLength(2);
- expect(valueStarts[0]).toBe(valueStarts[1]);
  await capture(page,testInfo,'system-issues');
- await issues.getByRole('button',{name:'View sync history for Cisco',exact:true}).press('Enter');
+ if(width===1512)await scan(page,testInfo,'system-issues');
+ const action=grid.getByRole('link',{name:'View sync history',exact:true});
+ await expect(action).toHaveCount(1);
+ await action.press('Enter');
  await expect(tab(page,'Sync history')).toBeFocused();
- await expect(table(page,'Sync history')).toBeVisible();
- await issues.getByRole('button',{name:'View delivery history',exact:true}).click();
- await expect(tab(page,'Notification delivery')).toBeFocused();
+ const history=table(page,'Sync history');
+ await expect(history).toBeVisible();
+ await expect(history).not.toContainText('Fortinet');
+ expect(api.historyRequests.at(-1).vendor).toBe('cisco');
+ await expect(historyFilter(page)).toContainText('Cisco');
+ await selectHistorySource(page,'All sources',true);
+ await expect(history).toContainText('Fortinet');
+ await capture(page,testInfo,'system-issues-history');
+ if(width===1512)await scan(page,testInfo,'system-issues-history');
+ await tab(page,'Notification delivery').click();
+ await expect(page.getByText('Notification delivery failed',{exact:true})).toBeVisible();
  await expect(table(page,'Notification delivery')).toContainText('synthetic-device.example.test');
+ expect(requests.some(p=>p.get('status')==='FAILED'&&p.get('limit')==='1'&&!p.has('time_from'))).toBe(true);
 });
 
-test('Issues does not treat an unconfigured queue or unavailable checks as a confirmed failure',async({page,baseURL})=>{
+for(const width of [1512,320])test('delivery empty state has no duplicate count or false failure '+width,async({page,baseURL},info)=>{
+ await page.setViewportSize({width,height:900});
  await fixture(page,baseURL,{source:{fortinet:value(run('COMPLETE'),latest),cisco:value(run('COMPLETE'),latest)}});
  await page.route(/\/api\/notifications\?/,route=>route.fulfill({json:{items:[],has_more:false}}));
  await page.goto('/#/system');
- const issues=page.getByRole('region',{name:'Issues',exact:true});
- await expect(issues.getByText('No issues found in advisory sync or notification delivery.',{exact:true})).toBeVisible();
+ await tab(page,'Notification delivery').click();
+ await expect(exact(page,'No notification deliveries recorded.')).toBeVisible();
+ await expect(table(page,'Notification delivery')).toHaveCount(0);
+ await expect(page.getByRole('searchbox',{name:'Search notification delivery'})).toHaveCount(0);
+ await expect(exact(page,'0 deliveries')).toHaveCount(0);
+ await expect(page.getByRole('status',{name:'Notification delivery result count'})).toHaveCount(0);
+ await fit(page,width);
+ await capture(page,info,'delivery-empty-dark');
+ if(width===1512)await scan(page,info,'delivery-empty');
+ await button(page,'Light mode').click();
+ await capture(page,info,'delivery-empty-light');
+ await expect(page.getByText('Notification delivery failed',{exact:true})).toHaveCount(0);
  await page.route(/\/api\/notifications\?/,route=>route.fulfill({status:403,json:{}}));
  await page.reload();
- await expect(issues).toContainText('Notification delivery is not visible to your account.');
- await expect(issues).not.toContainText('No issues found in advisory sync or notification delivery.');
+ await tab(page,'Notification delivery').click();
+ await expect(page.getByText('Your account cannot view notification delivery.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Notification delivery failed',{exact:true})).toHaveCount(0);
 });
 
 for(const width of [1512,1065,390,320]){
  test('audit groups recorded details and delivery retains aligned disclosure at '+width+'px',async({page,baseURL},testInfo)=>{
   await page.setViewportSize({width,height:width>=1065?982:844});
   await fixture(page,baseURL);
-  async function checkAlignment(panel,pairs){
-   await expect.poll(async()=>await panel.evaluate((detail,pairs)=>{
-    const row=detail.closest('tr').previousElementSibling;
-    return Math.max(...pairs.map(([label,anchor])=>{
-     const block=detail.querySelector('[data-detail-column="'+label+'"]');
-     const cell=row.querySelector('[data-table-column="'+anchor+'"]');
-     return Math.abs(block.getBoundingClientRect().left-cell.getBoundingClientRect().left-parseFloat(getComputedStyle(cell).paddingInlineStart));
-    }));
-   },pairs)).toBeLessThan(2);
-  }
+
   await page.goto('/#/system/audit');
   const audit=table(page,'Audit events');
   const auditExpand=audit.getByRole('button',{name:/Details for /}).first();
@@ -383,13 +443,15 @@ for(const width of [1512,1065,390,320]){
   const status=await auditPanel.getByText('Investigating',{exact:true}).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
   const label=await auditPanel.getByText('New status',{exact:true}).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
   expect(status).toBeGreaterThan(label);
-  const tech=auditPanel.getByRole('region',{name:'Technical details'});
-  await expect(tech.getByText('Actor ID',{exact:true})).toBeVisible();
-  await expect(tech.getByText('Affected record ID',{exact:true})).toBeVisible();
-  await expect(tech.getByText('Audit event ID',{exact:true})).toBeVisible();
-  const detailBounds=await auditPanel.getByRole('region',{name:'Event details'}).boundingBox(),technicalBounds=await tech.boundingBox();
-  expect(Math.abs(detailBounds.x-technicalBounds.x)).toBeLessThan(2);
-  expect(technicalBounds.y).toBeGreaterThan(detailBounds.y+detailBounds.height);
+  for(const name of ['Actor ID','Affected record ID','Audit event ID'])await expect(auditPanel.getByText(name,{exact:true})).toHaveCount(0);
+  const reference=auditPanel.getByRole('button',{name:'Copy event reference',exact:true});
+  await expect(reference).toBeVisible();
+  if(width===1512){
+   await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+   await reference.press('Enter');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Audit event ID: audit-0');
+   expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Actor ID: '+auditEvents[0].actor_id);
+  }
   await fit(page,width);
   await auditPanel.screenshot({path:testInfo.outputPath('audit-activity.png')});
   await auditExpand.press('Enter');
@@ -397,12 +459,19 @@ for(const width of [1512,1065,390,320]){
   await page.goto('/#/system');
   await tab(page,'Notification delivery').click();
   const deliveries=table(page,'Notification delivery');
+  const deliveryCount=page.getByRole('status',{name:'Notification delivery result count'});
+  await expect(deliveryCount).toHaveText('2 deliveries');
   const diagnostics=deliveries.getByRole('button',{name:/Diagnostics for synthetic-very-long-distribution-edge-router/});
   await diagnostics.click();
   const deliveryPanel=deliveries.locator('.row-detail-panel');
   await expect(deliveryPanel.getByText('Failed',{exact:true})).toBeVisible();
   await expect(deliveryPanel.getByText('Synthetic error',{exact:true})).toBeVisible();
-  await checkAlignment(deliveryPanel,width>=1065?[['device','device'],['delivery','delivery']]:[['device','device'],['delivery','device']]);
+  await expect(deliveryPanel.getByText('Delivery ID',{exact:true})).toHaveCount(0);
+  await expect(deliveryPanel.getByRole('button',{name:'Copy delivery reference'})).toBeVisible();
+  const headingBounds=await deliveryPanel.locator('.row-detail-heading').boundingBox();
+  const copyBounds=await deliveryPanel.getByRole('button',{name:'Copy delivery reference'}).boundingBox();
+  expect(Math.abs(headingBounds.x-copyBounds.x)).toBeLessThan(2);
+  expect(copyBounds.y).toBeGreaterThan(headingBounds.y+headingBounds.height);
   await fit(page,width);
   await deliveryPanel.screenshot({path:testInfo.outputPath('delivery-diagnostics.png')});
   await diagnostics.click();
@@ -412,6 +481,7 @@ for(const width of [1512,1065,390,320]){
   await trigger.click();
   await deliveryFilter.getByRole('checkbox',{name:'Sent',exact:true}).press('Space');
   await expect(rows(page,'Notification delivery')).toHaveCount(1);
+  await expect(deliveryCount).toHaveText('1 matching delivery (2 total)');
   await expect(rows(page,'Notification delivery').first()).toContainText('Sent');
   await expect(button(deliveryFilter,'Apply')).toHaveCount(0);
   await deliveryFilter.getByRole('checkbox',{name:'Failed',exact:true}).press('Space');
@@ -433,7 +503,7 @@ test('system does not guess the running build when metadata is missing',async({p
  await fixture(page,baseURL,{build:null,version:null});
  await page.goto('/#/system/status');
  await expect(exact(page,'Beacon version: Not recorded')).toBeVisible();
- await expect(exact(page,'Build revision: Not recorded')).toBeVisible();
+ await expect(exact(page,'Build revision: Not recorded')).toHaveCount(0);
  await expect(page.getByRole('link',{name:/^About Beacon:/})).toBeVisible();
 });
 
@@ -447,17 +517,18 @@ for(const width of [1512,390,320])test('all advisory history is grouped by vendo
  await fixture(page,baseURL,{source,history});
  await page.goto('/#/system');
  const grid=table(page,'Advisory sources');
- await expect(grid.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('12 pending');
- await expect(grid.getByRole('row').filter({hasText:'Cisco PSIRT change index'})).toContainText('464 pending (combined)');
- await expect(page.getByLabel('Advisory sync summary')).toContainText('Syncing');
+ await expect(grid.getByRole('row').filter({hasText:'Fortinet'})).toContainText('OK');
+ await expect(grid.getByRole('row').filter({hasText:'Cisco'})).toContainText('464 pending');
  await grid.getByRole('button',{name:'History details for Fortinet'}).press('Enter');
- const panel=grid.locator('.row-detail-panel');
+ const panel=grid.locator('.source-history-details').filter({visible:true});
+ await grid.getByRole('button',{name:'Coverage and catalog'}).click();
  await expect(panel).toContainText('From 2024-01-01');
  await expect(panel).toContainText('216');
  await expect(panel).toContainText('204');
  await panel.screenshot({path:info.outputPath('fortinet-backfill-progress.png'),animations:'disabled'});
  await grid.getByRole('button',{name:'History details for Fortinet'}).press('Enter');
  await grid.getByRole('button',{name:'History details for Cisco'}).click();
+ await grid.getByRole('button',{name:'Coverage and catalog'}).click();
  await expect(panel).toContainText('New and historical documents share one sync queue.');
  await expect(panel).toContainText('464');
  await expect(panel).toContainText('20');
@@ -475,8 +546,8 @@ for(const width of [1512,390,320])test('all advisory history is grouped by vendo
  history.fortinet_history_enabled=false;
  await fixture(page,baseURL,{source,history});
  await page.reload();
- await expect(grid.getByRole('row').filter({hasText:'Fortinet PSIRT feed'})).toContainText('Disabled');
  await grid.getByRole('button',{name:'History details for Fortinet'}).click();
+ await grid.getByRole('button',{name:'Coverage and catalog'}).click();
  await expect(panel).toContainText('Importing older advisories is off.');
  await expect(panel).not.toContainText('204');
 });
@@ -490,6 +561,7 @@ for(const width of [1512,390,320])test('Advisories sync details use local ISO-st
  if(width===1512)await details.press('Enter');else await details.click();
  const fortinet=page.getByRole('region',{name:'Fortinet source'});
  await expect(fortinet).toContainText('Last successful sync: 2026-12-12 07:50:37');
+ await expect(page.getByText('Beacon checks each source for new and updated advisories.',{exact:true})).toHaveCount(0);
  const cisco=page.getByRole('region',{name:'Cisco source'});
  await expect(cisco).toContainText('Some advisories couldn’t be updated at 2026-12-12 07:50:37.');
  await expect(cisco).toContainText('Last successful sync: not recorded');
@@ -513,9 +585,11 @@ for(const width of [1512,390,320])test('audit login has one user ID and no empty
  const panel=audit.locator('.row-detail-panel');
  await expect(panel.getByText('No additional event details recorded.')).toBeVisible();
  await expect(panel.getByRole('heading',{name:'Event details',exact:true})).toHaveCount(0);
- await expect(panel.getByText('User ID',{exact:true})).toBeVisible();
- await expect(panel.getByText(id,{exact:true})).toHaveCount(1);
- await expect(panel.getByText(event,{exact:true})).toBeVisible();
+ await expect(panel.getByText('User ID',{exact:true})).toHaveCount(0);
+ await expect(panel.getByText(id,{exact:true})).toHaveCount(0);
+ await expect(panel.getByText(event,{exact:true})).toHaveCount(0);
+ await expect(panel.getByRole('button',{name:'Copy event reference'})).toBeVisible();
+ if(width===1512){await page.context().grantPermissions(['clipboard-read','clipboard-write']);await panel.getByRole('button',{name:'Copy event reference'}).press('Enter');expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('User ID: '+id+'\nAudit event ID: '+event);}
  await expect(panel.getByText('Affected record ID',{exact:true})).toHaveCount(0);
  await fit(page,width);
  await panel.screenshot({path:info.outputPath('login-details.png'),animations:'disabled'});
@@ -581,7 +655,8 @@ test('system status version is independent of source permissions',async({page,ba
  await expect(exact(page,'Beacon v9.8.7')).toBeVisible();
  await page.getByRole('link',{name:/^About Beacon:/}).press('Enter');
  await expect(page.getByRole('heading',{name:'About Beacon',level:1})).toBeVisible();
- await expect(exact(page,revision)).toBeVisible();
+ await expect(exact(page,revision)).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Copy version information'})).toBeVisible();
 });
 
 test('long version wraps without obscuring build details or status',async({page,baseURL},info)=>{
@@ -590,7 +665,7 @@ test('long version wraps without obscuring build details or status',async({page,
  await fixture(page,baseURL,{version});
  await page.goto('/#/system/status');
  await expect(exact(page,'Beacon v'+version)).toBeVisible();
- await expect(exact(page,revision.slice(0,12))).toBeVisible();
+ await expect(exact(page,revision.slice(0,12))).toHaveCount(0);
  await fit(page,320);
  await capture(page,info,'long-version');
 });
@@ -622,6 +697,8 @@ for(const width of [1920,1512,1065,390,320])test('audit bulk disclosure and firs
  await bulk.press('Enter');
  const collapse=audit.getByRole('button',{name:'Collapse all',exact:true});
  await expect(collapse).toBeFocused();
+ await expect(audit.getByRole('region',{name:'Technical details',exact:true})).toHaveCount(0);
+ await expect(audit.getByRole('button',{name:'Copy event reference',exact:true})).toHaveCount(await audit.locator('tbody tr[data-parent-row=true]').count());
  await collapse.press('Space');
  await expect(bulk).toBeFocused();
  await firstRow.press('Enter');
@@ -631,3 +708,117 @@ for(const width of [1920,1512,1065,390,320])test('audit bulk disclosure and firs
  await page.screenshot({path:info.outputPath('audit-header.png'),animations:'disabled'});
  await fit(page,width);
 });
+
+for(const width of [1512,390,320])test('sync diagnostics remain actionable without revealing private details at '+width+'px',async({page,baseURL},testInfo)=>{
+ await page.setViewportSize({width,height:width===1512?982:844});
+ const fortinet={...value(run('COMPLETE'),latest),history:{mode:'separate',enabled:true,latest:{
+  status:'FAILED',recorded_at:latest,checked:0,confirmed:0,failed:1,pending:42,automatic_retry:true,
+  failure_details:[{category:'NETWORK_REQUEST'}],
+ }}};
+ const cisco=value(run('FAILED',recent,{attempted:1,imported:0,failure_count:1,pending_count:1,
+  failure_details:[{category:'CHECKSUM_MISMATCH',advisory_id:'cisco-sa-synthetic-checksum-mismatch'}],
+  retry_interval_seconds:1800,
+ }),old);
+ await fixture(page,baseURL,{source:{fortinet,cisco}});
+ await page.goto('/#/system');
+ const grid=table(page,'Advisory sources');
+ await expect(grid.getByRole('row').filter({hasText:'Fortinet'})).toContainText('History: Network request failed');
+ await expect(grid.getByRole('row').filter({hasText:'Cisco'})).toContainText('Checksum mismatch');
+ await expect(grid.getByText('cisco-sa-synthetic-checksum-mismatch',{exact:true})).toHaveCount(0);
+ await grid.getByRole('button',{name:'History details for Cisco'}).press('Enter');
+ await expect(grid.getByText('cisco-sa-synthetic-checksum-mismatch',{exact:true})).toBeVisible();
+ await expect(grid.getByText('Published SHA-512 does not match the file.',{exact:true})).toBeVisible();
+ await expect(grid.getByText('Automatic retry every 30 minutes',{exact:true})).toBeVisible();
+ await expect(grid.getByText('1 advisory not imported',{exact:true})).toBeVisible();
+ if(width===1512){
+  const first=await grid.getByText('Rejected advisory',{exact:true}).boundingBox();
+  const link=await grid.getByRole('link',{name:'View sync history',exact:true}).boundingBox();
+  expect(Math.abs(first.x-link.x)).toBeLessThanOrEqual(1);
+ }
+ await fit(page,width);
+ await capture(page,testInfo,'diagnostic-issues');
+ if(width===1512)await scan(page,testInfo,'diagnostic-issues');
+ await grid.getByRole('link',{name:'View sync history',exact:true}).press('Enter');
+ await expect(tab(page,'Sync history')).toBeFocused();
+ const history=table(page,'Sync history');
+ await expect(history.getByText('Checksum mismatch',{exact:true})).toBeVisible();
+ await history.getByRole('button',{name:/Details for Cisco at /}).first().press('Enter');
+ await expect(history.getByText('cisco-sa-synthetic-checksum-mismatch',{exact:true})).toBeVisible();
+ await expect(history.getByRole('row').filter({hasText:'2026-12-11 07:00:00'})).not.toContainText('Checksum mismatch');
+ await fit(page,width);
+ await capture(page,testInfo,'diagnostic-history');
+ if(width===1512)await scan(page,testInfo,'diagnostic-history');
+ await page.getByRole('button',{name:'Light mode',exact:true}).click();
+ await fit(page,width);
+ await capture(page,testInfo,'diagnostic-history-light');
+});
+
+test('recorded history source scope and real server pagination including direct link',async({page,baseURL},info)=>{
+ await page.setViewportSize({width:1512,height:982});
+ const historyRuns=Array.from({length:56},(_,i)=>({...run(i%3?'FAILED':'COMPLETE',
+  new Date(Date.parse(latest)-i*1800*1000).toISOString(),{attempted:1,imported:i%3?0:1,failure_count:i%3?1:0}),
+  id:'run-'+i,vendor:i<52?'cisco':'fortinet',kind:'current'}));
+ const api=await fixture(page,baseURL,{historyRuns});
+ await page.goto('/#/system/sync-history/cisco');
+ await expect(tab(page,'Sync history')).toHaveAttribute('aria-selected','true');
+ await expect(historyFilter(page)).toContainText('Cisco');
+ const history=table(page,'Sync history');
+ await expect(rows(page,'Sync history')).toHaveCount(25);
+ await expect(history).not.toContainText('Fortinet');
+ const pager=page.getByLabel('Sync history pagination');
+ await pager.getByRole('button',{name:'Next page'}).press('Enter');
+ await expect(rows(page,'Sync history')).toHaveCount(25);
+ expect(api.historyRequests.at(-1)).toMatchObject({vendor:'cisco',limit:'25',offset:'25'});
+ await expect(pager.getByRole('button',{name:'Next page'})).toBeFocused();
+ await pager.getByRole('button',{name:'Next page'}).press('Enter');
+ await expect(rows(page,'Sync history')).toHaveCount(2);
+ expect(api.historyRequests.at(-1)).toMatchObject({vendor:'cisco',limit:'25',offset:'50'});
+ await selectHistorySource(page,'All sources');
+ await expect(rows(page,'Sync history')).toHaveCount(25);
+ expect(api.historyRequests.at(-1)).toMatchObject({offset:'0',limit:'25'});
+ expect(api.historyRequests.at(-1)).not.toHaveProperty('vendor');
+ await expect(page).toHaveURL(/#\/system\/sync-history$/);
+ await selectHistorySource(page,'Fortinet');
+ await expect(rows(page,'Sync history')).toHaveCount(4);
+ expect(api.historyRequests.at(-1)).toMatchObject({vendor:'fortinet',offset:'0',limit:'25'});
+ await expect(history).not.toContainText('Cisco');
+ await expect(page).toHaveURL(/#\/system\/sync-history\/fortinet$/);
+ await page.reload();
+ await expect(historyFilter(page)).toContainText('Fortinet');
+ await expect(rows(page,'Sync history')).toHaveCount(4);
+ await selectHistorySource(page,'Juniper');
+ await expect(history).toHaveCount(0);
+ await expect(page.getByText('No source runs have been recorded.',{exact:true})).toBeVisible();
+ await expect(historyFilter(page)).toContainText('Juniper');
+ await selectHistorySource(page,'All sources');
+ await expect(rows(page,'Sync history')).toHaveCount(25);
+ await fit(page,1512);
+ await capture(page,info,'dense-recorded-history');
+});
+
+for(const width of [1512,320]){
+ test('sync history source selector remains usable with all eleven options '+width,async({page,baseURL},info)=>{
+  await page.setViewportSize({width,height:900});
+  const api=await fixture(page,baseURL);
+  await page.goto('/#/system/sync-history');
+  const filter=historyFilter(page);
+  await expect(filter).toContainText('All sources');
+  await filter.click();
+  const options=page.getByRole('option');
+  await expect(options).toHaveText(['All sources','Cisco','CVE List V5','Fortinet','HPE / Aruba','Juniper','Microsoft','MikroTik','Netgate','Palo Alto Networks','Ubiquiti']);
+  await page.screenshot({path:info.outputPath('source-select-open-dark.png'),animations:'disabled'});
+  if(width===1512)await scan(page,info,'source-select-open');
+  await filter.press('Escape');
+  await expect(filter).toHaveAttribute('aria-expanded','false');
+  await expect(filter).toBeFocused();
+  await selectHistorySource(page,'Palo Alto Networks');
+  await expect(page.getByText('No source runs have been recorded.',{exact:true})).toBeVisible();
+  expect(api.historyRequests.at(-1)).toMatchObject({vendor:'palo_alto',offset:'0',limit:'25'});
+  await fit(page,width);
+  await button(page,'Light mode').click();
+  await capture(page,info,'source-select-empty-light');
+  await selectHistorySource(page,'All sources',true);
+  await expect(rows(page,'Sync history')).toHaveCount(2);
+  await fit(page,width);
+ });
+}
