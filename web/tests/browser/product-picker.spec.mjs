@@ -36,6 +36,11 @@ for(const [width,theme,count] of [[1440,'dark',12],[1512,'dark',28],[1512,'light
   const box=name=>panel.getByRole('checkbox',{name,exact:true});
   const all=box('Select all products'),future=box('Include future products');
   const save=panel.getByRole('button',{name:'Save products'});
+  const pressFocused=async(control,key)=>{
+   await expect(control).toBeEnabled();
+   await control.focus();await expect(control).toBeFocused();
+   await page.keyboard.press(key);
+  };
   if(!count){
    await expect(panel.getByText('Product list unavailable.')).toBeVisible();
    await expect(save).toHaveCount(0);return;
@@ -79,24 +84,28 @@ for(const [width,theme,count] of [[1440,'dark',12],[1512,'dark',28],[1512,'light
    expect(new Set(metrics.map(m=>m[0]))).toEqual(new Set([20]));
    expect(new Set(metrics.map(m=>m[1])).size).toBe(1);
   }
-  await os.press('Space');await expect(os).not.toBeChecked();
+  await pressFocused(os,'Space');await expect(os).not.toBeChecked();
   if(count===1){
    await expect(save).toBeDisabled();await expect(panel.getByRole('alert')).toContainText('pause the vendor');
    if(ace&&width===390){const report=await ace.scan(page,'product-compact-warning');await fs.writeFile(info.outputPath('product-compact-warning.json'),JSON.stringify(report));console.log('ACE product-compact-warning',JSON.stringify(report.summary.counts));expect(report.summary.counts.violation).toBe(0);}
-   await panel.getByRole('button',{name:'Include products in use'}).press('Enter');await expect(os).toBeChecked();expect(writes).toEqual([]);return;
+   await pressFocused(panel.getByRole('button',{name:'Include products in use'}),'Enter');
+   await expect(panel.locator('.product-selection-list')).toBeFocused();
+   await expect(os).toBeChecked();expect(writes).toEqual([]);return;
   }
   await expect(all).toBeChecked({indeterminate:true});
   await expect(future).toBeChecked();
   if(count<=8){
    await panel.getByRole('button',{name:'Include products in use'}).click();
+   // The notification restores focus on the next animation frame.
+   await expect(panel.locator('.product-selection-list')).toBeFocused();
    await expect(os).toBeChecked();await expect(all).toBeChecked();
    expect(writes).toEqual([]);
-   await os.press('Space');await expect(os).not.toBeChecked();
-   await save.press('Enter');await expect(panel.getByText('Product selection saved.')).toBeVisible();
+   await pressFocused(os,'Space');await expect(os).not.toBeChecked();
+   await pressFocused(save,'Enter');await expect(panel.getByText('Product selection saved.')).toBeVisible();
    expect(writes).toEqual([{products:null,excluded_products:['product-0']}]);
    await page.reload();await page.getByRole('button',{name:'Coverage for Fortinet'}).click();
    await expect(os).not.toBeChecked();
-   await future.press('Space');await expect(future).not.toBeChecked();
+   await pressFocused(future,'Space');await expect(future).not.toBeChecked();
    await panel.getByText('Select all products',{exact:true}).click();await expect(all).toBeChecked();await save.click();
    expect(writes[1]).toEqual({products:products.sort((a,b)=>a.name.localeCompare(b.name,'en')).map(p=>p.id)});
    return;
@@ -133,22 +142,23 @@ for(const [width,theme,count] of [[1440,'dark',12],[1512,'dark',28],[1512,'light
   if(width>=1065)expect(await position()).toBe(initialPosition);
   await panel.screenshot({path:info.outputPath('no-match.png'),animations:'disabled'});
   // The contextual action includes hidden, in-use products across the complete set.
-  await panel.getByRole('button',{name:'Include products in use',exact:true}).press('Enter');
+  await pressFocused(panel.getByRole('button',{name:'Include products in use',exact:true}),'Enter');
+  await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   await expect(os).toBeChecked();await expect(all).toBeChecked();
   await expect(future).toBeChecked();expect(writes).toEqual([]);
-  await os.press('Space');await expect(os).not.toBeChecked();
+  await pressFocused(os,'Space');await expect(os).not.toBeChecked();
   expect(writes).toEqual([]);
-  await save.press('Enter');
+  await pressFocused(save,'Enter');
   await expect(panel.getByText('Product selection saved.')).toBeVisible();
   expect(writes).toEqual([{products:null,excluded_products:['product-0']}]);
   await page.reload();await page.getByRole('button',{name:'Coverage for Fortinet'}).click();
   await expect(os).not.toBeChecked();await expect(future).toBeChecked();
-  await future.press('Space');await search.fill('Forti');
+  await pressFocused(future,'Space');await search.fill('Forti');
   const bulk=box('Select all products');
-  await bulk.press('Space');await expect(bulk).toBeChecked();
-  await expect(future).not.toBeChecked();await bulk.press('Space');
-  await expect(save).toBeDisabled();await bulk.press('Space');await save.click();
+  await pressFocused(bulk,'Space');await expect(bulk).toBeChecked();
+  await expect(future).not.toBeChecked();await pressFocused(bulk,'Space');
+  await expect(save).toBeDisabled();await pressFocused(bulk,'Space');await save.click();
   await expect(panel.getByText('Product selection saved.')).toBeVisible();
   expect(writes[1]).toEqual({products:products.sort((a,b)=>a.name.localeCompare(b.name,'en')).map(p=>p.id)});
   await expect(future).not.toBeChecked();
