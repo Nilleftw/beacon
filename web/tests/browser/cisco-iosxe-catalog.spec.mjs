@@ -1,4 +1,4 @@
-import {chooseDeviceProduct,chooseDeviceSite} from './device-form-helpers.mjs';
+import {chooseDeviceProduct,chooseDeviceSite,submitDeviceForm} from './device-form-helpers.mjs';
 import {expect,test} from '@playwright/test';
 
 const common={vendor:'Cisco',product:'Cisco IOS XE',version:'17.15.7',build:'',kind:'standard'};
@@ -64,7 +64,7 @@ for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1
  await expect(page.getByRole('option',{name:'17.18.6',exact:true})).toBeVisible();await expect(page.getByRole('option',{name:'17.18.2',exact:true})).toHaveCount(0);await shot('iosxe-firmware-picker');
  if(width===1512){if(!await firmware.getAttribute('aria-activedescendant'))await firmware.press('ArrowDown');await firmware.press('Enter');}else await page.getByRole('option',{name:'17.18.6',exact:true}).click();
  await expect(firmware).toHaveValue('17.18.6');expect(writes).toEqual([]);
- await choose(page.getByRole('button',{name:'Save changes',exact:true}));await expect.poll(()=>writes.length).toBe(1);
+ await submitDeviceForm(page,firmware,'Save changes',width===1512);await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0]).toMatchObject({path:'/api/assets/9200/identity',body:{software_version:{expected:'17.15.7',name:'17.18.6'}}});
  await expect(page.getByText('Device saved.',{exact:true})).toBeVisible();
  await choose(page.getByRole('link',{name:'New device',exact:true}));
@@ -90,7 +90,8 @@ for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1
  if(width===1512){if(!await newFirmware.getAttribute('aria-activedescendant'))await newFirmware.press('ArrowDown');
   await newFirmware.press('Enter');}else await page.getByRole('option',{name:'17.18.6',exact:true}).click();
  await expect(newFirmware).toHaveValue('17.18.6');
- await choose(page.getByRole('button',{name:'Add device',exact:true}));await expect.poll(()=>writes.length).toBe(2);
+ expect(writes).toHaveLength(1);
+ await submitDeviceForm(page,newFirmware,'Add device',width===1512);await expect.poll(()=>writes.length).toBe(2);
  expect(writes[1]).toMatchObject({path:'/api/assets',body:{vendor:'cisco',product:'ios_xe',model:'C9500X-28C8D-A',version:'17.18.6',site_id:'site-a'}});
 
 });

@@ -1,4 +1,4 @@
-import {chooseDeviceProduct,chooseDeviceSite} from './device-form-helpers.mjs';
+import {chooseDeviceProduct,chooseDeviceSite,submitDeviceForm} from './device-form-helpers.mjs';
 import {expect,test} from '@playwright/test';
 import fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -66,6 +66,7 @@ for(const [width,light] of [[1512,false],[1065,false],[320,false],[1512,true]])t
  if(width===1512){if(!await fw.getAttribute('aria-activedescendant'))await fw.press('ArrowDown');await fw.press('Enter');}
  else await page.getByRole('option',{name:'15.2(7)E14',exact:true}).click();
  await expect(fw).toHaveValue('15.2(7)E14');
- await choose(page.getByRole('button',{name:'Add device',exact:true}));await expect.poll(()=>writes.length).toBe(1);
+ expect(writes).toEqual([]);
+ await submitDeviceForm(page,fw,'Add device',width===1512);await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0]).toMatchObject({path:'/api/assets',body:{vendor:'cisco',product:'ios',model:'WS-C2960X-24TS-L',version:'15.2(7)E14',site_id:'site-a'}});
 });

@@ -18,3 +18,16 @@ export async function chooseDeviceProduct(page,vendor,product){
 }
 
 export const chooseDeviceSite=(page,site='Synthetic site')=>chooseFormOption(page,'Site',site);
+
+// A selected ComboBox value can be visible before Carbon settles its focus
+// and enables the form submit. Wait for the committed interaction state.
+export async function submitDeviceForm(page,firmware,label,keyboard){
+ await expect(firmware).toHaveAttribute('aria-expanded','false');
+ const action=page.getByRole('button',{name:label,exact:true});
+ await expect(action).toBeEnabled();
+ if(keyboard){
+  await action.focus();
+  await expect(action).toBeFocused();
+  await page.keyboard.press('Enter');
+ }else await action.click();
+}
