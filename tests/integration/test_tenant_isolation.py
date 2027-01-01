@@ -1479,11 +1479,24 @@ def test_csv_import_to_durable_job_to_finding(tenant_context):
         assert connection.scalar(select(func.count()).select_from(NotificationOutbox)) == 1
 
 
-def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context, tmp_path, monkeypatch):
+@pytest.mark.parametrize("clock", [
+    datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
+    datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC),
+])
+def test_first_assessment_runs_while_fortinet_history_is_pending(
+    tenant_context, tmp_path, monkeypatch, clock,
+):
     from datetime import date
 
     from beacon.source_health import record_fortinet_history
 
+    # Freeze the API's UTC calendar clock at both sides of the year boundary.
+    class FixedHistoryDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz) if tz is not None else clock.astimezone().replace(tzinfo=None)
+
+    cutoff = date(clock.year - 2, 1, 1)
     owner, app, tenant, _other, principal, _others = tenant_context
     monkeypatch.setenv("BEACON_RUNTIME_FORTINET_HISTORY_ENABLED", "1")
     monkeypatch.setenv("BEACON_ADVISORY_HISTORY_YEARS", "3")
@@ -1501,7 +1514,7 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
             b'<section class="table-body"><b>FG-IR-24-999 Synthetic advisory</b></section>'
         )
 
-    discovery = sync_historical_catalog(owner, tmp_path, 1, fetch, cutoff=date(2024, 1, 1))
+    discovery = sync_historical_catalog(owner, tmp_path, 1, fetch, cutoff=cutoff)
     assert discovery["outcomes"] == {"PENDING": 1}
     record_fortinet_history(owner, discovery, 1)
     import_csaf(owner, CSAF_RAW, CSAF_URL)
@@ -1511,6 +1524,7 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
     settings = ApiSettings("development", True, os.environ["BEACON_APP_DATABASE_URL"],
                            tenant, principal.id)
     with TestClient(create_app(settings)) as client:
+        monkeypatch.setattr("beacon.api.datetime", FixedHistoryDateTime)
         response = client.get("/api/context")
         assert response.status_code == 200
         context = response.json()
@@ -1518,7 +1532,7 @@ def test_first_assessment_runs_while_fortinet_history_is_pending(tenant_context,
         assert context["fortinet_history_years"] == 3
         latest = context["fortinet_history"]["latest"]
         assert latest["status"] == "PENDING" and latest["pending"] == 1
-        assert latest["discovered_ids"] == 1 and latest["history_cutoff"] == "2024-01-01"
+        assert latest["discovered_ids"] == 1 and latest["history_cutoff"] == cutoff.isoformat()
         assert context["source_health"] == context["source_health_by_vendor"]["fortinet"]["latest_run"]
         assert context["source_health_by_vendor"]["fortinet"]["history"] == {
             "mode": "separate", "enabled": True, "years": 3, "latest": latest,
