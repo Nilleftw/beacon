@@ -24,8 +24,10 @@ for(const mode of ['local','entra'])test('temporary failed reads recover without
  const {calls}=await fixture(page,mode,'temporary');
  await page.goto('/#/advisories');
  await expect(page.getByRole('heading',{name:'Advisories',exact:true})).toBeVisible();
- await expect(page.getByRole('table',{name:'Advisories',exact:true})).toBeVisible();
+ // The default Work remaining scope is empty for this unassessed fixture.
+ // Its empty state keeps the scope selector available, but not a blank table.
  await page.getByRole('tab',{name:'All',exact:true}).click();
+ await expect(page.getByRole('table',{name:'Advisories',exact:true})).toBeVisible();
  await expect(page.getByText(record.title,{exact:true})).toBeVisible();
  const team=page.getByRole('combobox',{name:'Team',exact:true});
  await expect(team).toBeEnabled();
@@ -43,8 +45,10 @@ for(const width of [1512,390])test('persistent outage allows retry without reloa
  await page.screenshot({path:info.outputPath('retry.png'),animations:'disabled'});
  recover();
  await retry.press('Enter');
- await expect(page.getByRole('table',{name:'Advisories',exact:true})).toBeVisible();
+ // The default Work remaining scope is empty for this unassessed fixture.
+ // Its empty state keeps the scope selector available, but not a blank table.
  await page.getByRole('tab',{name:'All',exact:true}).click();
+ await expect(page.getByRole('table',{name:'Advisories',exact:true})).toBeVisible();
  await expect(page.getByText(record.title,{exact:true})).toBeVisible();
  expect(calls.advisories).toBe(5);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);

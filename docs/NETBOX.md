@@ -1,4 +1,6 @@
-# NetBox
+# NetBox (deferred)
+
+**Not available in the v0.1.6 interface.** Live integration acceptance is deferred. The following implementation reference is retained for future development; do not enable this integration for production use in v0.1.6.
 
 Beacon can import selected network and security devices from an existing NetBox installation. It can also explicitly write an updated firmware version back to the device's configured NetBox custom field. It does not install firmware, automatically overwrite either inventory, or continuously poll NetBox.
 

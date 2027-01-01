@@ -172,6 +172,10 @@ try{
   await page.goto(base+'#/settings');
   await expect(main.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
   for(const name of ['Teams','Users & roles','Security','Single sign-on','Sources','SMTP','Notifications','Maintenance','HTTPS certificate','System status','Audit log','Region settings'])await expect(main.getByRole('link',{name,exact:true})).toBeVisible();
+  await expect(main.getByRole('link',{name:'NetBox',exact:true})).toHaveCount(0);
+  await page.goto(base+'#/settings/netbox');
+  await expect(page).toHaveURL(/#\/settings$/);
+  await expect(main.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
   await snapshot('settings');
   await main.getByRole('link',{name:'HTTPS certificate',exact:true}).press('Enter');
   await expect(main.getByText('Certificate information unavailable.',{exact:true})).toBeVisible();
@@ -269,14 +273,7 @@ try{
   await account.press('Enter');
   await expect(page.getByRole('button',{name:'About Beacon',exact:true})).toHaveCount(0);
   await snapshot('account-about');
-  await page.getByRole('button',{name:'API tokens',exact:true}).press('Enter');
-  await expect(main.getByRole('heading',{name:'API tokens',exact:true})).toBeVisible();
-  await expect(main.getByText('Fictional token metadata',{exact:true})).toBeVisible();
-  await expect(main.getByRole('table',{name:'API tokens'})).toContainText('Synthetic inventory example');
-  await expect(main.getByRole('button',{name:'Create token',exact:true})).toHaveCount(0);
-  await expect(main.getByRole('button',{name:'Actions for Synthetic inventory example'})).toHaveCount(0);
-  await snapshot('api-tokens');
-  await account.press('Enter');
+  await expect(page.getByRole('button',{name:'API tokens',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Notification settings',exact:true}).press('Enter');
   const subscription=page.getByRole('region',{name:'Advisory notifications',exact:true});
   await expect(subscription).toBeVisible();

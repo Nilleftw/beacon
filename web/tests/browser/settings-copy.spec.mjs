@@ -6,7 +6,6 @@ const sections=[
  ['Single sign-on','Saving a draft does not change the active sign-in settings'],
  ['Sources','Detailed sync and catalog status in System status'],
  ['SMTP','Beacon uses the SMTP configuration on the server, if one is set'],
- ['NetBox','NetBox is not available in this deployment'],
  ['Notifications','My notifications'],
  ['HTTPS certificate','Host-managed; this page is read-only.'],
  ['System status','Settings → Sources'],
@@ -127,7 +126,7 @@ test('read-only SMTP and denied audit do not imply access or delivery state',asy
 
 const categories={
  Access:['Teams','Users & roles','Security','Single sign-on'],
- Integrations:['Sources','SMTP','NetBox','Notifications'],
+ Integrations:['Sources','SMTP','Notifications'],
  Operations:['Maintenance','HTTPS certificate','System status','Audit log','Region settings'],
 };
 for(const [width,light] of [[1512,false],[1065,false],[390,false],[356,false],[355,false],[320,false],[1512,true]])test('Settings links stay above every heading and within categories at '+width+' '+(light?'light':'dark'),async({page},info)=>{
@@ -209,6 +208,6 @@ for(const role of ['viewer','technician','custom-without-audit'])test('Settings 
  await hub.getByRole('link',{name:'System status',exact:true}).click();
  await expect(main.getByRole('navigation',{name:'Settings navigation: Operations'}).getByRole('link')).toHaveText(operations);
  await main.getByRole('link',{name:'Settings → Sources',exact:true}).click();
- await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link')).toHaveText(categories.Integrations.filter(name=>name!=='NetBox'));
+ await expect(main.getByRole('navigation',{name:'Settings navigation: Integrations'}).getByRole('link')).toHaveText(categories.Integrations);
  await expect(main.getByRole('navigation',{name:'Settings navigation: Access'})).toHaveCount(0);
 });

@@ -209,9 +209,14 @@ test('PAN-OS edit matches the prototype and retains distinct model catalog actio
  await dialog.getByRole('button',{name:'Cancel',exact:true}).press('Enter');
  await expect(addModel).toBeFocused();
  expect(writes).toHaveLength(0);
+ await firmware.click();
  await firmware.fill('10.2.8-h1');
  await page.getByRole('option',{name:'10.2.8-h1',exact:true}).click();
- await form.getByRole('button',{name:'Save changes',exact:true}).press('Enter');
+ await expect(firmware).toHaveValue('10.2.8-h1');
+ const save=form.getByRole('button',{name:'Save changes',exact:true});
+ await expect(save).toBeEnabled();
+ expect(writes).toHaveLength(0);
+ await save.click();
  await expect.poll(()=>writes.length).toBe(1);
  expect(writes[0].body).toMatchObject({software_version:{expected:'10.2.7-h42',name:'10.2.8-h1'}});
  expect(writes[0].body).not.toHaveProperty('model');

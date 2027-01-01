@@ -47,6 +47,7 @@ See [release compatibility](RELEASING.md#existing-installations) for retained id
 | [UI review matrix](UI_REVIEW_MATRIX.md) | Verification reference | Finding affected routes, nested states and existing coverage. Update when routes, states or test coverage change. |
 | [Web development](../web/README.md) | Guide | Building or testing the app or standalone synthetic lab. Update the frontend commands when they change. |
 | [Synthetic Pages demo](../web/pages-demo/README.md) | Guide | Build and test the offline GitHub Pages fixture and review the public artifact. |
+| [Deferred automation UI tests](../web/tests/deferred/README.md) | Verification reference | Retain token UI workflow coverage until the automation UI is released. |
 | [UI pattern reference](../web/ui-reference/README.md) | Example | Trying a Carbon pattern in the standalone reference, not choosing a deployment. Update when its examples change. |
 | [IBM Plex fonts](../frontend/src/fonts/README.md) | Provenance reference | Updating bundled fonts. Update with the font version, source and license information. |
 
@@ -121,7 +122,7 @@ The check compares the table against `git ls-files` and checks repository-local 
 | Document | Kind | Read or update when |
 | --- | --- | --- |
 | [API](API.md) | Reference | Provisioning or changing scoped programmatic credentials and API endpoints. |
-| [NetBox](NETBOX.md) | Guide | Configuring or reviewing the optional inventory integration and its validation limits. |
+| [NetBox](NETBOX.md) | Guide | Deferred inventory integration implementation reference; not available in the v0.1.6 interface. |
 | [Carbon UX audit plan](CARBON_UX_AUDIT_PLAN.md) | Current rule | Performing an evidence-based component and accessibility audit. |
 | [Product coverage register](PRODUCT_COVERAGE.md) | Reference | Checking independently verified advisory, model, firmware and lifecycle scope. |
 | [Cisco classic IOS catalog](CISCO_CLASSIC_IOS_CATALOG.md) | Evidence | Reviewing exact classic IOS release and hardware boundaries. |

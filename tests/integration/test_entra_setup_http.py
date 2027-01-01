@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
-from sqlalchemy import insert, select
-from test_personal_advisories import publish
+from sqlalchemy import insert, select, text
+from test_personal_advisories import personal_context, publish  # noqa: F401
 from test_tenant_isolation import tenant_context  # noqa: F401
 
 from beacon.api import ProductionApiSettings
@@ -243,12 +243,14 @@ def check_subscription(context, external, headers, directory, person, monkeypatc
             conn.execute(text(f"DROP ROLE {sync_role}"))
 
 
-def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, tls_config):  # noqa: F811
-    owner, _, workspace, other_workspace, operator, (_, manual_viewer) = tenant_context
+def test_staged_setup_and_local_fallback(personal_context, tmp_path, monkeypatch, tls_config):  # noqa: F811
+    owner, _, workspace, other_workspace, operator, (_, manual_viewer) = personal_context
     member = uuid4()
     local = LocalAuthSettings(ORIGIN, "synthetic-entra-session-key-at-least-32", "operator",
                               hash_password(PASSWORD), operator.id, workspace)
     with owner.begin() as conn:
+        # This flow also exercises the installation-wide local account directory.
+        conn.execute(text("TRUNCATE managed_local_accounts CASCADE"))
         conn.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
         conn.execute(insert(ManagedLocalAccount).values(
             principal_id=member, username="local-technician", password_hash=local.password_hash,
@@ -378,7 +380,7 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, 
         assert not external.get("/auth/session").json().get("can_manage_accounts")
         viewer_headers = {"Origin": ORIGIN, "X-CSRF-Token": external.cookies[CSRF_COOKIE_NAME]}
         denied_backup(external, viewer_headers)
-        check_subscription(tenant_context, external, viewer_headers, tenant_id, principal_id,
+        check_subscription(personal_context, external, viewer_headers, tenant_id, principal_id,
                            monkeypatch, tls_config, admin, op_csrf, callback)
         assert external.post("/api/sites", headers=viewer_headers, json={"name": "Denied"}).status_code == 403
         for path in (PATH, "/api/system/accounts", "/api/system/roles"):
@@ -502,7 +504,6 @@ def test_staged_setup_and_local_fallback(tenant_context, tmp_path, monkeypatch, 
                          json={"revision": str(uuid4()), "approved": True}).status_code == 409
         assert admin.post(PATH + "/enable", headers=op_csrf, json=new_rev).json()["active"]
         with owner.connect() as conn:
-            from sqlalchemy import text
             assert not conn.scalar(text("SELECT count(*) FROM entra_advisory_accounts WHERE approved"))
         assert not external.get("/auth/session").json()["authenticated"]
         assert external.get("/api/context").status_code == 403

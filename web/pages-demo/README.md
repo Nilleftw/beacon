@@ -92,4 +92,4 @@ The update notification and check preference use explicitly fictional, in-memory
 release state (sample v99.0.1). Dismissal and toggles reset on reload. No release
 API requests, update downloads or production settings are accessed.
 
-The API tokens page displays explicitly fictional token metadata only. Issuance, copying and revocation are disabled; no credentials or real token requests are present in the demo.
+The automation credential-management UI is deferred; the demo exposes no token-management controls.

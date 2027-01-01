@@ -22,6 +22,7 @@ import {QuickStart} from './quick-start.jsx';
 import {ReleaseBanner,useReleaseNotices} from './release-notices.jsx';
 import {ManagedAccounts} from './managed-accounts.jsx';
 import {ApiTokens} from './api-tokens.jsx';
+import {automationApiUiEnabled} from './release-features.mjs';
 import {SettingsHub,TeamSettings} from './team-settings.jsx';
 import {SettingsNavigation,focusSettingsPage} from './settings-navigation.jsx';
 import {HeaderDisclosurePanel} from './header-disclosure.jsx';
@@ -33,7 +34,6 @@ import {RegionSettings} from './region-settings.jsx';
 import {SecuritySettings} from './security-settings.jsx';
 import {MaintenanceSettings} from './maintenance-settings.jsx';
 import {TlsSettings} from './tls-settings.jsx';
-import {NetBoxSettings} from './netbox-settings.jsx';
 import {AssignmentNotifications,NotificationHistory,notificationsHref,notificationSettingsHref} from './assignment-notifications.jsx';
 import {ContactNotificationLink,readAdvisorySubscriptionLink,readContactNotificationLink,EnrollRecovery,readRecoveryLink,RecoveryLink,recoveryPath,RequestRecovery} from './local-recovery.jsx';
 import {BatchStatus} from './batch-status.jsx';
@@ -113,7 +113,15 @@ function BeaconLogo({light,compact=false}){
 }
 const headerIconSize=20;
 const AccountIcon=()=><UserAvatar size={headerIconSize} aria-hidden="true"/>;
-const route=()=>location.hash.replace(/^#\/?/,'').split('/').map(s=>{try{return decodeURIComponent(s);}catch{return '';}});
+const route=()=>{
+ const parts=location.hash.replace(/^#\/?/,'').split('/').map(s=>{try{return decodeURIComponent(s);}catch{return '';}});
+ // NetBox remains deferred in this release. Old bookmarks return to Settings.
+ if(parts[0]==='settings'&&parts[1]==='netbox'){
+  history.replaceState(history.state,'','#/settings');
+  return ['settings'];
+ }
+ return parts;
+};
 const detailLink=(a,fromSeverity)=>'#/advisories/'+encodeURIComponent(a.id)+(severityOrder.includes(fromSeverity)||overviewListModes.includes(fromSeverity)||fromSeverity==='home'?'/'+fromSeverity:'');
 const errorText=e=>e?.status===403?'Access denied or session expired. Reload to check your sign-in.':e?.status===409?'Data changed on the server. Refresh and retry.':e?.code==='RESULT_LIMIT'?'Too many results to load safely. No partial results are shown.':'The request failed. Refresh and retry.';
 function PageHeading({title,description,actions,tablePage=false}){
@@ -2016,7 +2024,7 @@ function InventoryTabs({isFirmware,isModels=false,canManageModels=false,canViewM
     </Tab>}
    </TabList>
    <TabPanels>
-    <TabPanel className="inventory-tab-panel">{devices}{!isFirmware&&!isModels&&!returnLink&&canManageSources&&<Link className="inventory-context-link" href="#/settings/netbox">Settings → NetBox</Link>}</TabPanel>
+    <TabPanel className="inventory-tab-panel">{devices}</TabPanel>
     {canViewFirmware&&<TabPanel className="inventory-tab-panel">{firmware}{isFirmware&&canManageSources&&<Link className="inventory-context-link" href="#/settings/sources">Settings → Sources</Link>}</TabPanel>}
     {canViewModels&&<TabPanel className="inventory-tab-panel">{isModels&&<ModelCatalogue canManage={canManageModels} onCount={setLoadedModels} onChanged={onModelsChanged}/>}</TabPanel>}
    </TabPanels>
@@ -2742,7 +2750,16 @@ function App(){
  const teamOption=teamOptions.find(option=>option.value===teamPreference)??allTeams;
  const team=teamOption.value;
  const teamKey=JSON.stringify(team);
- const [routeView,routeId,severity]=locationRoute;
+ const hiddenApiRoute=!automationApiUiEnabled&&(
+  locationRoute[0]==='account'&&locationRoute[1]==='api-tokens'||
+  locationRoute[0]==='system'&&locationRoute[1]==='users'&&locationRoute[2]==='api-tokens');
+ const apiFallback=locationRoute[0]==='system'&&canManageModels&&readArea('settings')?'#/system/users':
+  readArea('settings')?'#/settings':allowedNavigation[0]?.href??'#/help';
+ const activeRoute=hiddenApiRoute?apiFallback.slice(2).split('/'):locationRoute;
+ const [routeView,routeId,severity]=activeRoute;
+ useEffect(()=>{
+  if(authorized&&hiddenApiRoute){location.replace(apiFallback);focusSettingsPage();}
+ },[authorized,hiddenApiRoute,apiFallback]);
  const legacyCustomers=routeView==='assets'&&['sites','customers'].includes(routeId);
  const view=legacyCustomers?'customers':routeView,id=legacyCustomers?undefined:routeId;
  const area=(view==='my-work'||view==='server-updates'&&servers)?'advisories':view==='system'?'settings':navAreas[view];
@@ -2752,7 +2769,7 @@ function App(){
   (!restricted||((view!=='assets'||id!=='firmware'||canViewFirmware)&&
    (view!=='assets'||!['models','by-model'].includes(id)||canViewModels)&&
    (view!=='system'||id!=='audit'||auditAllowed)&&
-   (!(view==='system'&&id==='users'||view==='settings'&&['teams','maintenance','tls','sso','security','netbox'].includes(id))||canManageModels)&&
+   (!(view==='system'&&id==='users'||view==='settings'&&['teams','maintenance','tls','sso','security'].includes(id))||canManageModels)&&
    (!(view==='assets'&&['new','import'].includes(id))||grants.has('devices_write'))&&
    (!(view==='assets'&&id==='edit')||grants.has('devices_write')||grants.has('edit_devices')))));
  useEffect(()=>{
@@ -2826,7 +2843,7 @@ function App(){
  const reload=()=>bumpRefresh(x=>x+1);
  async function logout(){try{await api('/auth/logout',{method:'POST'});sessionChanged();}catch(e){setNotice(errorText(e));}}
  return <Theme theme={light?'white':'g100'} data-floating-menu-container="" className={'app '+(light?'light':'dark')}>
- <WorkspaceHeader key={sessionVersion} apiTokensAvailable={session.value?.api_tokens_available===true} authorized={authorized} allowedNavigation={allowedNavigation} canEnroll={canEnroll&&!recoveryLink} recoveryEmail={recovery.value?.email} recoveryEmailVerified={recovery.value?.email_verified} showRecovery={authorized&&session.value?.auth_mode==='local'&&!recoveryLink} recoveryAvailable={recoveryAvailable} recoveryChecking={recoveryChecking} refreshRecovery={()=>bumpRecovery(n=>n+1)} canChange={session.value?.can_change_password===true&&!recoveryLink} username={session.value?.username} accountLabel={accountLabel} view={view==='my-work'?'':importFromCustomers?'customers':view==='system'?'settings':view} light={light} setLight={setLight} logout={logout} team={customerInventory||personalQueue?allTeams:teamAvailability==='ready'?teamOption:null}
+ <WorkspaceHeader key={sessionVersion} apiTokensAvailable={automationApiUiEnabled&&session.value?.api_tokens_available===true} authorized={authorized} allowedNavigation={allowedNavigation} canEnroll={canEnroll&&!recoveryLink} recoveryEmail={recovery.value?.email} recoveryEmailVerified={recovery.value?.email_verified} showRecovery={authorized&&session.value?.auth_mode==='local'&&!recoveryLink} recoveryAvailable={recoveryAvailable} recoveryChecking={recoveryChecking} refreshRecovery={()=>bumpRecovery(n=>n+1)} canChange={session.value?.can_change_password===true&&!recoveryLink} username={session.value?.username} accountLabel={accountLabel} view={view==='my-work'?'':importFromCustomers?'customers':view==='system'?'settings':view} light={light} setLight={setLight} logout={logout} team={customerInventory||personalQueue?allTeams:teamAvailability==='ready'?teamOption:null}
   setTeam={setTeam} teamOptions={customerInventory||personalQueue?[allTeams]:teamOptions} teamAvailability={customerInventory||personalQueue?'ready':teamAvailability}
   teamLocked={customerInventory||personalQueue}/>
  <main ref={main} id="main-content" className="workspace" tabIndex={-1}><Notice message={notice}/>
@@ -2843,7 +2860,7 @@ function App(){
   <SettingsSsoOperator.Provider value={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}>
   <SettingsAudit.Provider value={auditAllowed}>
   {view===''&&<ReleaseBanner notices={releaseNotices}/>}
-  {ownApiTokens?<ApiTokens key={'self-'+sessionVersion} Page={Page} returnLink={[allowedNavigation[0]?.href??'#/help',allowedNavigation[0]?.label??'Help']}/>:managedApiTokens?<ApiTokens key={locationRoute[3]+'-'+sessionVersion} Page={SettingsPage} principal={locationRoute[3]} returnLink={['#/system/users','Users & roles']}/>:view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh} state={lists[serverUpdatesKey]??emptyServerUpdatesList} updateState={updateServerUpdates}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id} useLoad={useLoad}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage} useLoad={useLoad} vendorName={vendorName}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='netbox'?<NetBoxSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onImported={reload}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} section={severity} notices={releaseNotices}/>:id==='tls'?<TlsSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
+  {ownApiTokens?<ApiTokens key={'self-'+sessionVersion} Page={Page} returnLink={[allowedNavigation[0]?.href??'#/help',allowedNavigation[0]?.label??'Help']}/>:managedApiTokens?<ApiTokens key={locationRoute[3]+'-'+sessionVersion} Page={SettingsPage} principal={locationRoute[3]} returnLink={['#/system/users','Users & roles']}/>:view==='notifications'?<NotificationHistory Page={Page}/>:view==='server-updates'?<ServerUpdates key={teamKey} Page={Page} team={team} refresh={refresh} state={lists[serverUpdatesKey]??emptyServerUpdatesList} updateState={updateServerUpdates}/>:view==='my-work'?<MyWork Page={Page} workspaces={workspaces}/>:view==='help'?<QuickStart Page={Page} section={id} useLoad={useLoad}/>:view==='settings'?(id==='sources'?<SourceSettings Page={SettingsPage} useLoad={useLoad} vendorName={vendorName}/>:id==='smtp'?<SmtpSettings Page={SettingsPage}/>:id==='notifications'?<NotificationSettings Page={readArea("settings")?SettingsPage:Page} personalOnly={!readArea("settings")} operator={session.value?.can_manage_accounts===true} section={severity}/>:id==='region'?<RegionSettings Page={SettingsPage}/>:id==='security'?<SecuritySettings Page={SettingsPage} operator={securityOperator}/>:id==='maintenance'?<MaintenanceSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} section={severity} notices={releaseNotices}/>:id==='tls'?<TlsSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true}/>:id==='sso'?<EntraSettings Page={SettingsPage} operator={session.value?.can_manage_sso===true||session.value?.can_manage_accounts===true}/>:id==='teams'?
    <TeamSettings Page={SettingsPage} operator={session.value?.can_manage_accounts===true} onCreated={reload}
     onDeleted={deleted=>{setTeam(previous=>previous===deleted?null:previous);reload();}}
     onRenamed={(oldName,newName)=>{setTeam(previous=>previous?.toLowerCase()===oldName.toLowerCase()?newName:previous);reload();}}/>:

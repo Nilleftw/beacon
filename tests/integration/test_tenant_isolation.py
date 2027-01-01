@@ -5638,6 +5638,8 @@ def test_managed_local_account_lifecycle_and_global_preset_roles(tenant_context)
                              hash_password(bootstrap_password), operator.id, tenant_a)
     settings = ProductionApiSettings("production", os.environ["BEACON_APP_DATABASE_URL"], auth, True)
     with owner.begin() as connection:
+        # Reset the installation-wide directory independently of the tenant fixture.
+        connection.execute(text("TRUNCATE managed_local_accounts CASCADE"))
         connection.execute(insert(MspGrant).values(principal_id=operator.id, role="admin"))
     app = create_production_app(settings)
     origin_header = {"Origin": origin}

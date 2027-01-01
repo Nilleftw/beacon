@@ -698,6 +698,6 @@ check the inbox before sending another message. Access to the private
 relay credentials. The recovery worker uses this override in `auto` mode.
 An explicitly host-managed recovery relay stays separate.
 
-### Optional NetBox integration
+### NetBox integration (deferred)
 
-The deployment administrator must set the exact private HTTPS `BEACON_NETBOX_ALLOWED_ORIGIN`; no connection is enabled by default. For a private PKI, include the matching `compose.netbox-ca.yaml` overlay and set `BEACON_NETBOX_CA_FILE` to the host CA bundle. Standard offline overrides always disable this integration. See [NetBox integration](NETBOX.md) for permissions, supported versions and the deliberate exclusion of integration credentials from recovery archives.
+NetBox is not available in the v0.1.6 interface; keep it disabled until live acceptance. The retained implementation requires the deployment administrator to set the exact private HTTPS `BEACON_NETBOX_ALLOWED_ORIGIN`; no connection is enabled by default. For a private PKI, include the matching `compose.netbox-ca.yaml` overlay and set `BEACON_NETBOX_CA_FILE` to the host CA bundle. Standard offline overrides always disable this integration. See [NetBox integration](NETBOX.md) for permissions, supported versions and the deliberate exclusion of integration credentials from recovery archives.

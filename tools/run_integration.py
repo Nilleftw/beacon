@@ -38,6 +38,7 @@ from beacon.kev_db import import_kev
 from beacon.local_auth import hash_password
 from beacon.personal_advisories import SCOPE_GRANTS
 from beacon.production_guard import EXPECTED_MIGRATION, TENANT_TABLES
+from tools.compose_service import NETBOX_APP_GRANTS
 from tools.work_demo import SITE_NAME, seed_work_demo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -336,7 +337,7 @@ def main() -> int:
             connection.execute(
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_role))
             )
-            for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS,
+            for grant in (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS, *NETBOX_APP_GRANTS,
                 "SELECT, INSERT, UPDATE(revoked_at,last_used_at,rate_minute,rate_count) ON api_tokens",
                 "SELECT, UPDATE(rate_minute,rate_count) ON api_token_intake",
                 "SELECT, UPDATE(enabled, ready) ON cve_selection",

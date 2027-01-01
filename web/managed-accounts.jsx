@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Button,Checkbox,InlineLoading,InlineNotification,Modal,OverflowMenuItem,Select,SelectItem,Stack,UnorderedList,ListItem,Table,TableBody,TableCell,TableHead,TableHeader,TableRow,TextInput} from '@carbon/react';
 import {Add,Copy} from '@carbon/react/icons';
+import {automationApiUiEnabled} from './release-features.mjs';
 import {api,readPages} from './live-api.mjs';
 import {RowOverflowMenu,TableView,useCompactLayout} from './data-table.jsx';
 
@@ -105,8 +106,8 @@ function AccountActions({row,compact,onOpen,teamReady}){
   {!row.protected&&!blocked&&invited&&<OverflowMenuItem itemText="Resend invitation" onClick={()=>onOpen('resend-invitation',row,button.current)}/>}
   {!row.protected&&!blocked&&invited&&row.invitation_status!=='CANCELLED'&&<OverflowMenuItem itemText="Revoke invitation" onClick={()=>onOpen('cancel-invitation',row,button.current)}/>}
   {!row.protected&&!blocked&&<OverflowMenuItem itemText="Assign roles" onClick={()=>onOpen('roles',row,button.current)}/>}
-  {!row.protected&&!blocked&&<OverflowMenuItem itemText="API access" onClick={()=>onOpen('api',row,button.current)}/>}
-  {!row.protected&&!invited&&<OverflowMenuItem itemText="API tokens" onClick={()=>{location.hash="#/system/users/api-tokens/"+encodeURIComponent(row.id);requestAnimationFrame(()=>document.getElementById("main-content")?.focus({preventScroll:true}));}}/>}
+  {automationApiUiEnabled&&!row.protected&&!blocked&&<OverflowMenuItem itemText="API access" onClick={()=>onOpen('api',row,button.current)}/>}
+  {automationApiUiEnabled&&!row.protected&&!invited&&<OverflowMenuItem itemText="API tokens" onClick={()=>{location.hash="#/system/users/api-tokens/"+encodeURIComponent(row.id);requestAnimationFrame(()=>document.getElementById("main-content")?.focus({preventScroll:true}));}}/>}
   {teamReady&&<OverflowMenuItem itemText="Assign team" onClick={()=>onOpen('team',row,button.current)}/>}
   {!row.protected&&!blocked&&!row.is_self&&<OverflowMenuItem itemText="Block" hasDivider isDelete onClick={()=>onOpen('block',row,button.current)}/>}
   {!row.protected&&!row.is_self&&<OverflowMenuItem itemText="Remove account" hasDivider={blocked} isDelete onClick={()=>onOpen('remove',row,button.current)}/>}

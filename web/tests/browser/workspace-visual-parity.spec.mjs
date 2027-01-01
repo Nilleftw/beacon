@@ -42,7 +42,9 @@ for(const width of [1512,1065,820,390,320])test('Shell and Carbon row geometry a
   const table=page.getByRole('table',{name:tableName,exact:true});
   await expect(title).toBeVisible();
   await expect(table).toBeVisible();
-  await expect(table).toHaveClass(/cds--data-table--lg(?: |$)/);
+  // The approved Inventory reference uses multiline XL rows; the other
+  // views remain standard LG. Test both Carbon density roles explicitly.
+  await expect(table).toHaveClass(path==='assets'?/cds--data-table--xl(?: |$)/:/cds--data-table--lg(?: |$)/);
   const rows=table.locator('tbody > tr');
   const body=path==='advisories'?rows.filter({hasText:'Short advisory'}):rows.first();
   await expect(body).toBeVisible();
@@ -91,18 +93,19 @@ for(const width of [1512,1065,820,390,320])test('Shell and Carbon row geometry a
     const first=company.getBoundingClientRect(),second=siteId.getBoundingClientRect();
     return first.top>=row.top&&second.top>=first.bottom&&second.bottom<=row.bottom;
    })).toBe(true);
-   // A stacked Customer / Site cell may grow, but an Inventory row without it
-   // must still match the exact Carbon density used by the other tables.
-   expect(height).toBeGreaterThanOrEqual(48);
+   // A stacked Customer / Site cell may grow, but the Inventory row
+   // remains Carbon XL after changing visible columns.
+   expect(height).toBeGreaterThanOrEqual(64);
    await page.getByRole('button',{name:'Columns',exact:true}).press('Enter');
    const columns=page.getByRole('dialog',{name:'Visible columns',exact:true});
    await columns.locator('label').filter({hasText:/^Customer \/ Site$/}).click();
    await button(columns,'Apply columns').press('Enter');
    await expect(location).toHaveCount(0);
-   comparable.push((await body.boundingBox()).height);
+   await expect(table).toHaveClass(/cds--data-table--xl(?: |$)/);
+   expect((await body.boundingBox()).height).toBe(64);
   }
  }
- if(width>=1065)expect(comparable).toEqual([48,48,48]);
+ if(width>=1065)expect(comparable).toEqual([48,48]);
 });
 for(const width of [1512,390,320])test('Device site reference is non-navigating and accessible at '+width+'px',async({page},testInfo)=>{
  await page.setViewportSize({width,height:width>=1065?982:844});

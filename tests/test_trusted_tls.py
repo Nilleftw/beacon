@@ -269,6 +269,10 @@ def test_host_backup_encrypted_pem_round_trip(tmp_path, monkeypatch):
     for name in ("volumes", "config", "binds"):
         (stage / name).mkdir(mode=0o700)
     with tarfile.open(stage / backup.metadata_path("volumes", "pgdata"), "w") as archive:
+        root = tarfile.TarInfo(".")
+        root.type = tarfile.DIRTYPE
+        root.mode = 0o700
+        archive.addfile(root)
         entry = tarfile.TarInfo("./synthetic")
         entry.size = 3
         archive.addfile(entry, io.BytesIO(b"abc"))

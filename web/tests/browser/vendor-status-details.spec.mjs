@@ -85,9 +85,16 @@ for(const [width,light] of [[1512,false],[1065,false],[390,false],[320,false],[1
  await expect(expanded).toHaveCount(0);
  await expect(expandAll).toBeFocused();
  await table.getByRole('button',{name:'History details for CVE List'}).press('Enter');
+ const filteredRequest=page.waitForRequest(request=>{
+  const url=new URL(request.url());
+  return url.pathname==='/api/sources/sync-history'&&url.searchParams.get('vendor')==='cvelist';
+ });
  await scope('cvelist').getByRole('link',{name:'View sync history',exact:true}).press('Enter');
+ await filteredRequest;
  await expect(page.getByRole('tab',{name:'Sync history',exact:true})).toBeFocused();
- await expect(page.getByRole('table',{name:'Sync history'})).toBeVisible();
+ await expect(page.getByRole('combobox',{name:'Source',exact:true})).toContainText('CVE List V5');
+ await expect(page.getByRole('table',{name:'Sync history',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('region',{name:'Sync history results',exact:true})).toBeVisible();
  await expect(page.getByText('No source runs have been recorded.',{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
 });

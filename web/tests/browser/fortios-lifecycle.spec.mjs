@@ -34,10 +34,10 @@ for(const width of [1512,390,320])test('FortiGate lifecycle evidence at '+width+
  const cisco=table.getByRole('row').filter({hasText:'ASA 5505'});
  await expect(cisco.getByText('Support ended',{exact:true})).toBeVisible();
  await expect(cisco.locator('time')).toHaveText('2022-08-31');
- await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2, Last compatible branch');
+ await expect(cisco.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('9.2 Last compatible branch',{useInnerText:true});
  await expect(table.getByText('Support ends soon',{exact:true})).toBeVisible();
  await expect(table.getByText('Support ends',{exact:true})).toBeVisible();
- await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8, Last compatible release');
+ await expect(table.locator('.model-compatibility-summary [aria-hidden=true]').filter({hasText:'17.9.8'})).toHaveText('17.9.8 Last compatible release',{useInnerText:true});
  await expect(table.locator('a[href^="https://"]')).toHaveCount(0);
  if(width===1512)await expect(table.getByRole('columnheader',{name:'Firmware compatibility',exact:true})).toBeVisible();
  const evidence=async model=>{
@@ -75,7 +75,7 @@ for(const width of [1512,390,320])test('FortiGate lifecycle evidence at '+width+
  await expect(panel).toHaveCount(0);
  await expect(trigger).toBeFocused();
  const forti=table.getByRole('row').filter({has:page.getByText('FortiGate 60F',{exact:true})});
- await expect(forti.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('8.0.1, Compatibility verified');
+ await expect(forti.locator('.model-compatibility-summary [aria-hidden=true]')).toHaveText('8.0.1 Compatibility verified',{useInnerText:true});
  await expect(forti.getByText('Not verified',{exact:true})).toBeVisible();
 
  await expect(table.getByRole('row').filter({hasText:'FortiManager-VM64'}).getByText('Exact SKU needed',{exact:true})).toBeVisible();

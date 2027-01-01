@@ -740,6 +740,8 @@ a missing custom capability; review and implement the specific grant instead.
 
 ### Programmatic API access
 
+The automation credential-management UI is deferred to v0.1.7. The following describes the retained implementation, not a workflow available in v0.1.6.
+
 Operators can grant or revoke the independent **API access** account flag via
 the local account's Actions menu. This is audited and ordinary accounts default
 to off; the configured administrator and existing managed Operators retain

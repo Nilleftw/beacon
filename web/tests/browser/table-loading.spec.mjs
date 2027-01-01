@@ -11,10 +11,10 @@ const routes=[
  {path:'customers/customer-a/site-a/details',title:site.name,url:'/api/assets',label:'Loading devices',table:'Devices'},
  {path:'assets',title:'Inventory',url:'/api/assets',label:'Loading inventory devices',table:'Devices',tab:'Devices'},
  {path:'assets/firmware',title:'Inventory',url:'/api/assets',label:'Loading firmware inventory',empty:/No releases yet/,tab:'Firmware'},
- {path:advisoryRoute,title:advisory.title,url:'/api/findings',label:'Loading assessed devices',table:'Devices and customers'},
+ {path:advisoryRoute,title:advisory.title,url:'/api/findings',label:'Loading assessed devices',empty:/No devices have been assessed in this scope/,emptyTable:'Devices and customers'},
  {path:advisoryRoute,title:advisory.title,url:'/revisions/',label:'Loading vendor versions',openTab:'Vendor advisory',tab:'Vendor advisory',empty:/No affected or fixed versions could be displayed/},
  {path:'system',title:'System status',url:'/api/context',label:'Loading advisory sources',table:'Advisory sources',tab:'Sources'},
- {path:'system',title:'System status',url:'/api/sources/sync-history',label:'Loading sync history',openTab:'Sync history',table:'Sync history'},
+ {path:'system',title:'System status',url:'/api/sources/sync-history',label:'Loading sync history',openTab:'Sync history',empty:/No source runs have been recorded\./,emptyTable:'Sync history'},
  {path:'system',title:'System status',url:'/api/notifications',label:'Loading notification delivery',openTab:'Notification delivery',table:'Notification delivery'},
  {path:'system/audit',title:'Audit log',url:'/api/audit',label:'Loading audit events',table:'Audit events'},
 ];
@@ -63,7 +63,14 @@ for(const width of [1512,390])for(const entry of routes){
    await page.screenshot({path:testInfo.outputPath('loading.png'),animations:'disabled'});
    release();
    if(entry.table)await expect(page.getByRole('table',{name:entry.table,exact:true})).toBeVisible();
-   else await expect(page.getByText(entry.empty)).toBeVisible();
+   else {
+    await expect(page.getByText(entry.empty)).toBeVisible();
+    // Carbon's empty-state pattern removes the empty table, but preserves results.
+    if(entry.emptyTable){
+     await expect(page.getByRole('table',{name:entry.emptyTable,exact:true})).toHaveCount(0);
+     await expect(page.getByRole('region',{name:entry.emptyTable+' results',exact:true})).toBeVisible();
+    }
+   }
    await expect(skeleton).toHaveCount(0);
    await expect(status).toHaveCount(0);
   }finally{release();}

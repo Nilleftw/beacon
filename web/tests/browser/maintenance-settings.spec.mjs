@@ -38,9 +38,10 @@ for(const [width,light] of [[1512,false],[1512,true],[390,false],[390,true],[320
  }
 
  await expect(page.getByText('No backup in progress', {exact:false})).toBeVisible();
- await expect(page.getByText('Deployment-managed TLS certificate/key, NetBox credentials, API tokens, external secrets, Docker and host settings, and source caches.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Deployment-managed TLS certificate/key, API tokens, external secrets, Docker and host settings, and source caches.',{exact:true})).toBeVisible();
  await expect(page.getByText(/stored local TLS certificate\/key/)).toBeVisible();
- await expect(page.getByText(/Re-enter NetBox credentials, issue new API tokens/)).toBeVisible();
+ await expect(page.getByText(/Review integration credentials and delivery settings before going online/)).toBeVisible();
+ await expect(page.getByText(/issue new API tokens/i)).toHaveCount(0);
  await expect(page.getByText('Back up Beacon while people continue working.',{exact:true})).toHaveCount(0);
  await page.screenshot({path:info.outputPath('maintenance.png'),animations:'disabled'});
  await page.getByRole('button',{name:'Create backup',exact:true}).click();

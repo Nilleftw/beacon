@@ -11,7 +11,6 @@ const settingsGroups=[
  ['integrations','Integrations',[
   ['sources','Sources','Manage vendors, advisory enrichment and firmware catalogs.','#/settings/sources'],
   ['smtp','SMTP','Set up an email relay and send a test message.','#/settings/smtp'],
-  ['netbox','NetBox','Import reviewed inventory and write back firmware.','#/settings/netbox',true],
   ['notifications','Notifications','Manage personal notification preferences and recipients.','#/settings/notifications'],
  ]],
  ['operations','Operations',[

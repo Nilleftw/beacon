@@ -1,5 +1,7 @@
 # Programmatic API
 
+> The automation credential-management UI is deferred to v0.1.7. The following is implementation reference, not an available provisioning workflow in v0.1.6. Existing backend authorization and credential lifecycle protections remain unchanged.
+
 Beacon exposes a deliberately small, authenticated HTTPS API for external CMDB
 and other authorized clients. It is separate from the optional [NetBox connector](NETBOX.md).
 Creating a Beacon API token makes no outbound calls, discovers no inventory

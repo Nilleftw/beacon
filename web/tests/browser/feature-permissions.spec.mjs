@@ -2,20 +2,18 @@ import {expect,test} from '@playwright/test';
 
 for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[320,false]])test(`custom role matrix ${width} ${light?'light':'dark'}`,async({page},info)=>{
  await page.setViewportSize({width,height:960});
- let role=null,apiAccess=false;
+ let role=null;
  await page.route(/\/(?:auth|api)\//,route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
   if(path==='/auth/session')return route.fulfill({json:{authenticated:true,auth_mode:'local',can_manage_accounts:true}});
-  if(path==='/api/system/accounts')return route.fulfill({json:{items:[{id:'member',username:'lab-user',roles:['viewer'],status:'Active',api_access:apiAccess}],has_more:false}});
+  if(path==='/api/system/accounts')return route.fulfill({json:{items:[{id:'member',username:'lab-user',roles:['viewer'],status:'Active',api_access:true}],has_more:false}});
   if(path==='/api/system/roles'&&request.method()==='POST'){
    const body=request.postDataJSON();expect(body.name).toBe('Network device editor');
    expect(body.permissions.sort()).toEqual(['devices_read','devices_write','firmware_read']);
    role={id:'synthetic-role',...body};return route.fulfill({status:201,json:role});
   }
   if(path==='/api/system/roles')return route.fulfill({json:{items:role?[role]:[]}});
-  if(path==='/api/system/accounts/member/api-access'){
-   expect(request.method()).toBe('PUT');expect(request.postDataJSON()).toEqual({enabled:true});apiAccess=true;return route.fulfill({status:204});
-  }
+  expect(path).not.toContain('/api-access');
   return route.fulfill({json:{items:[],total:0,has_more:false}});
  });
  await page.goto('/#/system/users');
@@ -71,14 +69,10 @@ for(const [width,light] of [[1512,false],[1512,true],[1065,false],[390,false],[3
  await expect(assign).toHaveCount(0);
  const action=page.getByRole('button',{name:'Actions for lab-user'});
  if(width<600)await action.click();else await action.press('Enter');
- const menuItem=page.getByRole('menuitem',{name:'API access'});
- if(width<600)await menuItem.click();else await menuItem.press('Enter');
- const apiDialog=page.getByRole('dialog',{name:'API access'});
- await expect(apiDialog.getByText('Allow this account to create and use programmatic credentials.',{exact:false})).toBeVisible();
- await apiDialog.locator('label[for=account-api-access]').click();
- await apiDialog.screenshot({path:info.outputPath('api-access.png'),animations:'disabled'});
- await apiDialog.getByRole('button',{name:'Save',exact:true}).click();
- await expect(apiDialog).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'API access'})).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'API tokens'})).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'Assign roles',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('account-actions.png'),animations:'disabled'});
 });
 
 test('restricted advisory role gets only Advisories navigation and direct Settings is rejected',async({page})=>{

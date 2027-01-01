@@ -134,6 +134,13 @@ RECOVERY_APP_GRANTS = (
 )
 LOCK = 1198874301
 
+NETBOX_APP_GRANTS = (
+    "SELECT, INSERT, UPDATE ON netbox_configuration",
+    "SELECT, INSERT ON netbox_connection_identities",
+    "SELECT, INSERT, UPDATE(baseline_firmware) ON netbox_asset_links",
+    "EXECUTE ON FUNCTION public.netbox_foreign_link(uuid,bigint)",
+)
+
 APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS, *ASSIGNMENT_APP_GRANTS,
     "SELECT, INSERT, UPDATE(revoked_at,last_used_at,rate_minute,rate_count) ON api_tokens",
     "SELECT, UPDATE(rate_minute,rate_count) ON api_token_intake",
@@ -192,10 +199,7 @@ APP_GRANTS = (*GLOBAL_APP_GRANTS, *SCOPE_GRANTS, *ASSIGNMENT_APP_GRANTS,
     "SELECT, INSERT, UPDATE ON entra_assignment_profiles",
     "SELECT, UPDATE ON local_login_policy",
     "SELECT, UPDATE(idle_minutes, maximum_minutes) ON session_policy",
-    "SELECT, INSERT, UPDATE ON netbox_configuration",
-    "SELECT, INSERT ON netbox_connection_identities",
-    "SELECT, INSERT, UPDATE(baseline_firmware) ON netbox_asset_links",
-    "EXECUTE ON FUNCTION public.netbox_foreign_link(uuid,bigint)",
+    *NETBOX_APP_GRANTS,
     "SELECT, INSERT, UPDATE ON findings, notification_outbox, evaluation_jobs, local_login_attempts, "
     "local_login_rate_windows,"
     " managed_local_accounts",

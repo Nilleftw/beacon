@@ -66,7 +66,7 @@ function BackupSettings({operator}){
      <dl className="record-facts">
       <div><dt>Database only</dt><dd>All workspaces, accounts, findings, workflow and audit history, and database settings.</dd></div>
       <div><dt>Full Beacon</dt><dd>Database plus stored local TLS certificate/key, optional release-notice state, and supported stored SMTP, Entra and Cisco Checker credentials.</dd></div>
-      <div><dt>Excluded</dt><dd>Deployment-managed TLS certificate/key, NetBox credentials, API tokens, external secrets, Docker and host settings, and source caches.</dd></div>
+      <div><dt>Excluded</dt><dd>Deployment-managed TLS certificate/key, API tokens, external secrets, Docker and host settings, and source caches.</dd></div>
       <div><dt>Database limit</dt><dd>64 MiB compressed</dd></div>
      </dl>
      <p>Avoid configuration changes during backup.</p>
@@ -83,7 +83,7 @@ function BackupSettings({operator}){
     </Stack></Tile>
     <Tile><Stack gap={4}>
      <h2>Restore</h2>
-     <p>Restore to a new, isolated installation on the matching release. Re-enter NetBox credentials, issue new API tokens, and review integration credentials and delivery settings before going online.</p>
+     <p>Restore to a new, isolated installation on the matching release. Review integration credentials and delivery settings before going online.</p>
      <div><ExternalLink href={docs}>Backup and recovery guide</ExternalLink></div>
     </Stack></Tile>
    </Stack>

@@ -698,11 +698,35 @@ async function run() {
     await customerBlock.getByRole('button',{name:'Cancel',exact:true}).click();
     await page.getByRole('link',{name:'Synthetic Site',exact:true}).click();
     await expect(page.getByText('Decommission active devices first.',{exact:true})).toHaveCount(0);
-    await page.getByRole('button',{name:'Decommission site',exact:true}).click();
-    const siteBlock=page.getByRole('dialog',{name:'Decommission',exact:true});
-    await siteBlock.getByRole('button',{name:'Decommission',exact:true}).click();
-    await expect(siteBlock.getByText('This site still has active devices. Move or retire them before decommissioning it.',{exact:true})).toBeVisible();
-    await siteBlock.getByRole('button',{name:'Cancel',exact:true}).click();
+    const siteWrites=[];
+    const captureSiteWrite=request=>{
+      if(request.method()==='PATCH'&&new URL(request.url()).pathname.startsWith('/api/sites/'))
+        siteWrites.push(request.url());
+    };
+    page.on('request',captureSiteWrite);
+    const siteAction=page.getByRole('button',{name:'Decommission site',exact:true});
+    await siteAction.press('Enter');
+    const siteBlock=page.getByRole('dialog',{name:'Decommission site',exact:true});
+    await expect(siteBlock.getByText('Synthetic Site has active devices. Move or decommission them first.',{exact:true})).toBeVisible();
+    await expect(siteBlock.getByRole('button',{name:'Decommission',exact:true})).toBeDisabled();
+    await siteBlock.getByRole('button',{name:'Cancel',exact:true}).press('Enter');
+    await expect(siteBlock).toBeHidden();
+    await expect(siteAction).toBeFocused();
+    page.off('request',captureSiteWrite);
+    assert.deepEqual(siteWrites,[],'The blocked site dialog must not send a lifecycle write.');
+    // Independently verify the real API still refuses a stale/direct request.
+    const rejected=await page.evaluate(async()=>{
+      const [,,workspace,site]=location.hash.split('/');
+      const token=document.cookie.split('; ').find(x=>x.startsWith('__Host-beacon-csrf='))?.split('=')[1];
+      const response=await fetch('/api/sites/'+encodeURIComponent(site)+'?'+new URLSearchParams({workspace_id:workspace}),{
+        method:'PATCH',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(token)},
+        body:JSON.stringify({action:'retire',expected_name:'Synthetic Site',expected_retired:false}),
+      });
+      const result=await response.json();
+      return {status:response.status,code:result.error?.code??result.detail?.code};
+    });
+    assert.deepEqual(rejected,{status:409,code:'ACTIVE_DEPENDENCIES'});
+    await expect(page.getByRole('region',{name:'Site information'})).toContainText('Active');
     if(process.env.DIRECTORY_ARTIFACT_PREFIX){
       await page.screenshot({path:process.env.DIRECTORY_ARTIFACT_PREFIX+'-site.png'});
     }
@@ -1085,15 +1109,18 @@ async function run() {
     await expect(importedDevice.getByRole('link',{name:'new-target.example.test',exact:true})).toBeVisible();
     await expect(importedDevice.getByRole('cell',{name:'S988',exact:true})).toBeVisible();
 
-    const fallbackRevision=page.waitForResponse(response=>
-      new URL(response.url()).pathname.startsWith('/api/advisories/fortinet/FG-IR-21-165/revisions/'));
     await page.goto(new URL('/#/advisories/fortinet%3AFG-IR-21-165', origin).href);
     await expect(page.getByRole('heading',{name:'Synthetic FortiManager example',exact:true})).toBeVisible();
-    await expect(page.getByRole('table',{name:'Devices and customers',exact:true})).toBeVisible();
+    const fallbackDevices=page.getByRole('region',{name:'Devices',exact:true});
+    await expect(fallbackDevices.getByText('No devices have been assessed in this scope. No assessment does not mean a device is unaffected.',{exact:true})).toBeVisible();
+    await expect(fallbackDevices.getByText('No records match this view.',{exact:true})).toBeVisible();
+    await expect(fallbackDevices.getByRole('table',{name:'Devices and customers',exact:true})).toHaveCount(0);
     await expect(vendorDialog).toHaveCount(0);
-    await guidanceDisclosure.press('Enter');
+    const [fallbackResponse]=await Promise.all([
+      page.waitForResponse(response=>new URL(response.url()).pathname.startsWith('/api/advisories/fortinet/FG-IR-21-165/revisions/')),
+      guidanceDisclosure.press('Enter'),
+    ]);
     await expect(vendorDialog).toBeVisible();
-    const fallbackResponse=await fallbackRevision;
     assert.ok(fallbackResponse.ok());
     const fallback=await fallbackResponse.json();
     assert.equal(fallback.source_format,'CVRF');
@@ -1102,8 +1129,9 @@ async function run() {
     await expect(remediation.getByText('No affected or fixed versions could be displayed. Check the source advisory.',
       {exact:true})).toBeVisible();
     await expect(remediationTable).toHaveCount(0);
-    await expect(vendorDialog.getByRole('link',{name:'FG-IR-21-165',exact:true})).toHaveAttribute(
+    await expect(overview.getByRole('link',{name:'FG-IR-21-165',exact:true})).toHaveAttribute(
       'href','https://fortiguard.fortinet.com/psirt/FG-IR-21-165');
+    await expect(page.getByRole('main').locator('a[href="https://fortiguard.fortinet.com/psirt/FG-IR-21-165"]')).toHaveCount(1);
     console.log('Web application: real API, directory CSV approval, customer and site lifecycle, inventory and advisories passed.');
   } finally {
     for (const context of browser.contexts()) {

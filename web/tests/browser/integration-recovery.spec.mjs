@@ -67,7 +67,10 @@ for(const [width,theme] of [[1512,'dark'],[390,'light'],[320,'light']])test('Sou
  await expect(table.getByText('100',{exact:true})).toBeVisible();
  await expect(table.getByRole('switch',{name:'Automatic sync for Fortinet'})).toBeDisabled();
  await expect(group.getByRole('checkbox',{name:'FortiOS, Catalog supported',exact:true})).toBeChecked();
- await expect(save).toBeDisabled();await expect(page.getByRole('button',{name:'Full re-sync',exact:true})).toBeDisabled();
+ await expect(save).toBeDisabled();
+ // Archive recovery moved to System status; Sources must not offer a write action.
+ await expect(page.getByRole('button',{name:'Full re-sync',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'View archive status',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('source-stale.png'),animations:'disabled',fullPage:true});
  fixture.vendor(false);const previous=fixture.reads();await page.clock.fastForward(31000);
  await expect(page.getByText('Could not load vendors.',{exact:true})).toHaveCount(0);
@@ -97,7 +100,11 @@ for(const [width,theme] of [[1512,'dark'],[390,'light'],[320,'light']])test('SMT
  fail=true;await page.goto('/#/settings/notifications/recipients');await expect(page.getByText('Notification settings are unavailable.',{exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('recipient-error.png'),animations:'disabled'});
  fail=false;await page.getByRole('button',{name:'Retry',exact:true}).press('Enter');
- await expect(page.getByRole('table',{name:'Advisory recipients',exact:true})).toBeVisible();
+ // The fixture has no recipients; the recovered empty state replaces the table.
+ await expect(page.getByText('No advisory recipients configured.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('table',{name:'Advisory recipients',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Add recipient',exact:true})).toBeVisible();
+ await expect(page.getByText('Notification settings are unavailable.',{exact:true})).toHaveCount(0);
  expect(writes).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
  await page.screenshot({path:info.outputPath('recipient-recovered.png'),animations:'disabled',fullPage:true});
 });

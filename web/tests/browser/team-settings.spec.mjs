@@ -68,7 +68,7 @@ for(const width of [1512,390,320]){
   await expect(main.getByRole('heading',{level:2})).toHaveText(['Access','Integrations','Operations']);
   await expect(main).not.toContainText('Manage access and integrations, and check system status.');
   await expect(main.getByRole('link')).toHaveText([
-   'Teams','Users & roles','Security','Single sign-on','Sources','SMTP','NetBox','Notifications','Maintenance','HTTPS certificate','System status','Audit log','Region settings',
+   'Teams','Users & roles','Security','Single sign-on','Sources','SMTP','Notifications','Maintenance','HTTPS certificate','System status','Audit log','Region settings',
   ]);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const rows=main.locator('.settings-directory li');
